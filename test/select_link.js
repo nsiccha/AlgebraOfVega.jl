@@ -5,7 +5,10 @@
 // space keeps the selection, a long press selects, `AoV.select` from script
 // selects and clears; the map outlines its selected cells; the selection is
 // in the page address, survives re-embeds, reaches a chart embedded later
-// and the CSV rows; a page opened with `?cells=C` starts at C.
+// and the CSV rows; a page opened with `?cells=C` starts at C. A chart the
+// selection leaves no rows (nothing selected, or a key whose rows are still
+// on their way) logs no `Infinite extent` warning (snag
+// `select-by-url-ad-bce2d734`).
 (async function () {
     const F = window.AOV_FIXTURE;
     const mode = new URLSearchParams(location.search).get('mode') || 'clicks';
@@ -100,9 +103,16 @@
         }).join(',');
     }
     const yDomain = id => JSON.stringify(AoV.views[id].scale('y').domain());
+    // The charts that follow the selection. The map's own warning is not
+    // one: its stroke paints the fill's column, so it gets an empty
+    // `unionWith` domain, which Vega reads as a dataset with no rows (snag
+    // `geoshape-strokec-3ca728d0`).
+    const followers = ['sl-month', 'sl-keyed', 'sl-keyed-a'];
+    const extentWarnings = () => (window.AOV_WARNINGS || []).filter(w => w.includes('Infinite extent') &&
+        followers.some(id => w.startsWith('[' + id + ']')));
 
     try {
-        await ready('sl-map'); await ready('sl-month'); await ready('sl-keyed');
+        await ready('sl-map'); await ready('sl-month'); await ready('sl-keyed'); await ready('sl-keyed-a');
         await sleep(50);
         if (mode === 'address') {
             // The page opened at ?cells=C: the group starts at C everywhere.
@@ -113,6 +123,24 @@
             check(fetches('C') === 1 && fetches('A') === 0, 'address: fetched C ' + fetches('C') + 'x, A ' + fetches('A') + 'x');
             check(outlined() === 'C', 'address: the map outlines ' + outlined());
             check(!hint('sl-keyed'), 'address: sl-keyed still shows its hint');
+            // The per-key chart whose page carries the rows of its `initial` A
+            // draws none of them while C's are fetched (the reporter's case).
+            await until('sl-keyed-a to show C', () => shownCells('sl-keyed-a') === 'C');
+            check(shownCells('sl-keyed-a') === 'C' && dots('sl-keyed-a').length === 12 && fetches('C') === 1,
+                'address: sl-keyed-a shows ' + dots('sl-keyed-a') + ', fetched C ' + fetches('C') + 'x');
+            await sleep(50);
+            check(extentWarnings().length === 0, 'address: ' + extentWarnings().length + ' Infinite extent warnings: ' +
+                extentWarnings().slice(0, 3).join(' | '));
+            // Rows the selection keeps that hold no value still warn; rows it
+            // leaves out do not.
+            const refs = AoV._extentRefs(AoV._results['sl-keyed-a'].vgSpec);
+            const msg = ['Infinite extent for field "share": [Infinity, -Infinity]'];
+            const stub = (keys, rows) => ({signal: () => keys, data: () => rows});
+            const missing = [{cell: 'C', month: 1, share: null, low: null, high: null, observed: null}];
+            check(refs && Array.isArray(refs.share) && !AoV._emptyExtent('sl-keyed-a', stub(['C'], missing), refs, msg),
+                'extent: a selected row with no share left its warning out');
+            check(refs && Array.isArray(refs.share) && AoV._emptyExtent('sl-keyed-a', stub(['B'], missing), refs, msg),
+                'extent: a row the selection leaves out still warned');
         } else {
             const map = AoV.views['sl-map'];
             // Before any click: the group starts at the month chart's `initial`
@@ -123,6 +151,7 @@
             await until('sl-keyed to show A', () => shownCells('sl-keyed') === 'A');
             check(dots('sl-keyed').length === 12 && fetches('A') === 1, 'start: sl-keyed draws ' + dots('sl-keyed').length + ' dots, fetched A ' + fetches('A') + 'x');
             check(!hint('sl-month') && !hint('sl-keyed'), 'start: a chart shows its hint with A selected');
+            check(shownCells('sl-keyed-a') === 'A' && dots('sl-keyed-a').length === 12, 'start: sl-keyed-a shows ' + dots('sl-keyed-a'));
             check(outlined() === 'A', 'start: the map outlines ' + outlined());
             check(address() === '', 'start: the address names ' + address() + ' before any click');
             const domainA = yDomain('sl-month');
@@ -137,6 +166,8 @@
             check(yDomain('sl-month') !== domainA, 'click B: sl-month kept the y domain ' + domainA + ' of A');
             await until('sl-keyed to show B', () => shownCells('sl-keyed') === 'B');
             check(dots('sl-keyed').length === 12, 'click B: sl-keyed draws ' + dots('sl-keyed').length + ' dots');
+            await until('sl-keyed-a to show B', () => shownCells('sl-keyed-a') === 'B');
+            check(dots('sl-keyed-a').length === 12, 'click B: sl-keyed-a draws ' + dots('sl-keyed-a').length + ' dots');
             check(!hint('sl-keyed'), 'click B: sl-keyed still shows its hint');
             check(fetches('B') === 1 && fetches('C') === 0, 'click B: fetched B ' + fetches('B') + 'x, C ' + fetches('C') + 'x');
             check(address() === 'B', 'click B: the address names ' + address());
@@ -221,6 +252,10 @@
             check(script.indexOf('"cells/C.json"') !== -1 && script.indexOf('AoV._selections["cells"]') !== -1 &&
                 script.indexOf('"keys":["C"]') !== -1, 'saved card: preload ' + script.slice(0, 160));
             check(!/<\/script/i.test(script.slice(0, -'<\/script>'.length)), 'saved card: the preload spells a closing script tag');
+            // Cleared (the month chart's page rows all left out) and re-selected:
+            // a chart with no rows to draw logs nothing.
+            check(extentWarnings().length === 0, 'clicks: ' + extentWarnings().length + ' Infinite extent warnings: ' +
+                extentWarnings().slice(0, 3).join(' | '));
         }
     } catch (e) {
         failures.push(String(e && e.stack || e));

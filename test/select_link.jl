@@ -34,6 +34,9 @@
         (mapping(:month, :low, :high) * visual(Band; alpha=0.3) + mapping(:month, :share) * visual(Lines) +
          mapping(:month, :observed) * visual(Scatter)) *
         config(select=(; field=:cell, group="cells")) * sized(150)
+    # The reporter's per-key chart: its page carries the rows of its `initial` A
+    # (snag `select-by-url-ad-bce2d734`).
+    keyed_a = keyed_chart * follow("A")
     units(vl) = (out = Any[]; AlgebraOfVega._each_frame_unit(u -> push!(out, u), vl); out)
     select_param(vl) = only(p for p in vl["params"] if p["name"] == "aov_select")
 end
@@ -120,10 +123,17 @@ end
     @test plot_texts(:de).select_hint == "Ein Element anklicken, um es hier zu zeigen"
 end
 
-@testitem "select in the browser: a map click picks the rows two charts draw, by click, Shift-click, long press, script and address" setup=[AoVSelectFixtures, AoVBrowserServer] tags=[:select, :link, :by_url, :browser, :geoshape] begin
+@testitem "select in the browser: a map click picks the rows the charts draw, by click, Shift-click, long press, script and address" setup=[AoVSelectFixtures, AoVBrowserServer] tags=[:select, :link, :by_url, :browser, :geoshape] begin
     using HTMXObjects
     html(x) = sprint(show, MIME"text/html"(), x)
-    page = [vdraw(cell_map; id="sl-map"), vdraw(month_chart; id="sl-month"), vdraw(keyed_chart; id="sl-keyed")]
+    page = [vdraw(cell_map; id="sl-map"), vdraw(month_chart; id="sl-month"), vdraw(keyed_chart; id="sl-keyed"),
+        vdraw(keyed_a; id="sl-keyed-a")]
+    # Every console warning from the first embed on, for the driver's
+    # `Infinite extent` checks: a chart the selection leaves no rows is not
+    # a data problem (snag `select-by-url-ad-bce2d734`).
+    capture = "<script>window.AOV_WARNINGS=[];(function(){var w=console.warn;console.warn=function(){" *
+        "window.AOV_WARNINGS.push(Array.prototype.map.call(arguments,String).join(' '));" *
+        "return w.apply(console,arguments);};})();</script>"
     late = to_vegalite(month_chart)
     fixture = (; base, late)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -138,11 +148,11 @@ end
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "select_link.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'><link rel='icon' href='data:,'>" *
-                head * "<body>" * join(html(p) for p in page) *
+                capture * head * "<body>" * join(html(p) for p in page) *
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                for (mode, query, expected) in (("clicks", "", 37), ("address", "?cells=C&mode=address", 6))
+                for (mode, query, expected) in (("clicks", "", 40), ("address", "?cells=C&mode=address", 10))
                     output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
                         --user-data-dir=$(joinpath(dir, "profile-" * mode)) --window-size=1200,1400
                         --virtual-time-budget=30000 --dump-dom $(root * "/page.html" * query)`,

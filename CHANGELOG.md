@@ -15,6 +15,20 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.89
+
+- **A chart that follows a click selection logs no `Infinite extent`
+  warning while it has no rows to draw.** A figure with
+  `config(select=(; field, group, initial))` opened from an address naming
+  another key (`?<group>=<key>`) carries the `initial` keys' rows, which the
+  selection leaves out while the named key's `by_url` rows are fetched;
+  Vega then warned `Infinite extent for field "<f>": [Infinity, -Infinity]`
+  for every axis field, as it did for a chart with nothing selected. Rows a
+  selection leaves out now count as no rows, as an empty layer has since
+  0.2.64. Rows the selection keeps that hold no finite value still warn.
+  The CSV and data panes of such a chart now also leave out a row whose
+  key is the empty string, as its drawing already did.
+
 ## 0.2.88
 
 - **A click on a map item chooses what other charts draw, in the browser.**
