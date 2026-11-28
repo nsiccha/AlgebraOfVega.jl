@@ -2123,7 +2123,7 @@ window.AoV = window.AoV || {
             var view = null;
             var logger = vega.logger(vega.Warn, undefined, function(method, level, args) {
                 args = Array.prototype.slice.call(args);
-                if (method === 'warn' && self._emptyExtent(view, refs, args)) return;
+                if (method === 'warn' && self._emptyExtent(id, view, refs, args)) return;
                 self._viewLogging = true;
                 try { console[method].apply(console, ['[' + id + '] ' + level].concat(args)); }
                 finally { self._viewLogging = false; }
@@ -2146,16 +2146,22 @@ window.AoV = window.AoV || {
     // field "f": [Infinity, -Infinity]` for it, on every update. The
     // message names only the field, so it is left out when every dataset
     // over that field with no finite value comes from source rows that
-    // are empty. Rows that are there but have no finite value (all missing
-    // or non-finite) still warn: those are rows the layer cannot draw.
+    // are empty. On a plot that follows a click selection, source rows the
+    // selection lets none of through count as empty too: a chart opened at
+    // a key whose rows are still on their way (its page carries the
+    // `initial` key's), or with nothing selected, draws no rows, which is
+    // what the selection asks for (snag `select-by-url-ad-bce2d734`). Rows
+    // that are there but have no finite value (all missing or non-finite)
+    // still warn: those are rows the layer cannot draw.
     _EMPTY_EXTENT: /^Infinite extent for field "(.*)": \[Infinity, -Infinity\]$/,
-    _emptyExtent: function(view, refs, args) {
+    _emptyExtent: function(id, view, refs, args) {
         var m = view && refs && args.length === 1 && typeof args[0] === 'string' &&
             this._EMPTY_EXTENT.exec(args[0]);
         var list = m && Object.prototype.hasOwnProperty.call(refs, m[1]) && refs[m[1]];
         if (!list) return false;
         try {
-            var empty = false;
+            var kept = this._selectKeptBy(id, view), empty = false;
+            var none = function(n) { var rows = view.data(n); return !rows.length || (kept !== null && !rows.some(kept)); };
             for (var i = 0; i < list.length; i++) {
                 var get = vega.field(list[i].field);
                 var finite = view.data(list[i].data).some(function(t) {
@@ -2163,7 +2169,7 @@ window.AoV = window.AoV || {
                     return v != null && v !== '' && Number.isFinite(+v);
                 });
                 if (finite) continue;
-                if (!list[i].roots.every(function(n) { return view.data(n).length === 0; })) return false;
+                if (!list[i].roots.every(none)) return false;
                 empty = true;
             }
             return empty;
@@ -5296,16 +5302,29 @@ window.AoV = window.AoV || {
         }
         hint.textContent = this._texts(el)('select_hint');
     },
+    // Whether a following plot draws row `r` while `keys` are selected: the
+    // lowering's filter (`_apply_select_group!`, src/link.jl), which keeps
+    // a row with no valid key and a row whose key's text, as Vega's
+    // `toString` writes it, is one of the keys.
+    _selectKeep: function(field, keys) {
+        var want = new Set([].concat(keys || []).map(String));
+        return function(r) {
+            var v = r ? r[field] : undefined;
+            if (v === null || v === undefined || v !== v) return true;
+            return v !== '' && want.has(String(v));
+        };
+    },
+    // The rows a plot's live view lets through its selection filter, by the
+    // keys that view filters with; null for a plot that follows none.
+    _selectKeptBy: function(id, view) {
+        var f = this._follow(id);
+        return f ? this._selectKeep(f.field, view.signal(f.param || 'aov_select')) : null;
+    },
     // Rows a following plot's downloads and data panes give: those it draws.
     _selectFiltered: function(id, rows) {
         var f = this._follow(id);
         if (!f || !rows) return rows;
-        var want = new Set(this.selected(f.group));
-        return rows.filter(function(r) {
-            if (!r || !Object.prototype.hasOwnProperty.call(r, f.field)) return true;
-            var v = r[f.field];
-            return v === null || v === undefined || (typeof v === 'number' && isNaN(v)) || want.has(String(v));
-        });
+        return rows.filter(this._selectKeep(f.field, this.selected(f.group)));
     },
     // The outline a clicked plot draws around its selected marks: a 2 px
     // stroke in the page's text colour (3 px on lines), the selected marks
