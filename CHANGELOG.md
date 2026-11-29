@@ -15,6 +15,27 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.90
+
+- **A filled mark's shape or size legend keeps its symbols in the
+  browser.** A Vega-Lite spec embedded with `AoV.embed` (a hand-written
+  one, such as a KB brief's chart) whose `point` mark has `filled: true`
+  and that encodes `shape` or `size` beside `color` drew that legend's
+  labels with no symbol at all, on light and dark pages; bare `vegaEmbed`
+  drew them. The keyed highlight (`AoV.highlight`) gives every layer
+  without an opacity encoding a dimming condition, and that condition had
+  no else value: Vega-Lite reads a legend's symbol opacity as the largest
+  value the encoding names, which was `NaN`. The condition now carries the
+  opacity Vega-Lite draws the layer at, found as Vega-Lite finds it (the
+  mark's `opacity`, the spec's `config` styles, `config.<mark>`,
+  `config.mark`, else 0.7 for unaggregated points and 1 otherwise), so
+  every such legend is drawn as bare `vegaEmbed` draws it, and a colour
+  legend keeps Vega-Lite's 0.7 on scatter points instead of drawing at
+  full strength. The highlight now dims a layer whose `config` sets its
+  opacity to 15 % of that opacity, not of 0.7. One difference remains:
+  when only a `config` sets the marks' opacity, the legend is drawn at
+  that opacity, where bare `vegaEmbed` draws it at full strength.
+
 ## 0.2.89
 
 - **A chart that follows a click selection logs no `Infinite extent`

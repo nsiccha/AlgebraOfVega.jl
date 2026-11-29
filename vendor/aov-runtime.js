@@ -4928,14 +4928,46 @@ window.AoV = window.AoV || {
         });
         this._highlightRegistered = true;
     },
+    // The opacity Vega-Lite draws a unit's marks at when its encoding sets
+    // none, found as Vega-Lite's `initMarkdef` finds it: the mark's own
+    // `opacity`; else the config's styles (the mark type, then each
+    // `mark.style`, a later one winning), `config.<type>` and `config.mark`,
+    // from the embed options' config under the spec's own, as vega-embed
+    // merges them; else _defaultOpacity. null when what it finds is not a
+    // number (an expression only Vega evaluates).
+    _markOpacity: function(id, spec, u, mark, enc) {
+        var opts = this._embedOpts[id], cfg = this._deepMerge((opts && opts.config) || {}, spec.config || {});
+        var def = typeof u.mark === 'object' ? u.mark : {}, v = def.opacity;
+        if (v === undefined) [mark].concat(def.style || []).forEach(function(s) {
+            var st = cfg.style && cfg.style[s];
+            if (st && st.opacity !== undefined) v = st.opacity;
+        });
+        if (v === undefined && cfg[mark]) v = cfg[mark].opacity;
+        if (v === undefined && cfg.mark) v = cfg.mark.opacity;
+        if (v === undefined) v = this._defaultOpacity(mark, enc);
+        return typeof v === 'number' ? v : null;
+    },
+    // Vega-Lite's own default: 0.7 for a point, tick, circle or square mark
+    // with no aggregate, Vega's 1 for any other.
+    _defaultOpacity: function(mark, enc) {
+        return ['point', 'tick', 'circle', 'square'].indexOf(mark) !== -1 && !Object.keys(enc).some(function(k) {
+            return enc[k] && typeof enc[k] === 'object' && enc[k].aggregate;
+        }) ? 0.7 : 1;
+    },
     // The spec a view embeds, with the highlight signal (seeded with the
     // plot's current highlight) and each data layer's dimming condition.
-    // A layer without an opacity encoding gets a condition with no else
-    // value, so an unhighlighted plot keeps Vega-Lite's own default opacity
-    // (0.7 on scatter points); a constant opacity and a legend selection's
-    // dimming are extended; a data-driven or other conditional opacity, and
-    // composite marks (boxplot, errorbar), are left alone, as the legend
-    // selection leaves them.
+    // A layer without an opacity encoding gets a condition whose else value
+    // is the opacity Vega-Lite would draw it at (_markOpacity: 0.7 on scatter
+    // points), so an unhighlighted plot looks as it would without AoV. That
+    // else value is also what keeps the legend's symbols: Vega-Lite draws a
+    // legend's symbols at the largest opacity the encoding names, and with
+    // no else value that is Math.max(undefined, …), NaN, so a filled mark's
+    // shape or size legend lost every symbol (snag `embedded-a-vega-646b8216`).
+    // A mark opacity only Vega evaluates (an expression) keeps the bare
+    // condition. A constant opacity and a legend selection's dimming are
+    // extended; a data-driven or other conditional opacity, and composite
+    // marks (boxplot, errorbar), are left alone, as the legend selection
+    // leaves them.
     _withHighlight: function(id, spec) {
         var self = this, name = self._HIGHLIGHT_PARAM, DIM = 0.15;
         self._registerHighlight();
@@ -4948,11 +4980,9 @@ window.AoV = window.AoV || {
             if (['boxplot', 'errorbar', 'errorband'].indexOf(mark) !== -1) return;
             var op = enc.opacity, next;
             if (op === undefined) {
-                var base = typeof u.mark === 'object' && typeof u.mark.opacity === 'number' ? u.mark.opacity :
-                    ['point', 'tick', 'circle', 'square'].indexOf(mark) !== -1 && !Object.keys(enc).some(function(k) {
-                        return enc[k] && typeof enc[k] === 'object' && enc[k].aggregate;
-                    }) ? 0.7 : 1;
-                next = {condition: {test: dimmed, value: DIM * base}};
+                var base = self._markOpacity(id, spec, u, mark, enc);
+                next = base === null ? {condition: {test: dimmed, value: DIM * self._defaultOpacity(mark, enc)}} :
+                    {condition: {test: dimmed, value: DIM * base}, value: base};
             } else if (u._aovLegend && u._aovLegend.dimmed && op.condition && !Array.isArray(op.condition)) {
                 next = {condition: {test: {and: [op.condition.test, {not: dimmed}]}, value: op.condition.value},
                     value: op.value};
