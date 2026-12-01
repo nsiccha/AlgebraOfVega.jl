@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.91
+
+- **Each panel of a facet with unlinked axes zooms on its own.** In a
+  facet with `config(facet=(; linkxaxes=:none))` or `linkyaxes=:none`, a
+  wheel zoom or a drag over one panel used to move every panel to that
+  interval, far from most panels' data (a QT interval near 400 ms beside
+  coefficients near 0). Now it moves only that panel's unlinked axes. An
+  axis the panels share still zooms in every panel, and a double-click
+  still resets them all. The figure keeps its facet: headers, the readout,
+  sizing, the channel picker, the legend, the caption and the CSV are
+  unchanged. This holds for `row=`, `col=` and wrapped `layout=` facets,
+  with or without `config(legend_zoom=true)` (a legend selection replaces
+  a panel's own zoom, as it replaces a shared one), in `vdraw` pages, saved
+  HTML cards and the bare `to_html(spec)` page. Static output (`vsave`,
+  `sdraw`, report images) is unchanged.
+
 ## 0.2.90
 
 - **A filled mark's shape or size legend keeps its symbols in the
