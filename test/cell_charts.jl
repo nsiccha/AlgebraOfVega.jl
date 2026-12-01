@@ -131,6 +131,9 @@ end
             h.div(; style="height:6000px"), h.div(; id="late-table")(table(late, 4))]
         mktempdir(prefix="kb-aov-cells-") do dir
             head = join(cell_html(n) for n in vega_head(; source=:inline))
+            # This bare page needs the table styles normally supplied by
+            # the HTMXObjects shell, including its row-header defaults.
+            head *= cell_html(HTMXObjects.sortable_table_styles())
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(cell_html(p) for p in page) *
                 "<script>" * read(joinpath(@__DIR__, "cell_charts.js"), String) * "</script></body>")
