@@ -2073,7 +2073,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         "\$schema" => VL_SCHEMA,
         "hconcat" => children,
     )
-    for keep in ("data", "params", "config", "spacing", "usermeta")
+    for keep in ("data", "params", "config", "spacing", "usermeta", "description")
         haskey(spec, keep) && (newspec[keep] = spec[keep])
     end
     if title_off
@@ -2298,12 +2298,13 @@ function _facet_spacing(spec::Dict, pick=nothing)
 end
 
 # Replace a facet `spec` by the concat `newspec` of its panels: the figure-
-# level keys move over, the facet field's title becomes the figure title (or
+# level keys move over (its `description`, the plot's accessible name, too),
+# the facet field's title becomes the figure title (or
 # its subtitle under an authored one, which is never clobbered; an explicit
 # subtitle, even null, wins), and `_aov` gains a readout entry per panel
 # (`_aov.panels`) plus `aov`'s keys.
 function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, npanels::Integer, title_props::Pair...; aov=())
-    for keep in ("data", "params", "config", "usermeta")
+    for keep in ("data", "params", "config", "usermeta", "description")
         haskey(spec, keep) && (newspec[keep] = spec[keep])
     end
     if chrome.title_off

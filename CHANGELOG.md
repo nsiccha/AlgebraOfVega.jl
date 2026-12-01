@@ -15,6 +15,32 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.92
+
+- **A captioned figure names its live plot.** Vega names the element a
+  plot draws into (`role="graphics-document"`) from the spec's
+  `description`, and AoV set none, so every live plot carried Vega's
+  default name, "Vega visualization", and a screen reader announced each
+  figure the same way (WCAG 2.2 1.1.1 Non-text Content and 4.1.2 Name,
+  Role, Value). Now `with_plot_caption` (both forms, a picker figure, and
+  `to_html(spec, caption; …)`) gives each plot in the figure the figure's
+  text alternative as its name: `alt`, or else the caption's title and
+  short summary joined by " — ", the text a report already uses as the
+  figure image's alt text. The figure carries it as `data-aov-description`
+  and the runtime writes it into the embedded copy of the spec on every
+  embed, so a re-embed or an `update_spec` keeps it. A spec with its own
+  `description` (`config(description="…")`, or a hand-written spec's
+  top-level `"description"`) keeps that name; outside a captioned figure
+  `config(description="…")` is how a plot gets one. The page needs this
+  version's runtime (`vega_head`).
+- **`alt` with `static_image=false` names the live plot** instead of
+  being an `ArgumentError`; the Markdown views are unchanged.
+- **`config(description="…")` reaches the plot when per-panel Y scales
+  split a facet into panels.** A `col=`, `row=` or `layout=` facet with a
+  per-panel Y scale (`scales(Y=(; scale=Dict(…)))`, or a per-panel
+  `domain`/`clamp`), which AoV draws as a concat of its panels, dropped the
+  spec's top-level `description`; it now keeps it.
+
 ## 0.2.91
 
 - **Each panel of a facet with unlinked axes zooms on its own.** In a

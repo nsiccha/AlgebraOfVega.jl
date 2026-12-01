@@ -27,7 +27,7 @@ same id rather than pinning HTMX's spelling.
     x, m = html(doc), md(doc)
     @test occursin("""See <a href="#fig-posterior" class="htmxo-ref">Figure 1</a>.""", x)
     @test occursin("See [Figure 1](#fig-posterior).", m)
-    @test occursin("""<figure class="captioned" id="fig-posterior">""", x)
+    @test occursin("""<figure class="captioned" id="fig-posterior" data-aov-description="Posterior">""", x)
     @test occursin("""<span class="htmxo-caption-number">Figure 1:</span>""", x)
     # The plot keeps its own id inside the figure.
     @test occursin("id=\"posterior\"", x)
@@ -55,7 +55,7 @@ same id rather than pinning HTMX's spelling.
         auto_remap=(; dims=["g" => "Group"], pinned=:row))
     p = html(numbered(h.p(ref("fig-pick")), picker))
     @test occursin("""<a href="#fig-pick" class="htmxo-ref">Figure 1</a>""", p)
-    @test occursin(r"<div data-aov-fragment=\"plot-pick\">.*<figure class=\"captioned\" id=\"fig-pick\">"s, p)
+    @test occursin(r"<div data-aov-fragment=\"plot-pick\">.*<figure class=\"captioned\" id=\"fig-pick\" data-aov-description=\"Picker\">"s, p)
 
     # A report's Markdown (`pdf_report`) keeps the reference and the figure's id
     # with the figure's image in place of the plot.
@@ -67,7 +67,7 @@ same id rather than pinning HTMX's spelling.
 
     # Without `id` nothing changes: the figure has no id attribute and a `ref`
     # to it still fails, naming the id.
-    @test occursin("""<figure class="captioned">""", html(with_plot_caption(spec, "Posterior"; plot_id="posterior")))
+    @test occursin("""<figure class="captioned" data-aov-description="Posterior">""", html(with_plot_caption(spec, "Posterior"; plot_id="posterior")))
     @test html(with_plot_caption(spec, "Posterior"; plot_id="posterior", id=nothing)) ==
         html(with_plot_caption(spec, "Posterior"; plot_id="posterior"))
     err = try md(numbered(h.p(ref("fig-posterior")),
@@ -75,7 +75,7 @@ same id rather than pinning HTMX's spelling.
     @test err isa ArgumentError && occursin("\"fig-posterior\"", err.msg)
     # Outside a numbered document `id` only names the figure.
     plain = html(with_plot_caption(spec, "Posterior"; plot_id="posterior", id="fig-posterior"))
-    @test occursin("""<figure class="captioned" id="fig-posterior">""", plain) &&
+    @test occursin("""<figure class="captioned" id="fig-posterior" data-aov-description="Posterior">""", plain) &&
         !occursin("htmxo-caption-number", plain)
 
     # refused: the figure encloses the plot, so a figure id equal to `plot_id`
