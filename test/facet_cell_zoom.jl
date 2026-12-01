@@ -51,9 +51,10 @@ end
     @test !has_cell_zoom(data(curves) * mapping(:x, :y) * visual(Scatter) * unlinked)
     @test AlgebraOfVega._unlinks_axes(to_vegalite(colfig))
     @test !AlgebraOfVega._unlinks_axes(to_vegalite(linkedfig))
-    # The patch runs after the clip, whose expressions it points at the cells' signals.
+    # The patch runs after the clip, whose expressions it points at the cells' signals:
+    # it is the outer call, `(cell zoom)((clip)(…))`, so it comes first in the text.
     o = opts(colfig)
-    @test findfirst("aov_cell_zoom", o).start > findfirst("pathShape", o).start
+    @test occursin("($(AlgebraOfVega._FACET_CELL_ZOOM_JS))(($(AlgebraOfVega._PAN_ZOOM_CLIP_JS))(", o)
     # The runtime runs the same patch right after its clip (LOCKSTEP `_facetCellZoom`).
     runtime = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "aov-runtime.js"), String)
     @test occursin("self._panZoomClip(vg);\n            self._facetCellZoom(vg);", runtime)
