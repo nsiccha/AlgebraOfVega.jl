@@ -145,14 +145,14 @@ rendered an image with `vsave` and passed it as `static_image`.
     @test report_md(with_plot_caption(other, cap; plot_id="other")) ==
         md(with_plot_caption(other, cap; plot_id="other"))
 
-    # refused: `static_image=true` names no image; `alt` with
-    # `static_image=false`, or for a node AoV cannot draw, describes an image
-    # that no view shows (dev §1). A caption with neither a title nor a summary
+    # refused: `static_image=true` names no image; `alt` for a node AoV cannot
+    # draw describes an image that no view shows and names no plot (dev §1).
+    # (`alt` with `static_image=false` names the live plot: test/plot_name.jl.)
+    # A caption with neither a title nor a summary
     # (blank: empty or whitespace only) gives the drawn figure no alt text,
     # which a PDF/UA report needs: refused when the report is written, so a page
     # that never becomes one still renders.
     @test_throws ArgumentError with_plot_caption(spec, cap; plot_id="radon", static_image=true)
-    @test_throws ArgumentError with_plot_caption(spec, cap; plot_id="radon", static_image=false, alt="Karte")
     @test_throws ArgumentError with_plot_caption(other, cap; plot_id="other", alt="Karte")
     for blank in (CaptionSpec(; title=""), CaptionSpec(; title=" ", short=" "))
         untitled = with_plot_caption(spec, blank; plot_id="radon")

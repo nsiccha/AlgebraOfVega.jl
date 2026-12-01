@@ -162,7 +162,9 @@ names. The same `scales(...)` object can be the second argument to `vdraw` or
 `to_vegalite`.
 
 `params`, `transform`, and other Vega-Lite properties provide an escape hatch.
-`select` adds filter controls (`select=:field`), or follows a link group's click
+`description` is the plot's accessible name in the browser, which a screen
+reader announces; a captioned figure (`with_plot_caption`) gives its plot one
+from the caption unless the spec sets it. `select` adds filter controls (`select=:field`), or follows a link group's click
 selection (`select=(; field, group, initial)`); `frame` selects an animation
 coordinate; `link` connects hover identity across figures (`on=:click` also
 selects on click); `legend_zoom=true` makes a colour

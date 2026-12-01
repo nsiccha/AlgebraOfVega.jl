@@ -118,10 +118,15 @@ who don't want that should not set the VL title.
   image instead, in every markdown view; it is the `src` as given, so it must
   resolve where the markdown is rendered. `false` keeps the `PlotSummary` in
   a report too. The browser (HTML) view is the same in every case.
-- `alt=nothing`: the image's alt text, a description of what the figure shows.
-  Defaults to the caption's title and short summary, joined by `" — "` when
-  both are set, or whichever of them is set. A report of a figure whose caption
-  has neither needs it.
+- `alt=nothing`: the figure's text alternative, a description of what the
+  figure shows. Defaults to the caption's title and short summary, joined by
+  `" — "` when both are set, or whichever of them is set. It is the alt text of
+  the figure's image in a report, which a report of a figure whose caption has
+  neither needs. In the browser it is the live plot's accessible name: the
+  runtime makes it the spec's `description`, which Vega writes as the
+  `aria-label` of the plot's `role="graphics-document"` element, so a screen
+  reader announces the plot by it. A spec that sets its own `description`
+  (`config(description="…")`) keeps that name instead.
 - `id=nothing`: the `<figure>`'s id, as in HTMXObjects' `with_caption`. In a
   `numbered` document the caption reads "Figure 3: …" and `ref(id)` cites the
   figure by that number, on the page, in the Markdown and in a `pdf_report`
@@ -221,7 +226,18 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
     # preview contents and the HTML download's `lang` and title. Without `id`
     # the figure has no id attribute, as before.
     fig_attrs = isnothing(id) ? (; class="captioned") : (; class="captioned", id)
-    h.figure(; fig_attrs..., _runtime_texts_attrs(texts)...)(body...)
+    h.figure(; fig_attrs..., _plot_name_attrs(caption, alt)..., _runtime_texts_attrs(texts)...)(body...)
+end
+
+# The name of the figure's live plot (snag `live-plots-carry-c4d08c5d`): the
+# figure's text alternative, `alt` or else the caption's title and short
+# summary, as the report image's alt text reads. The runtime gives it to each
+# plot in the figure as its spec's `description`, which Vega makes the
+# accessible name (`aria-label`) of the plot's `role="graphics-document"`
+# element; a spec that has its own `description` keeps it. A caption with
+# neither a title nor a summary names nothing.
+_plot_name_attrs(caption, alt) = let name = _report_alt(caption, alt)
+    isnothing(name) ? (;) : (; data_aov_description=name)
 end
 
 # A figure's downloads in row order, each its button's words, its action and the
@@ -299,15 +315,15 @@ function _report_children(plot_node, caption, static_image::Bool, alt)
     static_image && throw(ArgumentError(
         "with_plot_caption: `static_image` is an image's path, URL or data: URI, or `false` to keep " *
         "the summary table in a report; leave it out to show the figure itself"))
-    isnothing(alt) || throw(ArgumentError(
-        "with_plot_caption: `alt` is the alt text of the figure's image, and `static_image=false` shows none"))
+    # No report image, so `alt` only names the live plot (`_plot_name_attrs`).
     _figure_children(plot_node)
 end
 
-# A report figure is never decorative, so its alt text must say something.
+# A figure is never decorative, so its alt text, which also names its live
+# plot, must say something.
 _figure_alt(caption, ::Nothing) = _figure_alt(caption, _caption_alt(caption))
 _figure_alt(caption, alt::AbstractString) = isempty(strip(alt)) ? throw(ArgumentError(
-    "with_plot_caption: the static image's alt text is empty; pass `alt` describing what the figure shows")) : alt
+    "with_plot_caption: the figure's alt text is empty; pass `alt` describing what the figure shows")) : alt
 # The caption's text: its title and short summary, joined by " — " when both say
 # something. A blank one (whitespace only) is left out with its " — ", so a
 # caption of a summary alone gives that summary, never a leading or trailing
