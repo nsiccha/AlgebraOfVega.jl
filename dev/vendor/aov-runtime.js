@@ -1450,7 +1450,7 @@ window.AoV = window.AoV || {
             // Superseded by a newer embed of this id, or disposed: a resize or
             // fit re-embed scheduled earlier must not resurrect the old spec.
             if (self._embedTok[id] !== tok) return Promise.resolve();
-            var s = self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget)))))));
+            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget))))))));
             // Host theme, read now: a theme change re-runs this embed.
             var embedOpts = self._withFrame(id, self._themedOpts(id, s, opts), plan);
             var fonts = self._fontsPending((s.config && s.config.font) || (embedOpts.config && embedOpts.config.font));
@@ -1640,6 +1640,19 @@ window.AoV = window.AoV || {
             frame.removeAttribute('role');
             frame.removeAttribute('aria-label');
         }
+    },
+    // A plot in a captioned figure is named by the figure's text alternative
+    // (`data-aov-description`, written by `with_plot_caption`: its `alt`, or
+    // the caption's title and short summary). It goes into the spec's
+    // `description`, which Vega writes as the `aria-label` of the plot's
+    // `role="graphics-document"` element, so a screen reader announces the
+    // plot by it. A spec with its own `description` keeps it. Applied to the
+    // embed's own copy of the spec, on every embed.
+    _withDescription: function(el, s) {
+        if (s.description) return s;
+        var named = el && el.closest('[data-aov-description]');
+        if (named) s.description = named.getAttribute('data-aov-description');
+        return s;
     },
     // The title of the caption of the figure around `el` (as the HTML download
     // reads it).
