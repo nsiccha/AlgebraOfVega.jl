@@ -115,6 +115,7 @@ end
             format_number(x; texts=table_texts(:de), sigdigits=2) * " Tsd. m²"
         area_spec = data(area_rows) * mapping(:f, :t; layout=:site) * visual(BarPlot) * config(width=150, height=34)
         area = cell_charts(area_spec; id="area", label=area_label)
+        headers = cell_charts(area_spec; id="row-headers", label=area_label)
         hidden = cell_charts(area_spec; id="hidden", label=area_label)
         area_table(cells, n) = sortable_table(["Zelle", "Betriebe", "Geschossfläche"],
             [h.tr(; id="area-$(k)-$(n)")(h.td(string(k)), firms[s], cells[k]) for (s, k) in zip((11001, 11002, 11003, 11001), 1:4)])
@@ -123,6 +124,8 @@ end
         # `#hidden-table` is laid out only when the driver shows it.
         page = [h.div(; id="near")(table(firms, 1)), h.div(; id="own-table")(table(own, 2)),
             h.div(; id="area-table")(area_table(area, 5)),
+            h.div(; id="row-header-table")(sortable_table(["Header chart", "Data chart"],
+                [h.tr(headers[k], area[k]) for k in 1:4]; row_header=true)),
             h.div(; id="hidden-table", style="display:none")(area_table(hidden, 6)),
             h.div(; style="height:6000px"), h.div(; id="far-table")(table(firms, 3)),
             h.div(; style="height:6000px"), h.div(; id="late-table")(table(late, 4))]

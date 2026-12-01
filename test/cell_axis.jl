@@ -20,12 +20,14 @@ using TestItemRunner
         @test_skip "headless Chrome is not installed"
     else
         with_axis, without = interval(id="with-axis"), interval(id="without-axis", axis=false)
+        header = interval(id="header-axis")
         classes = ["s", "m", "l"]
         bars = cell_charts(data((; site=repeat(sites, inner=3), k=repeat(classes, 3), n=collect(1.0:9))) *
             mapping(:k => sorter(classes), :n; layout=:site) * visual(BarPlot); id="bars")
-        table(id, cells) = h.div(; id)(sortable_table(["Site", "Change", "Note"],
-            [h.tr(; id="$id-$s")(h.td(s), cells[s], h.td("x")) for s in sites]))
-        page = [table("t-axis", with_axis), table("t-none", without), table("t-bars", bars)]
+        table(id, cells; row_header=false) = h.div(; id)(sortable_table(["Site", "Change", "Note"],
+            [h.tr(; id="$id-$s")(h.td(s), cells[s], h.td("x")) for s in sites]; row_header))
+        page = [table("t-axis", with_axis), table("t-none", without), table("t-bars", bars),
+            table("t-header", header; row_header=2)]
         driver = """
         (async function () {
             const out = {};
@@ -33,19 +35,22 @@ using TestItemRunner
             for (let i = 0; i < 300 && !(AoV._cellAxes && AoV._cellAxes.size); i++) await pause();
             for (let i = 0; i < 20; i++) await pause();
             const axes = id => [...document.querySelectorAll('#' + id + ' .aov-cell-axis')];
-            out.counts = ['t-axis', 't-none', 't-bars'].map(id => axes(id).length);
-            const holder = axes('t-axis')[0];
-            if (holder) {
+            out.counts = ['t-axis', 't-none', 't-bars', 't-header'].map(id => axes(id).length);
+            for (const id of ['t-axis', 't-header']) {
+                const holder = axes(id)[0];
+                if (!holder) continue;
+                const result = out[id] = {};
                 const th = holder.closest('th');
-                out.column = [...th.parentElement.cells].indexOf(th);
+                result.column = [...th.parentElement.cells].indexOf(th);
                 // The header's text as the table's CSV export reads it (text nodes only).
-                out.name = (function text(n) { let s = ''; n.childNodes.forEach(c => s += c.nodeType === 3 ? c.nodeValue : text(c)); return s; })(th).trim();
+                result.name = (function text(n) { let s = ''; n.childNodes.forEach(c => s += c.nodeType === 3 ? c.nodeValue : text(c)); return s; })(th).trim();
                 const axisView = AoV._cellAxes.get(th).view;
-                const el = document.querySelector('#t-axis span.aov-cell');
+                const el = document.querySelector('#' + id + ' span.aov-cell');
+                result.rowHeader = el.closest('td, th').matches('th[scope="row"]');
                 const cellView = AoV._cellViews.get(el).view;
                 const at = (view, box, v) => box.getBoundingClientRect().left + view.origin()[0] + view.scale('x')(v);
-                out.offsets = [0, 1].map(v => at(axisView, axisView.container(), v) - at(cellView, cellView.container(), v));
-                out.below = holder.getBoundingClientRect().bottom <= th.getBoundingClientRect().bottom + 0.5 &&
+                result.offsets = [0, 1].map(v => at(axisView, axisView.container(), v) - at(cellView, cellView.container(), v));
+                result.below = holder.getBoundingClientRect().bottom <= th.getBoundingClientRect().bottom + 0.5 &&
                     holder.getBoundingClientRect().top >= th.getBoundingClientRect().top;
             }
             const pre = document.createElement('pre'); pre.id = 'aov-cell-axis';
@@ -66,12 +71,16 @@ using TestItemRunner
                 r = JSON.parse(replace(m[1], "&quot;" => "\"", "&amp;" => "&"))
                 @info "cell axis" r
                 # One axis, over the interval column; none when turned off or for categories.
-                @test r["counts"] == [1, 0, 0]
-                @test r["column"] == 1 && r["below"] === true
-                # Its ticks sit where the cells draw those values.
-                @test all(d -> abs(d) <= 1, r["offsets"])
-                # The header's own text (sorting, CSV) is unchanged: a canvas has none.
-                @test r["name"] == "Change"
+                @test r["counts"] == [1, 0, 0, 1]
+                for id in ("t-axis", "t-header")
+                    result = r[id]
+                    @test result["rowHeader"] == (id == "t-header")
+                    @test result["column"] == 1 && result["below"] === true
+                    # Its ticks sit where the cells draw those values.
+                    @test all(d -> abs(d) <= 1, result["offsets"])
+                    # The header's own text (sorting, CSV) is unchanged: a canvas has none.
+                    @test result["name"] == "Change"
+                end
             end
         end
     end
