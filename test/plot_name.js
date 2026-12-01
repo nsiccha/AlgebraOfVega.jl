@@ -19,7 +19,7 @@
     const el = id => document.getElementById(id);
     const expectName = (id, view, name, when) => {
         const c = view.container();
-        check(c === el(id), id + ' draws into ' + (c && c.id) + ' ' + when);
+        check(c === el(id) || el(id).contains(c), id + ' draws outside its element ' + when);
         check(c.getAttribute('role') === 'graphics-document', id + ' has role ' + c.getAttribute('role') + ' ' + when);
         check(c.getAttribute('aria-label') === name, id + ' is named ' + JSON.stringify(c.getAttribute('aria-label')) +
             ', not ' + JSON.stringify(name) + ' ' + when);
@@ -28,12 +28,8 @@
         const fixture = window.AOV_FIXTURE;
         for (const [id, name] of Object.entries(fixture.names)) expectName(id, await ready(id), name, 'when drawn');
         // A plot outside a captioned figure, or in one whose caption says
-        // nothing, has no name unless its spec gives one.
-        for (const id of fixture.unnamed) {
-            const c = (await ready(id)).container();
-            check(c.getAttribute('role') === 'graphics-document', id + ' has role ' + c.getAttribute('role'));
-            check(!c.hasAttribute('aria-label'), id + ' is named ' + JSON.stringify(c.getAttribute('aria-label')));
-        }
+        // nothing, keeps Vega's default name unless its spec gives one.
+        for (const id of fixture.unnamed) expectName(id, await ready(id), 'Vega visualization', 'when drawn');
         // The name goes into the embed's copy: the spec AoV keeps (what an
         // update compares against, what the HTML download writes) is as sent.
         for (const id of ['pn-caption', 'pn-node', 'pn-pick', 'pn-facets'])

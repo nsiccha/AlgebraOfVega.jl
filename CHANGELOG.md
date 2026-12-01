@@ -35,10 +35,11 @@ failing at run time with a `MethodError`.
   version's runtime (`vega_head`).
 - **`alt` with `static_image=false` names the live plot** instead of
   being an `ArgumentError`; the Markdown views are unchanged.
-- **`config(description="…")` reaches the plot when unlinked axes split a
-  facet into panels.** A facet with `config(facet=(; linkyaxes=:none))`
-  (`col=`, `row=` or `layout=`), which AoV draws as a concat of its panels,
-  dropped the spec's top-level `description`; it now keeps it.
+- **`config(description="…")` reaches the plot when per-panel Y scales
+  split a facet into panels.** A `col=`, `row=` or `layout=` facet with a
+  per-panel Y scale (`scales(Y=(; scale=Dict(…)))`, or a per-panel
+  `domain`/`clamp`), which AoV draws as a concat of its panels, dropped the
+  spec's top-level `description`; it now keeps it.
 
 ## 0.2.91
 

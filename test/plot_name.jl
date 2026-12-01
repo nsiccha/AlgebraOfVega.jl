@@ -18,8 +18,9 @@ using TestItemRunner
     cap = CaptionSpec(; title="Radon nach Kreis", short="Median je Kreis, 2025")
     facet_rows = (; x=repeat(1.0:4.0, 3), y=[1.0, 2, 3, 4, 10, 20, 30, 40, 100, 200, 300, 400],
         p=repeat(["p1", "p2", "p3"], inner=4))
+    # A per-panel Y domain makes AoV draw the facet as a concat of its panels.
     facets(; kw...) = data(facet_rows) * mapping(:x, :y; kw...) * visual(Scatter) *
-        config(height=80, facet=(; linkyaxes=:none))
+        config(height=80, facet=(; linkyaxes=:none), scales=scales(Y=(; domain=Dict("p3" => (0.0, 500.0)))))
 
     # The figure carries its text alternative for the runtime.
     @test occursin("data-aov-description=\"Radon nach Kreis — Median je Kreis, 2025\"",
@@ -36,7 +37,7 @@ using TestItemRunner
     @test !occursin("data-aov-description", html(with_plot_caption(spec, CaptionSpec(; title=" "); plot_id="n4")))
     @test_throws ArgumentError with_plot_caption(spec, cap; plot_id="n5", static_image=false, alt=" ")
     # A spec's own description reaches the top of the Vega-Lite, also where
-    # unlinked panel axes rebuild a facet as a concat of its panels.
+    # per-panel Y scales rebuild a facet as a concat of its panels.
     @test to_vegalite(named(spec, "Own"))["description"] == "Own"
     for kw in ((; col=:p), (; row=:p), (; layout=:p))
         vl = to_vegalite(named(facets(; kw...), "Panels"))
