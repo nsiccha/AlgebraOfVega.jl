@@ -3172,6 +3172,82 @@ window.AoV = window.AoV || {
         return vg;
     },
 
+    // --- Each facet cell zooms its own unlinked axes ---
+    // Vega-Lite computes AoV's automatic pan/zoom (`grid`, or a composition
+    // panel's `grid_p<k>`) inside each facet cell, from that cell's own
+    // scale, then pushes it to one top-level signal per field
+    // (`grid_<field>`, `push: "outer"`) that every cell's scale reads back
+    // (`domainRaw: grid["<field>"]`). On an axis the figure unlinks
+    // (`linkxaxes`/`linkyaxes=:none`: the scale is defined in the cell), a
+    // zoom in one cell therefore set every cell to that interval, far from most
+    // cells' data. A scale defined in a cell now reads the cell's own
+    // `grid_<field>`, which is no longer pushed, so each cell zooms alone; an
+    // axis the cells share (a scale outside the cell) keeps the pushed
+    // signal and zooms in every cell. A double-click still resets every cell
+    // (each cell signal's own `view` dblclick handler). The top-level `grid`
+    // stays empty while only cells zoom, so the runtime follows the cells
+    // through two top-level signals: `aov_cell_zoom` changes with every cell
+    // zoom (_refLabelsWatch), and a change of `aov_cell_zoom_reset` clears
+    // every cell's zoom (_legendZoomApply). A cell's `on` handler is not
+    // run when a top-level signal it names changes (measured: a cell can
+    // push to one, but not hear one), so each cell copies the reset into its
+    // own `aov_cell_zoom_reset_cell` through an `update`, which does follow
+    // it, and its zoom signals listen to that copy. The frame clip (_panZoomClip,
+    // which runs first) reads `grid["<field>"]`; in such a cell it now reads
+    // the cell's signal. LOCKSTEP: `_FACET_CELL_ZOOM_JS` (src/to_html.jl).
+    _CELL_ZOOM: 'aov_cell_zoom',
+    _CELL_ZOOM_RESET: 'aov_cell_zoom_reset',
+    _facetCellZoom: function(vg) {
+        var self = this, TICK = self._CELL_ZOOM, RESET = self._CELL_ZOOM_RESET, refs = {}, any = false;
+        // Each zoom selection's field signals, from its object signal:
+        // `grid` updates to {"<field>": grid_<field>, …}; keyed by what a
+        // scale's domainRaw reads, `grid["<field>"]`.
+        (vg && vg.signals || []).forEach(function(s) {
+            if (!self._isZoomSignal(s.name) || typeof s.update !== 'string') return;
+            var re = /("(?:[^"\\]|\\.)*")\s*:\s*([A-Za-z_$][\w$]*)/g, m;
+            while ((m = re.exec(s.update))) refs[s.name + '[' + m[1] + ']'] = m[2];
+        });
+        if (!Object.keys(refs).length) return vg;
+        (function walk(group) {
+            (group.marks || []).forEach(function(m) {
+                if (m.type !== 'group') return;
+                if (m.from && m.from.facet) {
+                    var own = {}, names = [];
+                    (m.scales || []).forEach(function(s) {
+                        var ref = s.domainRaw && typeof s.domainRaw.signal === 'string' ? s.domainRaw.signal : null;
+                        var name = ref && refs[ref];
+                        if (!name || !(m.signals || []).some(function(x) { return x.name === name && x.push === 'outer'; })) return;
+                        own[ref] = name;
+                        if (names.indexOf(name) === -1) names.push(name);
+                        s.domainRaw = {signal: name};
+                    });
+                    if (names.length) {
+                        any = true;
+                        m.signals.forEach(function(x) {
+                            if (names.indexOf(x.name) === -1) return;
+                            delete x.push;
+                            x.on = (x.on || []).concat([{events: {signal: RESET + '_cell'}, update: 'null'}]);
+                        });
+                        m.signals.push({name: RESET + '_cell', update: RESET});
+                        m.signals.push({name: TICK, push: 'outer', on: [{
+                            events: names.map(function(n) { return {signal: n}; }), update: TICK + ' + 1'}]});
+                        (function clip(g) {
+                            (g.marks || []).forEach(function(mk) {
+                                if (mk.clip && typeof mk.clip.signal === 'string') {
+                                    Object.keys(own).forEach(function(ref) { mk.clip.signal = mk.clip.signal.split(ref).join(own[ref]); });
+                                }
+                                if (mk.type === 'group') clip(mk);
+                            });
+                        })(m);
+                    }
+                }
+                walk(m);
+            });
+        })(vg);
+        if (any) vg.signals.push({name: TICK, value: 0}, {name: RESET, value: 0});
+        return vg;
+    },
+
     // --- Clearing a legend selection: a click on blank plot space ---
     // Vega-Lite follows every click in the view with its legend selection's
     // "clear" handler, `!event.item || !datum ? null : <last entry>`, forced.
@@ -3486,7 +3562,11 @@ window.AoV = window.AoV || {
         if (reset && st.selected === was) return Promise.resolve();
         var value = sel ? self._legendZoomExtents(view, st.plan, sel) : null;
         if (!reset && value === null && view.signal(self._LEGEND_ZOOM) === null) return Promise.resolve();
-        if (reset) st.plan.grid.forEach(function(n) { try { view.signal(n, null); } catch (err) { /* not settable */ } });
+        if (reset) {
+            st.plan.grid.forEach(function(n) { try { view.signal(n, null); } catch (err) { /* not settable */ } });
+            // Facet cells that zoom their own axes (_facetCellZoom).
+            try { view.signal(self._CELL_ZOOM_RESET, view.signal(self._CELL_ZOOM_RESET) + 1); } catch (err) { /* no such cells */ }
+        }
         view.signal(self._LEGEND_ZOOM, value);
         return view.runAsync();
     },
@@ -3499,6 +3579,7 @@ window.AoV = window.AoV || {
             if (typeof patch === 'function') vg = patch(vg);
             self._passiveMarks(vg);
             self._panZoomClip(vg);
+            self._facetCellZoom(vg);
             if (self._legendClearOn(spec)) self._legendClearPatch(vg, spec);
             if (self._legendZoomOn(spec)) self._legendZoomPatch(vg);
             self._bindTicks(vg);
@@ -5433,11 +5514,12 @@ window.AoV = window.AoV || {
         try { view.signal(self._REF_ROWS); } catch (err) { return; }
         view.addResizeListener(function() { if (self.views[id] === view) self._refLabelsSoon(id); });
         // A zoom moves the lines: AoV's zoom parameter `grid` drives one
-        // signal per zoomed field (`grid_<field>`), so follow all of them.
+        // signal per zoomed field (`grid_<field>`), so follow all of them;
+        // facet cells that zoom their own axes change `aov_cell_zoom`.
         var names = ['width', 'height'];
         try {
             Object.keys(view.getState({signals: vega.truthy, data: vega.falsy}).signals || {}).forEach(function(n) {
-                if (/^grid(_|$)/.test(n) || n === self._LEGEND_ZOOM) names.push(n);
+                if (/^grid(_|$)/.test(n) || n === self._LEGEND_ZOOM || n === self._CELL_ZOOM) names.push(n);
             });
         } catch (err) { /* no state: size changes only */ }
         names.forEach(function(name) {

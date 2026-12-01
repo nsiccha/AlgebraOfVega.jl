@@ -2223,8 +2223,11 @@ end
 # panel with both keeps both selections in one unit: the wheel zooms the shared
 # x through `grid` and its own y through `grid_p<k>`. The runtime follows every
 # such selection (`_isZoomSignal`, vendor/aov-runtime.js; `_is_auto_zoom_name`,
-# src/to_html.jl). LOCKSTEP: `_panZoomClip`, `_legendZoomPlan` and
-# `_PAN_ZOOM_CLIP_JS`.
+# src/to_html.jl). The cells of one facet share their view's selection, which
+# Vega-Lite cannot split; the browser gives each cell its own signal for the
+# axes the facet unlinks (`_facetCellZoom`, todo `1savhay`). LOCKSTEP:
+# `_panZoomClip`, `_legendZoomPlan`, `_facetCellZoom`, `_PAN_ZOOM_CLIP_JS` and
+# `_FACET_CELL_ZOOM_JS`.
 const _AUTO_ZOOM = "grid"
 _panel_zoom_name(k::Integer) = "$(_AUTO_ZOOM)_p$k"
 _is_auto_zoom_name(n) = n == _AUTO_ZOOM || (n isa AbstractString && occursin(r"^grid_p\d+$", n))

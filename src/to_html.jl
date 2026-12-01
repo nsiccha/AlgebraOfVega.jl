@@ -73,11 +73,57 @@ function _uses_pan_zoom(d::AbstractDict)
         get(p, "bind", nothing) == "scales") || get(p, "name", nothing) == _AOV_ZOOM), ps) && return true
     any(k -> haskey(d, k) && _uses_pan_zoom(d[k]), ("layer", "spec", "hconcat", "vconcat", "concat"))
 end
+# A spec with automatic pan/zoom and an unlinked position axis (a facet with
+# `linkxaxes`/`linkyaxes=:none`) also gets the patch that lets each facet cell
+# zoom its own unlinked axes; it runs after the clip, whose expressions it points
+# at the cell's own signals. LOCKSTEP: `_facetCellZoom` (vendor/aov-runtime.js).
+const _FACET_CELL_ZOOM_JS = raw"function (vg) { " *
+    raw"var zoom = function (n) { return /^grid(_p\d+)?$/.test(n || ''); }; " *
+    raw"var TICK = 'aov_cell_zoom', RESET = 'aov_cell_zoom_reset', refs = {}, any = false; " *
+    raw"(vg && vg.signals || []).forEach(function (s) { " *
+    raw"if (!zoom(s.name) || typeof s.update !== 'string') return; " *
+    raw"var re = /(\x22(?:[^\x22\\]|\\.)*\x22)\s*:\s*([A-Za-z_$][\w$]*)/g, m; " *
+    raw"while ((m = re.exec(s.update))) refs[s.name + '[' + m[1] + ']'] = m[2]; }); " *
+    raw"if (!Object.keys(refs).length) return vg; " *
+    raw"(function walk(group) { (group.marks || []).forEach(function (m) { " *
+    raw"if (m.type !== 'group') return; " *
+    raw"if (m.from && m.from.facet) { var own = {}, names = []; " *
+    raw"(m.scales || []).forEach(function (s) { " *
+    raw"var ref = s.domainRaw && typeof s.domainRaw.signal === 'string' ? s.domainRaw.signal : null; " *
+    raw"var name = ref && refs[ref]; " *
+    raw"if (!name || !(m.signals || []).some(function (x) { return x.name === name && x.push === 'outer'; })) return; " *
+    raw"own[ref] = name; if (names.indexOf(name) === -1) names.push(name); s.domainRaw = {signal: name}; }); " *
+    raw"if (names.length) { any = true; " *
+    raw"m.signals.forEach(function (x) { if (names.indexOf(x.name) === -1) return; delete x.push; " *
+    raw"x.on = (x.on || []).concat([{events: {signal: RESET + '_cell'}, update: 'null'}]); }); " *
+    raw"m.signals.push({name: RESET + '_cell', update: RESET}); " *
+    raw"m.signals.push({name: TICK, push: 'outer', on: [{events: names.map(function (n) { return {signal: n}; }), update: TICK + ' + 1'}]}); " *
+    raw"(function clip(g) { (g.marks || []).forEach(function (mk) { " *
+    raw"if (mk.clip && typeof mk.clip.signal === 'string') Object.keys(own).forEach(function (ref) { mk.clip.signal = mk.clip.signal.split(ref).join(own[ref]); }); " *
+    raw"if (mk.type === 'group') clip(mk); }); })(m); } } " *
+    raw"walk(m); }); })(vg); " *
+    raw"if (any) vg.signals.push({name: TICK, value: 0}, {name: RESET, value: 0}); return vg; }"
+# Whether some view of the spec resolves a position scale independently: a facet
+# with unlinked axes (a flat spec records `_aovFacetResolve` instead).
+_unlinks_axes(_) = false
+_unlinks_axes(v::AbstractVector) = any(_unlinks_axes, v)
+function _unlinks_axes(d::AbstractDict)
+    r = get(d, "resolve", nothing)
+    s = r isa AbstractDict ? get(r, "scale", nothing) : nothing
+    s isa AbstractDict && any(ch -> get(s, ch, nothing) == "independent", ("x", "y")) && return true
+    any(k -> haskey(d, k) && _unlinks_axes(d[k]), ("spec", "hconcat", "vconcat", "concat"))
+end
 function _standalone_embed_opts(vl)
-    passive, pan_zoom = _uses_style(vl, _AOV_PASSIVE), _uses_pan_zoom(vl)
-    patch = passive && pan_zoom ? "function (vg) { return ($_PAN_ZOOM_CLIP_JS)(($_PASSIVE_PATCH_JS)(vg)); }" :
-        passive ? _PASSIVE_PATCH_JS : pan_zoom ? _PAN_ZOOM_CLIP_JS : nothing
-    isnothing(patch) ? "{actions: false}" : "{actions: false, patch: $patch}"
+    patches = String[]
+    _uses_style(vl, _AOV_PASSIVE) && push!(patches, _PASSIVE_PATCH_JS)
+    if _uses_pan_zoom(vl)
+        push!(patches, _PAN_ZOOM_CLIP_JS)
+        _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
+    end
+    isempty(patches) && return "{actions: false}"
+    patch = length(patches) == 1 ? only(patches) :
+        "function (vg) { return " * foldl((acc, p) -> "($p)($acc)", patches; init="vg") * "; }"
+    "{actions: false, patch: $patch}"
 end
 
 # The embed script of `to_html(spec)`. A parsed page has run the Vega script
