@@ -4183,7 +4183,7 @@ window.AoV = window.AoV || {
         self._cellPending.add(el);
         if (self._cellIO) self._cellIO.observe(el);
         self._cellFillSoon();
-        var td = el.closest ? el.closest('td.aov-cells') : null;
+        var td = el.closest ? el.closest('.aov-cells') : null;
         var total = td && td.querySelector(':scope > .aov-cell-total');
         if (total && !self._cellTotals.has(total)) {
             self._cellTotals.set(total, el.getAttribute('data-aov-cells'));
@@ -4470,7 +4470,7 @@ window.AoV = window.AoV || {
         if (!col || !el.isConnected) return;
         var cells = (col.spec._aov && col.spec._aov.cells) || {};
         if (cells.axis === false || (cells.own || []).indexOf('x') !== -1) return;
-        var td = el.closest ? el.closest('td') : null, th = self._cellHeader(td);
+        var td = el.closest ? el.closest('td, th') : null, th = self._cellHeader(td);
         if (!th) return;
         var sc;
         try { sc = view.scale('x'); } catch (err) { return; }

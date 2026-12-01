@@ -45,7 +45,7 @@
     // room left before the widest total's text in its slot.
     function columns(sel) {
         const byId = {};
-        document.querySelectorAll(sel + ' td.aov-cells').forEach(td => {
+        document.querySelectorAll(sel + ' .aov-cells').forEach(td => {
             const id = td.querySelector('.aov-cell').getAttribute('data-aov-cells');
             (byId[id] = byId[id] || []).push(td);
         });
@@ -105,6 +105,21 @@
         const area = await aligned('#area-table', 'area table');
         const geschoss = area.find(c => c.texts.some(t => t.indexOf('m²') !== -1));
         check(geschoss && spread(geschoss.textWidth) > 5, 'area totals of different widths: ' + JSON.stringify(geschoss));
+        // HTMXObjects can promote a chart cell to the row's header. Both
+        // columns retain their total slots and the same computed cell styles.
+        await drawn(cellsIn('#row-header-table'), 'row headers');
+        const headers = await aligned('#row-header-table', 'row headers');
+        check(headers.length === 2, 'row-header and data columns both measured');
+        const headerRow = document.querySelector('#row-header-table tbody tr');
+        check(headerRow.cells[0].matches('th[scope="row"]') && headerRow.cells[1].matches('td'),
+            'HTMXObjects did not write the row header beside a data cell');
+        const styles = [...headerRow.cells].map(cell => {
+            const s = getComputedStyle(cell), t = getComputedStyle(cell.querySelector('.aov-cell-total'));
+            return [s.whiteSpace, s.fontWeight, s.textAlign, t.display, t.textAlign, t.fontVariantNumeric];
+        });
+        check(JSON.stringify(styles[0]) === JSON.stringify(styles[1]), 'row-header styles differ: ' + JSON.stringify(styles));
+        check(styles[0][0] === 'nowrap' && styles[0][3] === 'inline-block' && styles[0][4] === 'end' &&
+            styles[0][5] === 'tabular-nums', 'row-header total styles: ' + JSON.stringify(styles[0]));
         // A table laid out only later (a closed tab opened) gets its slots then.
         // Its totals' ResizeObserver measures it; headless virtual time
         // delivers no ResizeObserver notification after load (test/fit_width.js),
@@ -145,7 +160,7 @@
 
         // The row with a column's widest total leaves: the slot shrinks to the next widest.
         const widest = geschoss.textWidth.indexOf(Math.max(...geschoss.textWidth));
-        document.querySelectorAll('#area-table td.aov-cells .aov-cell[data-aov-cells="' + geschoss.id + '"]')[widest]
+        document.querySelectorAll('#area-table .aov-cells .aov-cell[data-aov-cells="' + geschoss.id + '"]')[widest]
             .closest('tr').remove();
         await pause(50);
         const after = (await aligned('#area-table', 'widest row removed')).find(c => c.id === geschoss.id);

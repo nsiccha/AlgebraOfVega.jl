@@ -30,7 +30,7 @@ AlgebraOfVegaMakiePlotTypesExt = "Makie"
 [compat]
 TestItemRunner = "1"
 HTMX = "1"
-HTMXObjects = "0.1.129"
+HTMXObjects = "0.1.216"
 JSON = "1"
 julia = "1"
 

@@ -17,6 +17,10 @@ failing at run time with a `MethodError`.
 
 ## 0.2.92
 
+- Cell charts keep their aligned totals, styling and shared column axis when
+  HTMXObjects renders a cell as a row header (`th`). The HTMXObjects floor is
+  now 0.1.216, whose row headers the browser tests exercise.
+
 - **A captioned figure names its live plot.** Vega names the element a
   plot draws into (`role="graphics-document"`) from the spec's
   `description`, and AoV set none, so every live plot carried Vega's
