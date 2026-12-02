@@ -2388,6 +2388,25 @@ clipboard copy, and the no-toggle `🔗` summary button.
     @test clean_share_url("/a?force=1&x=2") == "/a?x=2"
     @test clean_share_url("/plain") == "/plain"
 
+    for (url, expected) in (
+        "/a?x=2&force=1#detail" => "/a?x=2#detail",
+        "/a?force=1&x=2#detail" => "/a?x=2#detail",
+        "/a?plot_height=300#detail" => "/a#detail",
+        "/a?force=1&plot_height=300#detail" => "/a#detail",
+        "/a#detail?force=1&plot_height=300" => "/a#detail?force=1&plot_height=300",
+        "/a?force=1#detail?force=2&plot_height=300" => "/a#detail?force=2&plot_height=300",
+        "/a&force=1" => "/a&force=1",
+        "/a?x=a%26b%23c+%20&force=1&x=2" => "/a?x=a%26b%23c+%20&x=2",
+        "/a?forceful=1&force=&plot_height=&y=3" => "/a?forceful=1&y=3",
+        "/a?force&plot_height" => "/a?force&plot_height",
+        "/a?" => "/a",
+        "/a?#" => "/a#",
+        "?force=1#part" => "#part",
+        "https://example.test/雪?force=1&x=2#章" => "https://example.test/雪?x=2#章",
+    )
+        @test clean_share_url(url) == expected
+    end
+
     btn = html(caption_share_button("/r?force=1"))
     @test occursin("Share", btn)
     @test occursin("data-url=\"/r\"", btn)

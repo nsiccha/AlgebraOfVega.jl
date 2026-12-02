@@ -14,12 +14,21 @@ threw "URL is not a constructor" (snag `caption-share-ur-6256f7c2`).
     import AlgebraOfGraphics
     rows = (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0])
     spec = data(rows) * mapping(:x, :y) * visual(Scatter) * config(width=300, height=160)
+    special_label = "Teilen '\"\\\n\r雪 </script> <&>"
+    special_texts = plot_texts(:en; copied="OK '\"\\\n\r✓ </script> <&>")
+    special_url = "other.html?a=1&force=1#detail?force=2"
     cards = h.div(
         h.div(; id="cs-row")(caption_share_button(""; texts=plot_texts(:en; share="Copy link"))),
         h.div(; id="cs-rel")(caption_share_button("other.html?a=1&force=1"; label="Relative")),
         with_plot_caption(spec, "Shared"; plot_id="cs-plot", share_url="/p/Slug/analysis?force=1&plot_height=300"),
         with_caption_share(with_plot_caption(spec, "Injected"; plot_id="cs-inj"), "/q?x=1&force=1";
             label="Injected share"),
+        h.div(; id="cs-special-inline")(caption_share_button(special_url;
+            label=special_label, texts=special_texts)),
+        with_caption_share(with_plot_caption(spec, "Special"; plot_id="cs-special-inj"), special_url;
+            label=special_label, texts=special_texts),
+        with_caption_download(with_plot_caption(spec, "Download"; plot_id="cs-download"),
+            "/data.json?x='\"\\#雪", special_label, "file'\"\\\n\r雪.json"),
         h.details(; id="cs-summary")(h.summary("Lazy", summary_share_button("/s?force=1")), h.div("body")))
     page = to_html(cards; source=:inline)
     driver = read(joinpath(@__DIR__, "caption_share.js"), String)
@@ -42,7 +51,7 @@ threw "URL is not a constructor" (snag `caption-share-ur-6256f7c2`).
                 if !isnothing(result)
                     report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                         "&gt;" => ">", "&amp;" => "&"))
-                    @test report["checks"] == 12
+                    @test report["checks"] == 23
                     @test isempty(report["failures"])
                     isempty(report["failures"]) || println(JSON.json(report["failures"]))
                 end
