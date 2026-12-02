@@ -10,7 +10,7 @@ using TestItemRunner
         rows = (; category=["A", "B", "A", "B"], other=["C", "D", "C", "D"],
             value=[1., 2., 1., 2.], larger=[100., 200., 100., 200.],
             panel=["P", "P", "Q", "Q"])
-        categories = ["B", "spacer", "A"]
+        categories = ["B" => "Same label", "spacer" => "", "spacer2" => "", "A" => "Same label"]
         base = data(rows) * mapping(:value, :category)
         cfg = config(width=240, height=150,
             scales=scales(X=(; domain=[0., 3.], nice=false), Y=(; categories)))

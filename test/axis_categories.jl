@@ -78,8 +78,38 @@ end
     # A function cannot be applied to the data on the Vega-Lite path yet: say so, do not crash.
     err = try to_vegalite(bars * config(scales=scales(Y=(; categories=reverse)))); nothing catch e; e end
     @test err isa ArgumentError && occursin("function", err.msg)
-    # `value => label` pairs contribute their values; a differing label warns that it is not drawn.
+    # Pairs keep raw values in the domain and label them without warnings.
     labelled = scales(Y=(; categories=["1.1  A" => "A", "1.2  B", "\u200b", "2.1  C" => "2.1  C"]))
-    vl = @test_logs (:warn, r"category labels") to_vegalite(bars * config(scales=labelled))
+    vl = @test_logs to_vegalite(bars * config(scales=labelled))
     @test vl["encoding"]["y"]["scale"]["domain"] == rows
+    @test haskey(vl["encoding"]["y"]["axis"], "labelExpr")
+end
+
+@testitem "Category labels preserve identity, explicit axes, and automatic interactions" tags=[:translation, :regression] begin
+    using AlgebraOfVega
+    rows = (; id=["A", "A  B"], n=[1, 2], group=["one", "two"])
+    plot = data(rows) * mapping(:n, :id; color=:group) * visual(Scatter)
+    categories = ["A" => "A  B  C", "gap1" => "", "gap2" => "", "A  B" => "A  B  C"]
+    cfg = config(scales=scales(Y=(; categories)))
+    spec = to_vegalite(plot * cfg)
+    labels(s) = filter(p -> startswith(get(p, "name", ""), "aov_axis_labels_"), get(s, "params", []))
+    y = spec["encoding"]["y"]
+    @test y["scale"]["domain"] == y["sort"] == first.(categories)
+    @test get.(spec["data"]["values"], "id", nothing) == rows.id
+    @test any(t -> get(t, "field", nothing) == "id", spec["encoding"]["tooltip"])
+    @test length(labels(spec)) == 1
+    @test any(p -> get(p, "bind", nothing) == "scales", spec["params"])
+    @test any(p -> get(p, "bind", nothing) == "legend", spec["params"])
+    @test to_vegalite(plot, scales(Y=(; categories))) == spec
+    layered = to_vegalite((plot + plot) * cfg)
+    @test length(labels(layered)) == 1
+    @test all(l -> l["encoding"]["y"]["axis"]["labelExpr"] == y["axis"]["labelExpr"], layered["layer"])
+    @test categories == ["A" => "A  B  C", "gap1" => "", "gap2" => "", "A  B" => "A  B  C"]
+    for axis in (nothing, Dict("labelExpr" => "'custom'"))
+        overridden = to_vegalite(plot * cfg * config(encoding=Dict("y" => Dict("axis" => axis))))
+        @test overridden["encoding"]["y"]["axis"] == axis
+        @test isempty(labels(overridden))
+    end
+    plain = to_vegalite(plot, scales(Y=(; categories=first.(categories))); interactive=false)
+    @test isempty(labels(plain))
 end
