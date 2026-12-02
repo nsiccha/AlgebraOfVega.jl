@@ -111,7 +111,14 @@
             check(current(nav) && current(nav).textContent === '1', name + ': the current page is not 1');
             check(nav.querySelectorAll('[aria-current]').length === 1, name + ': more than one current page');
             const look = getComputedStyle(nav), b = getComputedStyle(buttonOf(nav, 'next'));
-            check(look.display === 'flex' && look.justifyContent === 'flex-start', name + ' pager laid out ' + look.display + ' ' + look.justifyContent);
+            // CSS Box Alignment now serializes flex-start as flow-start in
+            // current Chromium; both spellings describe the same placement.
+            // https://github.com/w3c/csswg-drafts/issues/14052
+            check(look.display === 'flex' && ['flex-start', 'flow-start'].includes(look.justifyContent),
+                name + ' pager laid out ' + look.display + ' ' + look.justifyContent);
+            const start = nav.getBoundingClientRect().left + parseFloat(look.borderLeftWidth) + parseFloat(look.paddingLeft);
+            check(Math.abs(nav.firstElementChild.getBoundingClientRect().left - start) <= 1,
+                name + ' pager contents do not start at its inner edge');
             check(b.backgroundColor === 'rgba(0, 0, 0, 0)', name + ': Pico fills the pager buttons ' + b.backgroundColor);
         }
         check(top.querySelector('.aov-table-pager-range').getAttribute('aria-live') === 'polite', 'the top range is not live');
