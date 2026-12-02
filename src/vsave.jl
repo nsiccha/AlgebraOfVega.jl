@@ -5,7 +5,7 @@
 # `geoshape` map or the interval analyses. `vsave` writes the figure `vdraw`
 # shows instead: it lowers with `to_vegalite(spec; interactive=false)` and
 # hands the spec to the vl-convert command-line tool
-# (https://github.com/vega/vl-convert), which embeds Vega and Vega-Lite and
+# (https://github.com/nsiccha/vl-convert), which embeds Vega and Vega-Lite and
 # renders without a browser. The tool is external, found through
 # `ENV["AOV_VL_CONVERT"]` or `PATH`, so AoV gains no Julia dependency.
 
@@ -17,8 +17,10 @@ const _VSAVE_URL_FORMATS = Dict(".csv" => "csv", ".tsv" => "tsv", ".topojson" =>
     vsave(spec, scales(...), path; kwargs...) -> path
 
 Save the Vega-rendered figure to PDF, SVG, or PNG and return `path`.
-Requires the vl-convert command-line executable on `PATH`, or at the path in
-`AOV_VL_CONVERT`. Supports AoV geographic and interval analyses.
+Requires the maintained vl-convert build from
+https://github.com/nsiccha/vl-convert/releases on `PATH`, or at the path in
+`AOV_VL_CONVERT`. It includes AoV's continuous fill/stroke legend repair.
+Supports AoV geographic and interval analyses.
 
 `scale` and `ppi` control PNG resolution; PDF and SVG accept neither. Pass `locale`
 for number/date formatting, and the original `auto_remap` options when exporting
@@ -41,7 +43,9 @@ function _vsave_command(path::AbstractString; locale=nothing, scale=nothing, ppi
     sub = get(_VSAVE_SUBCOMMANDS, ext, nothing)
     isnothing(sub) && throw(ArgumentError(
         "vsave: cannot tell the file format from \"$path\"; end the path in .pdf, .svg or .png"))
-    opts = String[]
+    # Select the compiler paired with the browser build; older converters
+    # must report an unsupported version instead of silently changing guides.
+    opts = String["--vl-version", VEGALITE_VERSION]
     if sub == "vl2png"
         isnothing(scale) || push!(opts, "--scale", string(scale))
         isnothing(ppi) || push!(opts, "--ppi", string(ppi))
@@ -68,7 +72,7 @@ function _vl_convert()
     end
     found = Sys.which("vl-convert")
     isnothing(found) && error("vsave needs the vl-convert command-line tool, which is not on PATH. " *
-        "Download it from https://github.com/vega/vl-convert/releases (AoV is tested with 1.9.0), " *
+        "Download the maintained build from https://github.com/nsiccha/vl-convert/releases, " *
         "then put it on PATH or set ENV[\"AOV_VL_CONVERT\"] to its path.")
     found
 end
