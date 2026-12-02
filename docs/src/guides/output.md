@@ -61,7 +61,7 @@ println() # hide
 
 For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases).
 It includes the same continuous fill/stroke legend repair as AoV's browser
-renderer, so heatmaps and mapped strokes retain one colour bar in saved images.
+renderer, so matching fill and stroke mappings share one colour bar in saved images.
 Download the archive for your platform, verify its checksum against the release's
 `SHA256SUMS`, and extract it. Add the extracted `bin` directory to `PATH`, or set
 `ENV["AOV_VL_CONVERT"]` to the executable's full path. AoV explicitly selects

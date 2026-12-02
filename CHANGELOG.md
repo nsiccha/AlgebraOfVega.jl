@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.99
+
+- Continuous fill and stroke mappings with the same paint scale share one
+  gradient colour bar, including heatmaps with automatic seam outlines.
+  The maintained Vega-Lite compiler preserves explicit guides and categorical
+  legend interactions. AoV no longer rewrites scale domains or hides a stroke
+  legend to obtain this result; disabling one channel's legend leaves the
+  other channel's guide visible.
+- **Breaking:** `vsave` now selects Vega-Lite 6.5.0 explicitly and requires the
+  maintained [vl-convert build](https://github.com/nsiccha/vl-convert/releases)
+  with the same legend repair as the browser renderer. Replace the former
+  1.9.0 executable on `PATH`, or point `AOV_VL_CONVERT` at the maintained build.
+
 ## 0.2.98
 
 - Refresh package, gallery, docs and test dependency contracts to the current
