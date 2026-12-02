@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.94
+
+- `classify_columns` and `table_to_rows` accept row-oriented Tables.jl sources,
+  including vectors of named tuples and typed empty row tables. They normalize
+  through `Tables.columns` once per call, preserving column classification,
+  lazy column support and the `Vector{Dict{String,Any}}` row output.
+
 ## 0.2.93
 
 - `preaggregate` preserves each grouping column's element type, including for

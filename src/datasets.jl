@@ -274,6 +274,7 @@ Classify columns of a Tables.jl-compatible table into numeric and categorical.
 Works with any table type (NamedTuples, DataFrames, etc.).
 """
 function classify_columns(tbl)
+    tbl = Tables.columns(tbl)
     cols = string.(Tables.columnnames(tbl))
     numeric = [c for c in cols if eltype(Tables.getcolumn(tbl, Symbol(c))) <: Number]
     categorical = [c for c in cols if !(eltype(Tables.getcolumn(tbl, Symbol(c))) <: Number)]
@@ -287,6 +288,7 @@ Convert a Tables.jl-compatible table to a vector of row dicts (for JSON serializ
 Works with any table type (NamedTuples, DataFrames, etc.).
 """
 function table_to_rows(tbl)
+    tbl = Tables.columns(tbl)
     cols = Tables.columnnames(tbl)
     n = length(Tables.getcolumn(tbl, first(cols)))
     # Type the comprehension: with an EMPTY table (n==0) or an `Any`-eltype
