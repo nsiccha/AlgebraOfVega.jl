@@ -13,7 +13,7 @@ Treebars = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
 [compat]
 AlgebraOfVega = "0.2.98"
 Documenter = "1.20"
-DocumenterVitepress = "0.3.11"
+DocumenterVitepress = "0.3.12"
 DynamicObjects = "0.5.54"
 HTMX = "1.4.5"
 HTMXObjects = "0.1.220"
@@ -52,4 +52,4 @@ rev = "4a4e114422587ae10bd301c019ed59cdb446397c"
 
 [sources.DocumenterVitepress]
 url = "https://github.com/nsiccha/DocumenterVitepress.jl.git"
-rev = "2a150d0fa05e8803431791c6d21354ee031a839c"
+rev = "101933ed012a1d5cef278d3e3741e78d19e156b6"

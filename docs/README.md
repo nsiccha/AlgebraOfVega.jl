@@ -56,3 +56,11 @@ SHA-256, including figures and browser libraries. A 5xx or network error on a
 file is retried every 10 s until the `--wait` deadline, because GitHub Pages
 can answer 503 briefly after a deploy; a 404 or a content mismatch fails at
 once.
+
+Standalone builds require every referenced asset, including `siteinfo.js`.
+Versioned builds record only the exact root `/AlgebraOfVega.jl/versions.js`
+script as pending publication: Documenter creates that shared catalogue from
+the assembled deployment tree. The deployment check then requires its real
+version list, the expected released base and working destinations. All other
+outside-base links and missing assets still fail. Preview bases use that
+catalogue without being listed as released versions.
