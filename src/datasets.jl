@@ -216,6 +216,8 @@ end
 
 Group `table` by `group_keys` and compute the specified quantiles of `y`.
 Return a named tuple of columns containing the group keys and quantiles.
+Grouping columns retain their source element types, including for empty input,
+so numeric and date/time coordinates keep their plotting types.
 The median column is `median`; other quantile columns use names such as
 `q025`, `q25`, and `q975`. These columns can be passed to interval analyses
 through their `bands` argument.
@@ -239,7 +241,7 @@ function preaggregate(table;
     end
 
     sorted_keys = sort!(collect(keys(groups)))
-    out_keys = [Any[] for _ in 1:nk]
+    out_keys = [Vector{eltype(col)}() for col in key_cols]
     colnames = Symbol.(_quantile_colname.(probs))
     out_qs = [Float64[] for _ in probs]
 
@@ -288,7 +290,7 @@ function table_to_rows(tbl)
     cols = Tables.columnnames(tbl)
     n = length(Tables.getcolumn(tbl, first(cols)))
     # Type the comprehension: with an EMPTY table (n==0) or an `Any`-eltype
-    # column (e.g. preaggregate()'s group-key columns), an untyped
+    # column, an untyped
     # comprehension infers element type `Any` and returns a `Vector{Any}`,
     # which misses `_ribbon_to_vl(::Vector{<:Dict{String}}, ...)` and 500s.
     # Fixing it here corrects every downstream consumer at once.

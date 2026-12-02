@@ -45,8 +45,8 @@ one dict per row, preserving values by column name.
     @test rows[1]["sex"] == nt.sex[1]
 
     # Regression: the element type must be concretely Dict{String,Any} even for
-    # an EMPTY table or a column whose eltype is `Any` (e.g. preaggregate()'s
-    # group-key columns). An untyped comprehension infers `Any` there and
+    # an EMPTY table or a column whose eltype is `Any`.
+    # An untyped comprehension infers `Any` there and
     # returns a `Vector{Any}`, which misses `_ribbon_to_vl(::Vector{<:Dict{String}})`
     # and 500s a pre-aggregated lineribbon over an empty study.
     empty_rows = AlgebraOfVega.table_to_rows((x=Float64[], median=Float64[], lo=Float64[]))
@@ -1697,7 +1697,7 @@ empty ribbon (`data.values: []`) rather than 500-ing — e.g. a single-study
 facet page whose study has no rows after dropping NaNs.
 """
 @testitem "pre-aggregated lineribbon over an empty table" setup=[AoVTestImports] tags=[:tidybayes, :regression] begin
-    # Regression: preaggregate() emits `Any`-eltype group-key columns, so an
+    # Regression: preaggregate() formerly emitted `Any`-eltype group-key columns, so an
     # empty result made `table_to_rows` infer `Vector{Any}`, which missed
     # `_ribbon_to_vl(::Vector{<:Dict{String}})` — MethodError, a 500 on valid
     # (empty) input.

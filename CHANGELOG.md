@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.93
+
+- `preaggregate` preserves each grouping column's element type, including for
+  empty inputs. Numeric grouping coordinates now give plain marks quantitative
+  axes, and `Date`/`DateTime` grouping coordinates give plain marks and ribbons
+  temporal axes. Quantile values, column names and group ordering are unchanged.
+  Use `nonnumeric` explicitly when a numeric grouping coordinate should be
+  categorical.
+
 ## 0.2.92
 
 - Cell charts keep their aligned totals, styling and shared column axis when

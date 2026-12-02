@@ -77,11 +77,10 @@ end
     @test tooltip_x_types(vl) == ["quantitative"]
     @test all(u -> u["encoding"]["x"]["scale"] == Dict("zero" => false), units(vl))
 
-    # `preaggregate` emits `Any`-eltype key columns; a numeric key keeps its
-    # quantitative ribbon axis.
+    # `preaggregate` preserves a numeric key's type and quantitative axis.
     agg = AlgebraOfVega.preaggregate((; x=repeat(1.0:3.0, inner=5), y=collect(1.0:15.0));
         y=:y, group_keys=[:x], probs=[0.025, 0.5, 0.975])
-    @test eltype(agg.x) == Any
+    @test eltype(agg.x) == Float64
     med, lo, hi = (Symbol(AlgebraOfVega._quantile_colname(p)) for p in (0.5, 0.025, 0.975))
     @test x_types(to_vegalite(data(agg) * mapping(:x, med) * lineribbon(bands=[lo => hi]))) == ["quantitative"]
 end
