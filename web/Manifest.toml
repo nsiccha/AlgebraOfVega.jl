@@ -2,7 +2,7 @@
 
 julia_version = "1.10.12"
 manifest_format = "2.0"
-project_hash = "9b670f831583c2686f08a17c7a0816f40da036a0"
+project_hash = "4f219427a8ae641cae0e2d41d695c16b9208d31a"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -406,8 +406,8 @@ version = "1.6.0"
 
 [[deps.DynamicObjects]]
 deps = ["Malt", "Mmap", "OrderedCollections", "PrecompileTools", "SHA", "ScopedValues", "Serialization", "Treebars"]
-git-tree-sha1 = "987ca33999b18e89979ec4b5578125be9322b84e"
-repo-rev = "1d4418c3e7b18074001fee8396797301dc3faa5c"
+git-tree-sha1 = "1d286f16d4e93bef8f41e10fbe5f74bc75f0e9b6"
+repo-rev = "83c28679ad3a40abb5f2567a11fd73d2dff1754a"
 repo-url = "https://github.com/nsiccha/DynamicObjects.jl.git"
 uuid = "23d02862-63fe-4c6e-8fdb-1d52cbbd39d5"
 version = "0.5.54"
@@ -663,19 +663,19 @@ version = "0.11.3"
 
 [[deps.HTMX]]
 deps = ["Markdown", "OrderedCollections", "PrecompileTools", "ScopedValues"]
-git-tree-sha1 = "b06abe21cf02080518933dd3a2c321eb24c7ae1c"
-repo-rev = "a897bca8947c32c598607640f781c8fe3a24da46"
+git-tree-sha1 = "9f4fb28ddf1a672e658602ad51df845e08e96e30"
+repo-rev = "4b0605eacd7596c50bfc4349690e2503c9fa5189"
 repo-url = "https://github.com/nsiccha/HTMX.jl.git"
 uuid = "27f3e1ef-6ef8-44dc-9e9a-2fb23ed44e83"
-version = "1.4.4"
+version = "1.4.5"
 
 [[deps.HTMXObjects]]
 deps = ["Base64", "CodecZlib", "CommonMark", "Dates", "DynamicObjects", "HTMX", "HTTP", "IntervalSets", "JSON", "LazyArtifacts", "LibGit2", "MIMEs", "Markdown", "PrecompileTools", "REPL", "Random", "ScopedValues", "Sockets", "Tables"]
-git-tree-sha1 = "2d1ca3966446d66ef8ac60246e53c6e08c7d0a38"
-repo-rev = "09a8640b9dd0dddedf9bd99b3bbd1a43e6ff89a2"
+git-tree-sha1 = "1d697c042dfb6f4b893b94ffab93dbefbce51e25"
+repo-rev = "e8dd909b79bbea155232113e74e384edaf5e86ff"
 repo-url = "https://github.com/nsiccha/HTMXObjects.jl.git"
 uuid = "b12ef442-5798-4353-80f3-9562b03a0cb6"
-version = "0.1.219"
+version = "0.1.220"
 weakdeps = ["Treebars"]
 
     [deps.HTMXObjects.extensions]
@@ -1285,9 +1285,11 @@ version = "1.4.3"
 
 [[deps.PrecompileTools]]
 deps = ["Preferences"]
-git-tree-sha1 = "5aa36f7049a63a1528fe8f7c3f2113413ffd4e1f"
+git-tree-sha1 = "a1b40ef24cff779b185484e148326c914c015729"
+repo-rev = "e1198b45970f68eb507df5088696ce49684c7eff"
+repo-url = "https://github.com/nsiccha/PrecompileTools.jl.git"
 uuid = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
-version = "1.2.1"
+version = "1.4.0"
 
 [[deps.Preferences]]
 deps = ["TOML"]

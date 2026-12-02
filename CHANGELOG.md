@@ -20,7 +20,9 @@ failing at run time with a `MethodError`.
 - Refresh package, gallery, docs and test dependency contracts to the current
   maintained Julia package lines. Both gallery manifests record current exact
   ecosystem commits and updated registered dependencies; Julia 1.10 remains
-  supported. The gallery uses the package's `preaggregate` helper.
+  supported through the reviewed PrecompileTools 1.4 compiler adapter in
+  app, docs and test environments. The gallery and its examples use the
+  package's `preaggregate` helper.
 - Upgrade the browser runtime to Vega 6.4.0, Vega-Lite 6.5.0 and Vega-Embed
   7.4.0. Generated specifications use the Vega-Lite 6 schema; CDN, vendored
   and inline output share the same verified bytes and integrity hashes.

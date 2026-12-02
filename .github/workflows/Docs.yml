@@ -46,6 +46,8 @@ jobs:
           git clone -b dev https://github.com/nsiccha/HTMX.jl.git "$DEPS/HTMX.jl"
           git clone -b devibe https://github.com/nsiccha/HTMXObjects.jl.git "$DEPS/HTMXObjects.jl"
           git clone -b main https://github.com/nsiccha/Treebars.jl.git "$DEPS/Treebars.jl"
+          git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
+          git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
           julia --project=docs -e '
             # See test.yml: Julia 1.11+ rejects path-develop of a package the
             # active project already sources by url/rev. Strip [sources] from
@@ -63,6 +65,7 @@ jobs:
               PackageSpec(path=joinpath(deps, "HTMX.jl")),
               PackageSpec(path=joinpath(deps, "HTMXObjects.jl")),
               PackageSpec(path=joinpath(deps, "Treebars.jl")),
+              PackageSpec(path=joinpath(deps, "PrecompileTools.jl")),
             ])
             Pkg.instantiate()
           '
