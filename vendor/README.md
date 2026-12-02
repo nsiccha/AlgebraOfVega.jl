@@ -8,21 +8,34 @@ subresource-integrity hashes; the three modes render identical output.
 | File              | Package    | Version | sha256                                                           |
 |-------------------|------------|---------|------------------------------------------------------------------|
 | vega.min.js       | vega       | 6.4.0   | 8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f |
-| vega-lite.min.js  | vega-lite  | 6.5.0   | 83e215e84e308ee8688fa6503ba0f1cf8a3c05c0d61df2841a0b92bf86809e00 |
+| vega-lite.min.js  | vega-lite  | 6.5.0   | 4611fc8f25a0331b39a581f6b9ff6ed9c9c99fd742f3ad1e502e5c10ede321c9 |
 | vega-embed.min.js | vega-embed | 7.4.0   | ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de |
 
-Provenance: `https://cdn.jsdelivr.net/npm/<pkg>@<version>/build/<file>`,
-byte-identical to the bare `https://cdn.jsdelivr.net/npm/<pkg>@<version>` URL
-at those versions (verified 2026-12-02). Bytes are stored
-pristine, including the trailing `sourceMappingURL` comments (a missing `.map`
-fails silently in devtools; no runtime effect).
+Vega and Vega-Embed provenance: `https://cdn.jsdelivr.net/npm/<pkg>@<version>/build/<file>`,
+byte-identical to their bare npm URLs at these versions (verified 2026-12-02).
+
+Vega-Lite is built from the maintained continuous-legend repair in
+`nsiccha/vega-lite`, source commit `0878c99f5afba15e10b1a34ae1109273a5acfa0a`
+(upstream main `2e892a15c227f72022c2d7c04135e375a1bdae04`, version 6.5.0).
+The distribution commit is `432ea246b36a77161ee5bc351c129014abe6ea79`;
+its `build/vega-lite.min.js` is served by the commit-pinned jsDelivr GitHub URL
+in `src/js_runtime.jl`. Reproduce with Node 24.21.0 / npm 11.19.0:
+`npm ci --no-audit --no-fund`, then `npm run build`. The source repair retains
+continuous fill/stroke legends, keeps a disabled channel from hiding another
+channel's guide, and merges identical explicit continuous paint scales.
+The source branch is `nn/continuous-paint-legends`; the distribution branch is
+`aov/continuous-paint-legends`.
+
+Bytes are stored pristine, including trailing `sourceMappingURL` comments
+(a missing `.map` fails silently in devtools; no runtime effect).
 
 Update recipe (bump the trio):
 
 1. Download the three `build/*.min.js` files at the new versions and confirm
    each is byte-identical to its bare-URL form.
 2. Replace the files here; update the table above.
-3. Update `VEGA_VERSION` / `VEGALITE_VERSION` / `VEGA_EMBED_VERSION` and the
+3. Update `VEGA_VERSION` / `VEGALITE_VERSION` / `VEGA_EMBED_VERSION`, the
+   Vega-Lite source/distribution pins and CDN URL, and the
    `*_SRI` (sha384) constants in `src/js_runtime.jl`.
 4. Update the sha256 lock in `test/items.jl` ("vendored vega trio" testitem).
 5. Re-check the closing tags `source=:inline` rewrites ("inline script bodies

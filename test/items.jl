@@ -3950,9 +3950,10 @@ free of `</script`, so `source=:inline` output stays well-formed HTML.
     for v in (V, L, E)
         @test count(==('.'), v) == 2
     end
+    @test occursin(r"^[0-9a-f]{40}$", AlgebraOfVega.VEGALITE_REVISION)
     @test vega_cdn_urls() == [
         "https://cdn.jsdelivr.net/npm/vega@$V",
-        "https://cdn.jsdelivr.net/npm/vega-lite@$L",
+        "https://cdn.jsdelivr.net/gh/nsiccha/vega-lite@$(AlgebraOfVega.VEGALITE_REVISION)/build/vega-lite.min.js",
         "https://cdn.jsdelivr.net/npm/vega-embed@$E",
     ]
     sris = vega_sri_hashes()
@@ -3966,7 +3967,7 @@ free of `</script`, so `source=:inline` output stays well-formed HTML.
     @test isdir(dir)
     locked = [
         "vega.min.js" => "8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f",
-        "vega-lite.min.js" => "83e215e84e308ee8688fa6503ba0f1cf8a3c05c0d61df2841a0b92bf86809e00",
+        "vega-lite.min.js" => "4611fc8f25a0331b39a581f6b9ff6ed9c9c99fd742f3ad1e502e5c10ede321c9",
         "vega-embed.min.js" => "ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de",
     ]
     for (i, (file, sha)) in enumerate(locked)

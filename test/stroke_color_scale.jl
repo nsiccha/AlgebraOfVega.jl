@@ -6,7 +6,7 @@ using TestItemRunner
 # default on the stroke, so the cells took a differently coloured lattice and a second
 # legend, and a stroke-only figure lost the scale without a word (snag
 # `geoshape-strokec-3ca728d0`). A stroke that paints what the fill paints adds no legend,
-# and the two draw the fill's colour bar: Vega draws a legend of two scales as symbols.
+# and the two share one continuous colour bar in the repaired Vega-Lite compiler.
 @testsnippet AoVStrokeScaleFixtures begin
     using AlgebraOfVega
     import AlgebraOfGraphics
@@ -27,16 +27,14 @@ end
 
 @testitem "a Color scale reaches a mapped stroke" setup=[AoVStrokeScaleFixtures] tags=[:regression, :translation, :geoshape] begin
     resolved = Dict{String,Any}("scheme" => "viridis", "domain" => [0.0, 3.0], "clamp" => true)
-    # The stroke on the fill's column: the same scale, its fixed range spelled so the two
-    # scales keep one colour bar.
-    resolved_stroke = Dict{String,Any}("scheme" => "viridis", "domainMin" => 0.0, "domainMax" => 3.0, "clamp" => true)
+    # The stroke and fill keep identical scales; the compiler shares their colour bar.
 
     # The reported figure, inline and in the positional form.
     for vl in (to_vegalite(seamless(viridis)),
                to_vegalite(data(cells) * mapping(:k; color=:v, strokecolor=:v) * geoshape(grid(ks)), viridis))
         @test vl["encoding"]["color"]["scale"] == resolved
-        @test vl["encoding"]["stroke"]["scale"] == resolved_stroke
-        @test isnothing(vl["encoding"]["stroke"]["legend"])
+        @test vl["encoding"]["stroke"]["scale"] == resolved
+        @test vl["encoding"]["stroke"]["legend"] isa Dict
         @test !isnothing(get(vl["encoding"]["color"], "legend", Dict()))
     end
 
@@ -59,7 +57,7 @@ end
     faceted = data(merge(cells, (; year=[1, 1, 2, 2, 2]))) *
         mapping(:k; color=:v, strokecolor=:v, col=:year) * geoshape(grid(ks)) * config(scales=viridis)
     inner = to_vegalite(faceted)["spec"]
-    @test inner["encoding"]["stroke"]["scale"] == resolved_stroke
+    @test inner["encoding"]["stroke"]["scale"] == resolved
 
     # A categorical stroke keeps the merged legend: symbols are what its colour draws.
     both_cat = to_vegalite(data(cells) * mapping(:k; color=:g, strokecolor=:g) * geoshape(grid(ks)) * config(scales=cat_scale))
@@ -69,21 +67,20 @@ end
     # The channel picker's lowering keeps it.
     picked = to_vegalite(seamless(viridis); auto_remap=(; dims=["g" => "G"], pinned=:row))
     enc = haskey(picked, "spec") ? picked["spec"]["encoding"] : picked["encoding"]
-    @test enc["stroke"]["scale"] == resolved_stroke
+    @test enc["stroke"]["scale"] == resolved
 end
 
 @testitem "a stroke on the fill's column draws one colour bar" setup=[AoVStrokeScaleFixtures] tags=[:regression, :translation, :geoshape] begin
     stroke_of(x) = to_vegalite(x)["encoding"]["stroke"]
     plain = data(cells) * mapping(:k; color=:v, strokecolor=:v) * geoshape(grid(ks))
 
-    # A range from the data: the empty union adds no value and only tells the scales apart.
-    union_scale = Dict{String,Any}("domain" => Dict{String,Any}("unionWith" => Any[]))
-    @test stroke_of(plain)["scale"] == union_scale
-    @test isnothing(stroke_of(plain)["legend"])
+    # Data-derived scales retain their original domain, with no synthetic union.
+    @test !haskey(stroke_of(plain), "scale")
+    @test stroke_of(plain)["legend"] isa Dict
     @test stroke_of(plain * config(scales=scales(Color=(; colormap=:viridis))))["scale"] ==
-        merge(union_scale, Dict{String,Any}("scheme" => "viridis"))
+        Dict{String,Any}("scheme" => "viridis")
     @test stroke_of(plain * config(scales=scales(Color=(; scale=log10))))["scale"] ==
-        merge(union_scale, Dict{String,Any}("type" => "log"))
+        Dict{String,Any}("type" => "log")
 
     # A stroke that paints otherwise, or says what its legend is, is left as written.
     written = Dict("field" => "v", "type" => "quantitative", "legend" => Dict("title" => "Edge"))
