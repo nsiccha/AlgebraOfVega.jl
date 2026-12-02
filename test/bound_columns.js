@@ -28,6 +28,24 @@ window.addEventListener('load', async function () {
         const view = AoV.views[id], el = document.getElementById(id);
         return !!view && !AoV._inFlight[id] && !!el && el.contains(view.container());
     };
+    // The first drawings can introduce the page's vertical scrollbar. Its
+    // narrower containers then schedule resize re-embeds, even though every
+    // plot already has a view. Start the data-only identity check once those
+    // views and their offered widths have stayed still past the resize debounce.
+    async function settledLayout() {
+        const ids = Object.keys(PLOTS);
+        let previous = null, since = performance.now();
+        return until(() => {
+            if (!ids.every(drawn)) { previous = null; return false; }
+            const now = ids.map(id => [AoV.views[id], document.getElementById(id).parentElement.clientWidth]);
+            if (!previous || now.some((s, i) => s[0] !== previous[i][0] || s[1] !== previous[i][1])) {
+                previous = now;
+                since = performance.now();
+                return false;
+            }
+            return performance.now() - since >= 400;
+        }, 'the first plot layout settles');
+    }
     const rows = (id, name) => {
         try { return AoV.views[id].data(name || PLOTS[id]); } catch (e) { return null; }
     };
@@ -114,6 +132,9 @@ window.addEventListener('load', async function () {
         const obs = () => yOf('bound-obs', 'source_0');
         check(obs() === '1,4,6', 'the observations are drawn (' + obs() + ')');
 
+        const settled = await settledLayout();
+        check(settled, 'the first plot layout settles before the data-only update');
+        if (!settled) throw new Error('the first plot layout did not settle');
         const before = performance.now();
         watching = true;
         const views = Object.fromEntries(Object.keys(PLOTS).map(id => [id, AoV.views[id]]));
@@ -144,11 +165,13 @@ window.addEventListener('load', async function () {
 
         // Another mark is another view of the result (a finite input): its
         // plot is drawn from the export's rows and follows the browser's.
-        choose('mark', 'point');
-        check(await until(() => drawn('bound-plain') && AoV.views['bound-plain'] !== views['bound-plain'],
-            'the point view draws'), 'the point view draws its plot');
         const symbols = () => { try { return AoV.views['bound-plain'].scenegraph().root.items[0].items.some(function walk(g) {
-            return g.marktype === 'symbol' || (g.items || []).some(walk); }); } catch (e) { return false; } };
+            return (g.role === 'mark' && g.marktype === 'symbol' && g.items.length > 0) ||
+                (g.items || []).some(walk); }); } catch (e) { return false; } };
+        const beforePoint = AoV.views['bound-plain'];
+        choose('mark', 'point');
+        check(await until(() => drawn('bound-plain') && AoV.views['bound-plain'] !== beforePoint && symbols(),
+            'the point view draws points'), 'the point view draws its plot');
         check(symbols(), 'the point view draws points');
         await allFollow(3, 4, 'point view');
         type('b', '2');
