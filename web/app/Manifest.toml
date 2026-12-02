@@ -2,7 +2,7 @@
 
 julia_version = "1.10.12"
 manifest_format = "2.0"
-project_hash = "900c566c774c068068733f7f9674a1f9f3a34c4f"
+project_hash = "9f53a2ceb1c92492a8f15183da98667224457dc4"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -92,7 +92,7 @@ version = "0.13.2"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "HTMX", "HTMXObjects", "JSON", "SHA", "Statistics", "Tables", "Treebars"]
 path = "../.."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.97"
+version = "0.2.98"
 weakdeps = ["AlgebraOfGraphics", "Makie"]
 
     [deps.AlgebraOfVega.extensions]
@@ -1171,10 +1171,16 @@ uuid = "52e1d378-f018-4a11-a4be-720524705ac7"
 version = "0.3.3"
 
 [[deps.OpenEXR_jll]]
-deps = ["Artifacts", "Imath_jll", "JLLWrappers", "Libdl", "Zlib_jll"]
-git-tree-sha1 = "e9ae72527609bb66882d38ad009ffd47ca5713fb"
+deps = ["Artifacts", "Imath_jll", "JLLWrappers", "Libdl", "OpenJPH_jll", "Zlib_jll", "Zstd_jll", "libdeflate_jll"]
+git-tree-sha1 = "f830016dd5ff36dd0b70e57c5b1563cc8559b4db"
 uuid = "18a262bb-aa17-5467-a713-aee519bc75cb"
-version = "3.4.16+0"
+version = "3.5.5+0"
+
+[[deps.OpenJPH_jll]]
+deps = ["Artifacts", "JLLWrappers", "Libdl", "Libtiff_jll"]
+git-tree-sha1 = "1b1f3cabb1130670812b848f4623d69d578ea805"
+uuid = "95196869-6d61-5868-8eee-c38c33804e0c"
+version = "0.32.0+0"
 
 [[deps.OpenLibm_jll]]
 deps = ["Artifacts", "Libdl"]
@@ -1833,6 +1839,12 @@ version = "0.17.5+0"
 deps = ["Artifacts", "Libdl"]
 uuid = "8e850b90-86db-534c-a0d3-1478176c7d93"
 version = "5.11.0+0"
+
+[[deps.libdeflate_jll]]
+deps = ["Artifacts", "JLLWrappers", "Libdl"]
+git-tree-sha1 = "00a314f4499ea80a63b8d55f3c9576631f7e6904"
+uuid = "46979653-d7f6-5232-b59e-dd310c4598de"
+version = "1.27.0+0"
 
 [[deps.libdrm_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl", "Xorg_libpciaccess_jll"]
