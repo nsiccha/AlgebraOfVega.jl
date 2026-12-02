@@ -29,45 +29,15 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-          cache: npm
-          cache-dependency-path: docs/package-lock.json
-      - name: Install npm dependencies
-        run: cd docs && npm ci
       - name: Install dependencies
+        run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+      - name: Install npm dependencies with the docs runtime
         run: |
-          # Resolve the public unregistered dependencies together, outside
-          # the checkout so package discovery cannot scan their test suites.
-          DEPS="$RUNNER_TEMP/aov-ci-deps"
-          mkdir -p "$DEPS"
-          git clone -b pre-inference https://github.com/nsiccha/DynamicObjects.jl.git "$DEPS/DynamicObjects.jl"
-          git clone -b dev https://github.com/nsiccha/HTMX.jl.git "$DEPS/HTMX.jl"
-          git clone -b devibe https://github.com/nsiccha/HTMXObjects.jl.git "$DEPS/HTMXObjects.jl"
-          git clone -b main https://github.com/nsiccha/Treebars.jl.git "$DEPS/Treebars.jl"
-          git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
-          git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
           julia --project=docs -e '
-            # See test.yml: Julia 1.11+ rejects path-develop of a package the
-            # active project already sources by url/rev. Strip [sources] from
-            # this throwaway docs env so the path-develops are the sole source.
-            import TOML
-            proj = Base.active_project()
-            d = TOML.parsefile(proj)
-            haskey(d, "sources") && delete!(d, "sources")
-            open(proj, "w") do io; TOML.print(io, d); end
-            using Pkg
-            deps = ENV["RUNNER_TEMP"] * "/aov-ci-deps"
-            Pkg.develop([
-              PackageSpec(path=pwd()),
-              PackageSpec(path=joinpath(deps, "DynamicObjects.jl")),
-              PackageSpec(path=joinpath(deps, "HTMX.jl")),
-              PackageSpec(path=joinpath(deps, "HTMXObjects.jl")),
-              PackageSpec(path=joinpath(deps, "Treebars.jl")),
-              PackageSpec(path=joinpath(deps, "PrecompileTools.jl")),
-            ])
-            Pkg.instantiate()
+            using DocumenterVitepress
+            cd("docs") do
+              run(`$(DocumenterVitepress.npm_cmd()) ci --engine-strict --strict-peer-deps`)
+            end
           '
       - name: Build and deploy
         env:

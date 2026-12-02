@@ -11,6 +11,7 @@ makedocs(
     format=DocumenterVitepress.MarkdownVitepress(
         repo="github.com/nsiccha/AlgebraOfVega.jl",
         devurl="dev", devbranch="dev",
+        install_npm=false,
     ),
     pages=PAGES,
     checkdocs=:exports,

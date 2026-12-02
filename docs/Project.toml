@@ -7,16 +7,18 @@ DynamicObjects = "23d02862-63fe-4c6e-8fdb-1d52cbbd39d5"
 HTMX = "27f3e1ef-6ef8-44dc-9e9a-2fb23ed44e83"
 HTMXObjects = "b12ef442-5798-4353-80f3-9562b03a0cb6"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+NodeJS = "2bd173c7-0d6d-553b-b6af-13a54713934c"
 Treebars = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
 
 [compat]
 AlgebraOfVega = "0.2.98"
 Documenter = "1.20"
-DocumenterVitepress = "0.3.10"
+DocumenterVitepress = "0.3.11"
 DynamicObjects = "0.5.54"
 HTMX = "1.4.5"
 HTMXObjects = "0.1.220"
 JSON = "1.13.4"
+NodeJS = "2.0.1"
 PrecompileTools = "1.4"
 Treebars = "0.1.7"
 julia = "1.10"
@@ -43,3 +45,11 @@ url = "https://github.com/nsiccha/Treebars.jl.git"
 [sources.PrecompileTools]
 url = "https://github.com/nsiccha/PrecompileTools.jl.git"
 rev = "e1198b45970f68eb507df5088696ce49684c7eff"
+
+[sources.NodeJS]
+url = "https://github.com/nsiccha/NodeJS.jl.git"
+rev = "4a4e114422587ae10bd301c019ed59cdb446397c"
+
+[sources.DocumenterVitepress]
+url = "https://github.com/nsiccha/DocumenterVitepress.jl.git"
+rev = "2a150d0fa05e8803431791c6d21354ee031a839c"
