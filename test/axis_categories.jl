@@ -117,6 +117,9 @@ end
     replacement = to_vegalite(plot * cfg, scales(Y=(; categories=["A" => "First", "A  B" => "Second"])))
     @test occursin("First", only(labels(replacement))["expr"])
     @test !occursin("A  B  C", only(labels(replacement))["expr"])
+    unlabelled = to_vegalite(plot * cfg, scales(Y=(; categories=first.(categories))))
+    @test !haskey(unlabelled["encoding"]["y"]["axis"], "labelExpr")
+    @test isempty(labels(unlabelled))
     raw = to_vegalite(plot; interactive=false)
     @test length(labels(to_vegalite(raw, scales(Y=(; categories))))) == 1
     plain = to_vegalite(plot, scales(Y=(; categories=first.(categories))); interactive=false)

@@ -1440,13 +1440,21 @@ function _merge_axis_categories!(spec::Dict, cats::Dict)
             kind === :categorical || return
             _deep_merge_dict!(enc, Dict{String,Any}("scale" => Dict{String,Any}("domain" => copy(values))))
             enc["sort"] = copy(values)
-            if !isnothing(labels) && get(enc, "axis", Dict()) !== nothing
+            previous = get(enc, "_aovCategoryLabels", nothing)
+            previous_expr = isnothing(previous) ? get(enc, "_aovCategoryLabelExpr", nothing) :
+                _axis_category_label_expr(previous)
+            current_axis = get(enc, "axis", nothing)
+            owned = current_axis isa Dict && !isnothing(previous_expr) &&
+                get(current_axis, "labelExpr", nothing) == previous_expr
+            if isnothing(labels) && owned
+                delete!(current_axis, "labelExpr")
+                pop!(enc, "_aovCategoryLabels", nothing)
+                pop!(enc, "_aovCategoryLabelExpr", nothing)
+            elseif !isnothing(labels) && get(enc, "axis", Dict()) !== nothing
                 axis = get!(enc, "axis", Dict{String,Any}())
-                previous = get(enc, "_aovCategoryLabels", nothing)
                 # Positional scales run after raw encoding overrides. Replace
                 # our earlier sugar, while preserving an authored expression.
-                if !haskey(axis, "labelExpr") || (!isnothing(previous) &&
-                        axis["labelExpr"] == _axis_category_label_expr(previous))
+                if !haskey(axis, "labelExpr") || owned
                     axis["labelExpr"] = _axis_category_label_expr(labels)
                     enc["_aovCategoryLabels"] = labels
                 end
