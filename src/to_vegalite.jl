@@ -1442,8 +1442,14 @@ function _merge_axis_categories!(spec::Dict, cats::Dict)
             enc["sort"] = copy(values)
             if !isnothing(labels) && get(enc, "axis", Dict()) !== nothing
                 axis = get!(enc, "axis", Dict{String,Any}())
-                axis["labelExpr"] = _axis_category_label_expr(labels)
-                enc["_aovCategoryLabels"] = labels
+                previous = get(enc, "_aovCategoryLabels", nothing)
+                # Positional scales run after raw encoding overrides. Replace
+                # our earlier sugar, while preserving an authored expression.
+                if !haskey(axis, "labelExpr") || (!isnothing(previous) &&
+                        axis["labelExpr"] == _axis_category_label_expr(previous))
+                    axis["labelExpr"] = _axis_category_label_expr(labels)
+                    enc["_aovCategoryLabels"] = labels
+                end
             end
         end
         (isempty(fields.categorical) && !isempty(fields.continuous)) || continue
@@ -3259,7 +3265,7 @@ end
 # Vega-Lite Dict is the caller's spec, and AoV adds no default to it. The wrap
 # default follows every authored count (`config(columns=…)`, a positional
 # `scales(Layout=…)`), so it only fills a count nobody set.
-_finish_vegalite!(spec, ::Dict) = spec
+_finish_vegalite!(spec, ::Dict) = _apply_axis_category_labels!(spec)
 _finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_panel_labels!(s, v),
     _each_ribbon_view!(_apply_axis_defaults!, _finish_ribbon_views!(_each_ribbon_view!(_apply_finish_defaults!, spec)))), v)
 # Log tick values and tick counts, again once a ribbon's interval drawing is

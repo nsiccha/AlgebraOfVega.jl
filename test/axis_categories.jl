@@ -109,7 +109,16 @@ end
         overridden = to_vegalite(plot * cfg * config(encoding=Dict("y" => Dict("axis" => axis))))
         @test overridden["encoding"]["y"]["axis"] == axis
         @test isempty(labels(overridden))
+        positional = to_vegalite(plot * config(encoding=Dict("y" => Dict("axis" => axis))),
+            scales(Y=(; categories)))
+        @test positional["encoding"]["y"]["axis"] == axis
+        @test isempty(labels(positional))
     end
+    replacement = to_vegalite(plot * cfg, scales(Y=(; categories=["A" => "First", "A  B" => "Second"])))
+    @test occursin("First", only(labels(replacement))["expr"])
+    @test !occursin("A  B  C", only(labels(replacement))["expr"])
+    raw = to_vegalite(plot; interactive=false)
+    @test length(labels(to_vegalite(raw, scales(Y=(; categories))))) == 1
     plain = to_vegalite(plot, scales(Y=(; categories=first.(categories))); interactive=false)
     @test isempty(labels(plain))
 end

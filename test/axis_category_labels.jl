@@ -14,6 +14,9 @@
         cfg = config(width=260, height=180, scales=scales(Y=(; categories)),
             link=(; group="steps", key=:id))
         base = data(rows) * mapping(:n, :id) * visual(Scatter) * cfg
+        raw = to_vegalite(data(rows) * mapping(:n, :id) * visual(Scatter) *
+            config(link=(; group="steps", key=:id)); interactive=false)
+        fixture(to_vegalite(raw, scales(Y=(; categories))), first.(categories), last.(categories))
         for facet in ((;), (; col=:panel), (; row=:panel), (; layout=:panel))
             plot = data(rows) * mapping(:n, :id; facet...) * visual(Scatter) * cfg
             fixture(plot, first.(categories), last.(categories))
