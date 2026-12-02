@@ -224,6 +224,10 @@ end
         if isempty(chrome)
             @test_skip "headless Chrome is not installed"
         else
+            # Chrome on hosted runners otherwise requests /favicon.ico late,
+            # after the inputs change. The offline check measures plot traffic.
+            @test occursin("</head>", page)
+            page = replace(page, "</head>" => "<link rel=\"icon\" href=\"data:,\"></head>"; count=1)
             driver = read(joinpath(@__DIR__, "bound_columns.js"), String)
             # The inlined vega-embed carries a literal `</body>`: splice at the last one.
             at = findlast("</body>", page)
