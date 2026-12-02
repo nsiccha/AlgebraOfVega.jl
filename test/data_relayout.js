@@ -71,8 +71,10 @@
         // The container-sized layered plot is corrected at most once per row.
         check(AOV_EMBEDS.layered <= 1 + fixture.cases.find(c => c.id === 'layered').steps.length,
             'layered: embedded ' + AOV_EMBEDS.layered + ' times');
-        // Vega-Lite lays out an autosize fit-x view itself: no correction re-embeds.
-        check(AOV_EMBEDS.container === 1, 'container: embedded ' + AOV_EMBEDS.container + ' times');
+        // A single view now measures its complete padded figure too: at most
+        // one initial correction and one correction per data change here.
+        check(AOV_EMBEDS.container <= 2 + fixture.cases.find(c => c.id === 'container').steps.length,
+            'container: embedded ' + AOV_EMBEDS.container + ' times');
     } catch (e) {
         failures.push(String(e && e.stack || e));
     }

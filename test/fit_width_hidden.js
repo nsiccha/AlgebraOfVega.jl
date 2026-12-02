@@ -77,7 +77,8 @@
         show('hp-layered');
         check(AoV.views['hp-layered'].width() === 400,
             'hp-layered hidden width ' + AoV.views['hp-layered'].width() + ', expected its 400px fallback');
-        check(canvasWidth('hp-single') === 0, 'hp-single hidden width ' + canvasWidth('hp-single'));
+        // Padded bounds may include guides even with no measurable plot area.
+        check(AoV.views['hp-single'].width() === 0, 'hp-single hidden plot width ' + AoV.views['hp-single'].width());
         const shown = ['hp-layered', 'hp-single'].map(id => [id, observe(id)]);
         for (const [id, o] of shown) {
             check(o.resized, id + ' did not re-size when its panel was shown');

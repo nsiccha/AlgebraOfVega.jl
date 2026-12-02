@@ -59,7 +59,7 @@
 
         // A resize re-embed in an unchanged container is a fixpoint: the
         // corrected width again, with no second correction.
-        for (const id of ['sw-half-a', 'sw-full']) {
+        for (const id of ['sw-half-a', 'sw-half-b', 'sw-full']) {
             const before = AoV.views[id], width = canvasWidth(id), count = embeds[id];
             check(AoV._resizeReembed(id) === true, id + ' declined to re-embed on resize');
             await ready(id, before);

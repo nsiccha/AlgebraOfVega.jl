@@ -32,7 +32,7 @@ end
     @test aov(AlgebraOfVega._embed_spec(encoding_facet))["nFacetCols"] == 2
     @test aov(AlgebraOfVega._embed_spec(facet))["nFacetCols"] == 2
     @test aov(AlgebraOfVega._embed_spec(per_column))["nFacetCols"] == 2
-    # A single view stays VL-native: `width: "container"`, no runtime marker.
+    # A single view signals measured fitting with `width: "container"`.
     sv = AlgebraOfVega._embed_spec(single)
     @test sv["width"] == "container"
     @test !haskey(aov(sv), "fitWidth")
@@ -106,8 +106,9 @@ end
 # whose plot overshoots within the correction tolerance.
 @testitem "fitted plots settle in content-sized containers" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
     unlabelled = data(rows) * mapping(:x, :y) * (visual(Lines) + visual(Scatter))
+    single = data(rows) * mapping(:x, :y) * visual(Scatter)
     detail = "<div style='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px'>" *
-        html(vdraw(layered; id="sw-half-a", height=120)) * html(vdraw(unlabelled; id="sw-half-b", height=120)) *
+        html(vdraw(layered; id="sw-half-a", height=120)) * html(vdraw(single; id="sw-half-b", height=120)) *
         "</div>" * html(vdraw(unlabelled; id="sw-full", height=120))
     # Without axes, 16px padding on each side is 32px of chrome against the 30px
     # the runtime reserves: a 2px overshoot that `_fitCorrection` leaves alone.
