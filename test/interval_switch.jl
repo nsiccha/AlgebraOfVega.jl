@@ -128,8 +128,10 @@ end
             # The standalone page goes into an iframe (srcdoc keeps it same-origin).
             data_script = "<script>window.IV_STANDALONE = " *
                 replace(JSON.json(standalone), "</" => "<\\/") * ";</script>"
+            capture = "<script>window.AOV_WARNINGS=[];(function(){var w=console.warn;console.warn=function(){" *
+                "AOV_WARNINGS.push(Array.from(arguments).map(String).join(' '));return w.apply(console,arguments);};})();</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
-                "<body>" * join(html(p) for p in page) * data_script * "<script>" * driver * "</script></body>")
+                "<body>" * capture * join(html(p) for p in page) * data_script * "<script>" * driver * "</script></body>")
             output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,

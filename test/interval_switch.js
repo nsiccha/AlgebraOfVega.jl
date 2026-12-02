@@ -120,6 +120,8 @@
         now = counts(view);
         check(now.rule === 0 && now.symbol === pShown.symbol && pShown.rule > 0, id + ': ' + JSON.stringify(pShown) + ' → ' + JSON.stringify(now));
         check(domain(view, 'x')[1] - domain(view, 'x')[0] < pWide[1] - pWide[0], id + ': the x range did not shrink ' + show(pWide) + ' → ' + show(domain(view, 'x')));
+        await toggle(id);
+        check(counts(view).rule === pShown.rule, id + ': intervals did not return');
 
         // --- Axis limits stay.
         id = 'iv-limits'; view = views[id];
@@ -141,6 +143,32 @@
 
         // --- No interval marks, no switch.
         check(!button('iv-none') && !document.querySelector('#iv-none ~ .aov-intervals'), 'iv-none: a switch was added');
+        check(window.AOV_WARNINGS.length === 0, 'interval switches warned: ' + JSON.stringify(window.AOV_WARNINGS));
+
+        // Hidden invalid intervals are empty, but showing them must still warn.
+        id = 'iv-caption'; view = AoV.views[id];
+        const invalid = AoV._rowsFromColumns(AoV._origSpecs[id].data.values).map(r =>
+            Object.assign({}, r, {lo: null, hi: null, lo50: null, hi50: null}));
+        let warningCount = window.AOV_WARNINGS.length;
+        AoV.updateData(id, invalid);
+        await settle(view);
+        check(window.AOV_WARNINGS.length === warningCount, 'hidden invalid intervals warned');
+        await toggle(id);
+        check(window.AOV_WARNINGS.slice(warningCount).some(w => w.includes('Infinite extent for field "lower_lo"')),
+            'shown intervals without finite bounds lost their warning');
+        // A visible invalid branch and a hidden interval branch can share a
+        // field name. The switch must not silence that field's real warning.
+        warningCount = window.AOV_WARNINGS.length;
+        const opts = AoV._withViewLog('iv-invalid-estimate', {});
+        const spec = {signals: [{name: 'aov_intervals', value: false}],
+            data: [{name: 'invalid_rows', values: [{m: null}]},
+                {name: 'hidden', source: 'invalid_rows', transform: [{type: 'filter', expr: 'aov_intervals'}]}],
+            scales: [{name: 'y', type: 'linear', range: [0, 1], domain: {fields: [
+                {data: 'hidden', field: 'm'}, {data: 'invalid_rows', field: 'm'}]}}]};
+        const invalidView = new opts.viewClass(vega.parse(opts.patch(spec)), {renderer: 'none'});
+        try { await invalidView.runAsync(); } finally { invalidView.finalize(); }
+        check(window.AOV_WARNINGS.slice(warningCount).some(w => w.includes('Infinite extent for field "m"')),
+            'hiding intervals also hid the invalid estimates warning');
 
         // --- A standalone to_html page has the switch.
         const frame = document.createElement('iframe');

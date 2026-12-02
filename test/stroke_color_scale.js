@@ -143,6 +143,31 @@
         check(JSON.stringify(updatedView.scale('stroke').domain()) === '[100,900]', 'st-plain update: stroke range follows the rows, got ' + JSON.stringify(updatedView.scale('stroke').domain()));
         samePaint(paints(updatedView), 'st-plain update');
         oneBar(updatedView, 'st-plain update');
+        check(window.AOV_WARNINGS.length === 0, 'mapped strokes warned: ' + JSON.stringify(window.AOV_WARNINGS));
+
+        // Literal categorical domains do not compute numeric extents and
+        // must not be mistaken for an invalid field named data.
+        const quietOpts = AoV._withViewLog('st-literal-domains', {});
+        const quietSpec = {scales: [
+            {name: 'numeric', type: 'linear', domain: {fields: [[], [1, 2]]}, range: [0, 1]},
+            {name: 'categories', type: 'ordinal', domain: {fields: [['a'], ['b']]}, range: ['red', 'blue']},
+            {name: 'fixed', type: 'ordinal', domain: ['x', 'y'], range: ['red', 'blue']}]};
+        const quietView = new quietOpts.viewClass(vega.parse(quietOpts.patch(quietSpec)), {renderer: 'none'});
+        try { await quietView.runAsync(); } finally { quietView.finalize(); }
+        check(window.AOV_WARNINGS.length === 0, 'empty numeric union beside categorical domains warned');
+
+        // A literal empty union must not silence an invalid source column
+        // also named data, or a nonempty literal domain without finite values.
+        for (const domain of [{fields: [[], {data: 'invalid_rows', field: 'data'}]}, {fields: [[NaN], [1, 2]]}]) {
+            const before = window.AOV_WARNINGS.length;
+            const opts = AoV._withViewLog('st-invalid-domain', {});
+            const spec = {data: [{name: 'invalid_rows', values: [{data: null}]}],
+                scales: [{name: 'invalid', type: 'linear', domain, range: [0, 1]}]};
+            const invalidView = new opts.viewClass(vega.parse(opts.patch(spec)), {renderer: 'none'});
+            try { await invalidView.runAsync(); } finally { invalidView.finalize(); }
+            check(window.AOV_WARNINGS.slice(before).some(w => w.includes('Infinite extent for field "data"')),
+                'a nonempty invalid domain lost its warning: ' + JSON.stringify(domain));
+        }
     } catch (e) {
         failures.push(String(e && e.stack || e));
     }
