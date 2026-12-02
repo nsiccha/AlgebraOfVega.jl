@@ -40,6 +40,8 @@ The helper supplies the temporary source-link remote and bootstraps missing
 JavaScript dependencies. CI owns deployment. The VitePress 2 template, MathJax
 adapter and version picker come from the same pinned DocumenterVitepress
 revision; the package's styles and `VegaPlot` component remain local additions.
+The VitePress Git pin supplies the maintained DocSearch 5 compatibility release;
+the template's existing custom MathJax adapter and stylesheet stay in use.
 
 The former Getting Started, Translation Guide, FAQ, Gallery, and API pages
 are replaced by this inventory. The separate generated gallery is removed.
