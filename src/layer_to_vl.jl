@@ -38,6 +38,7 @@ _layer_to_vl(::GeoBoxAnalysis, layer; kw...) = geobox_to_vl(layer; kw...)
 _layer_to_vl(::Nothing, layer; kw...) = _plain_layer_to_vl(layer; kw...)
 
 function layer_to_vl(layer::Layer; is_sublayer=false)
+    layer = _resolve_column_selectors(layer)
     if is_pregrouped(layer)
         spec = pregrouped_to_vl(layer; is_sublayer)
     else
@@ -683,6 +684,7 @@ end
 
 function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         layer_transforms::AbstractVector=Any[])
+    layers = _resolve_column_selectors(layers)
     # Check if any layer is faceted density (density with y group) — needs special handling
     has_faceted_density = false
     facet_field = nothing

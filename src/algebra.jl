@@ -148,7 +148,8 @@ data(p::Pregrouped) = Layer(data = p)
     mapping(positional...; named...)
 
 Create a [`Layer`](@ref) with positional and named column selectors. A selector
-is a column name or index, optionally paired with modifiers and a label:
+is a column name or one-based index in the table's column order, optionally
+paired with modifiers and a label:
 `:x => "X label"`, `:g => sorter("b", "a") => "Group"`, `:k => nonnumeric`,
 `direct(values)`, `dims(1)`.
 """

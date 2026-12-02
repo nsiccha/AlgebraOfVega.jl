@@ -88,12 +88,12 @@ melt_sales(s) = let
 end
 
 
-"Simulated posterior draws for 3 parameters (α, β, σ) across 4 chains."
+"Simulated posterior draws: `n` per parameter (α, β, σ), with chain IDs cycling through 1:4 within each parameter."
 function sample_posterior_draws(; n=500)
     (;
         parameter = [fill("α", n); fill("β", n); fill("σ", n)],
         value = [2.0 .+ 0.5 .* randn(n); 0.8 .+ 0.3 .* randn(n); 1.2 .+ 0.2 .* abs.(randn(n))],
-        chain = [repeat(1:4, n÷4); repeat(1:4, n÷4); repeat(1:4, n÷4)],
+        chain = repeat(mod1.(1:n, 4), 3),
     )
 end
 
