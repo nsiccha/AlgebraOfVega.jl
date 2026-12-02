@@ -4,3 +4,7 @@
 # (Without this, windows-latest CI checks out CRLF bytes and the 6 hash
 # asserts fail while Linux/macOS stay green.)
 /vendor/*.min.js -text
+# Keep runtime cache keys and pristine locale hashes identical across hosts.
+/vendor/aov-runtime.js text eol=lf
+/vendor/aov.css text eol=lf
+/vendor/locales/** -text

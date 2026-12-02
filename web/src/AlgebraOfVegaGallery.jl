@@ -29,43 +29,6 @@ grouped_regression_predictions(; kw...) = sample_grouped_regression_predictions(
 faceted_regression_predictions(; kw...) = sample_faceted_regression_predictions(; kw...)
 faceted_observations(; kw...) = sample_faceted_observations(; kw...)
 
-# TODO(proposal aov/preaggregate-helper.md): replace with AlgebraOfVega.preaggregate()
-# when that upstream function lands. This local shim (34 lines) becomes a one-liner.
-function _preaggregate(raw, group_keys::Symbol...)
-    ct = Tables.columntable(raw)
-    ys = ct.y
-    key_cols = [ct[k] for k in group_keys]
-    nk = length(group_keys)
-    groups = Dict{Any,Vector{Int}}()
-    for i in eachindex(ys)
-        key = nk == 1 ? key_cols[1][i] : Tuple(kc[i] for kc in key_cols)
-        push!(get!(Vector{Int}, groups, key), i)
-    end
-    out_keys = [Any[] for _ in 1:nk]
-    out_q025 = Float64[]; out_q10 = Float64[]; out_q25 = Float64[]; out_med = Float64[]
-    out_q75 = Float64[]; out_q90 = Float64[]; out_q975 = Float64[]
-    for key in sort(collect(keys(groups)))
-        idxs = groups[key]
-        v = sort(ys[idxs])
-        if nk == 1
-            push!(out_keys[1], key)
-        else
-            for (j, k) in enumerate(key)
-                push!(out_keys[j], k)
-            end
-        end
-        push!(out_q025, quantile(v, 0.025))
-        push!(out_q10, quantile(v, 0.10))
-        push!(out_q25, quantile(v, 0.25))
-        push!(out_med, quantile(v, 0.5))
-        push!(out_q75, quantile(v, 0.75))
-        push!(out_q90, quantile(v, 0.90))
-        push!(out_q975, quantile(v, 0.975))
-    end
-    (; (k => out_keys[i] for (i, k) in enumerate(group_keys))...,
-       q025=out_q025, q10=out_q10, q25=out_q25, median=out_med, q75=out_q75, q90=out_q90, q975=out_q975)
-end
-
 # --- AppData: every data/cached value the app holds ---
 #
 # A single DO global. Per-id state (loaded spec, derived properties)
@@ -665,7 +628,7 @@ end""")),
     @include captioned = begin
         @include preagg = begin
             id            = "captioned-demo"
-            the_spec      = data(_preaggregate(faceted_regression_predictions(), :x, :panel, :site)) *
+            the_spec      = data(preaggregate(faceted_regression_predictions(); group_keys=[:x, :panel, :site])) *
                             mapping(:x, :median, color=:panel, row=:site) *
                             AlgebraOfVega.lineribbon(bands=[:q025 => :q975, :q10 => :q90, :q25 => :q75]) *
                             config(title="Captioned Pre-aggregated Lineribbon")

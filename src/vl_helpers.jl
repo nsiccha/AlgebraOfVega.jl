@@ -1,7 +1,7 @@
 # --- Vega-Lite constants and helpers ---
 
-"""Vega-Lite v5 JSON schema URL, injected at top level of every spec."""
-VL_SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
+"""Vega-Lite v6 JSON schema URL, injected at top level of every spec."""
+VL_SCHEMA = "https://vega.github.io/schema/vega-lite/v6.json"
 
 """
     _vl_json(x; kwargs...) -> String

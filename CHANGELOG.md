@@ -15,6 +15,27 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.98
+
+- Refresh package, gallery, docs and test dependency contracts to the current
+  maintained Julia package lines. Both gallery manifests record current exact
+  ecosystem commits and updated registered dependencies; Julia 1.10 remains
+  supported through the reviewed PrecompileTools 1.4 compiler adapter in
+  app, docs and test environments. The gallery and its examples use the
+  package's `preaggregate` helper.
+- Upgrade the browser runtime to Vega 6.4.0, Vega-Lite 6.5.0 and Vega-Embed
+  7.4.0. Generated specifications use the Vega-Lite 6 schema; CDN, vendored
+  and inline output share the same verified bytes and integrity hashes.
+  AoV explicitly keeps its canvas renderer and 200 px continuous-view defaults;
+  callers can still select SVG and override plot dimensions.
+  Notebook integrations can request `application/vnd.vegalite.v6+json`; the
+  existing v5 MIME entry point remains an alias for the current JSON output.
+- Refresh docs tooling and GitHub Actions, keep a reproducible npm lockfile,
+  and run macOS tests on the runner's native architecture. Public dependency
+  setup no longer needs a personal access token.
+- Keep runtime and locale asset bytes stable on Windows checkouts, and align
+  report-caption and legend-fit checks with the current renderer contracts.
+
 ## 0.2.97
 
 - Categorical X/Y axes accept `value => label` entries in

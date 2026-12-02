@@ -140,9 +140,9 @@ function explorer_js(; namespace="", plot_selector="#explorer-plot", spec_select
     # can route through it; anything else keeps the raw vegaEmbed call.
     embed_id = let m = match(r"^#([\w-]+)$", plot_selector); isnothing(m) ? nothing : m.captures[1]; end
     embed_call = isnothing(embed_id) ?
-        "vegaEmbed('$plot_selector', spec, {actions: false}).catch(console.error);" :
+        "vegaEmbed('$plot_selector', spec, {actions: false, renderer: 'canvas'}).catch(console.error);" :
         "if (window.AoV && window.AoV.embed) { window.AoV.embed('$embed_id', spec, {actions: false}).catch(console.error); } " *
-        "else { vegaEmbed('$plot_selector', spec, {actions: false}).catch(console.error); }"
+        "else { vegaEmbed('$plot_selector', spec, {actions: false, renderer: 'canvas'}).catch(console.error); }"
     """
             $(namespace)_explorerFilterSelected = {};
 
@@ -1029,7 +1029,7 @@ function write_explorer_assets(dir, datasets_or_table; width="container", height
     }
     function doEmbed() {
       if (window.AoV && window.AoV.embed) { window.AoV.embed('explorer-plot', spec, {actions: false}).catch(console.error); }
-      else { vegaEmbed('#explorer-plot', spec, {actions: false}).catch(console.error); }
+      else { vegaEmbed('#explorer-plot', spec, {actions: false, renderer: 'canvas'}).catch(console.error); }
     }
     if (typeof vegaEmbed !== 'undefined') { doEmbed(); }
     else {

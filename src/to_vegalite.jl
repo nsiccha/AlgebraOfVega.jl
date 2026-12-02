@@ -49,6 +49,7 @@ function _base_vegalite(layer::Layer, layer_encodings::AbstractVector=Any[],
     _apply_layer_transforms!([[spec]], layer_transforms)
     _apply_layer_visuals!([[spec]], [layer])
     _apply_no_truncate_default!(spec)
+    _apply_view_default!(spec)
     _apply_type_default!(spec)
     _apply_ink_default!(spec)
     _densify_facet_sort!(spec)
@@ -59,6 +60,7 @@ function _base_vegalite(layers::Layers, layer_encodings::AbstractVector=Any[],
         layer_transforms::AbstractVector=Any[])
     spec = layers_to_vl(layers; layer_encodings, layer_transforms)
     _apply_no_truncate_default!(spec)
+    _apply_view_default!(spec)
     _apply_type_default!(spec)
     _apply_ink_default!(spec)
     _densify_facet_sort!(spec)
@@ -485,6 +487,20 @@ function _apply_no_truncate_default!(spec::Dict)
         haskey(guide, "labelLimit") || (guide["labelLimit"] = 0)
     end
     return spec
+end
+
+# Keep AoV's 200 px continuous view dimensions when lowering with Vega-Lite 6,
+# whose own default is 300 px. Authored config and explicit width/height win;
+# categorical step sizing remains Vega-Lite's. Raw dictionary specs keep their
+# compiler defaults because this runs only on AoV Layer/Layers lowering.
+function _apply_view_default!(spec::Dict)
+    cfg = get!(spec, "config", Dict{String,Any}())
+    cfg isa Dict || return spec
+    view = get!(cfg, "view", Dict{String,Any}())
+    view isa Dict || return spec
+    get!(view, "continuousWidth", 200)
+    get!(view, "continuousHeight", 200)
+    spec
 end
 
 # AoV default type: sizes nearer the page's text than Vega-Lite's 10–11 px,

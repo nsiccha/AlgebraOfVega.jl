@@ -12,8 +12,8 @@ permissions:
 
 defaults:
   run:
-    # Windows runners default to PowerShell, but the "Configure git" and
-    # "Install unregistered dependencies" steps below are bash (`$RUNNER_TEMP`,
+    # Windows runners default to PowerShell, but the
+    # "Install unregistered dependencies" step below is bash (`$RUNNER_TEMP`,
     # `mkdir -p`, `DEPS=`). Force bash (Git Bash on Windows) on every platform
     # so those steps behave identically across the whole matrix.
     shell: bash
@@ -40,21 +40,15 @@ jobs:
       # other-OS results. Each cell now runs and reports independently.
       fail-fast: false
       matrix:
-        julia-version: ['lts', '1', 'pre']
-        julia-arch: [x64]
+        julia-version: ['1.10', '1', 'pre']
         os: [ubuntu-latest, windows-latest, macOS-latest]
-        exclude:
-          - os: macOS-latest
-            julia-arch: x86
     steps:
-      - uses: actions/checkout@v4
-      - name: Configure git for private repos
-        run: git config --global url."https://x-access-token:${{ secrets.PAT_TOKEN }}@github.com/".insteadOf "https://github.com/"
-      - uses: julia-actions/setup-julia@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: ${{ matrix.julia-version }}
-          arch: ${{ matrix.julia-arch }}
-      - uses: julia-actions/cache@v2
+          arch: default
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
       - name: Install unregistered dependencies
         run: |
           # Clone the unregistered deps OUTSIDE the checkout. TestItemRunner's
@@ -65,19 +59,20 @@ jobs:
           # scanned.
           DEPS="$RUNNER_TEMP/aov-ci-deps"
           mkdir -p "$DEPS"
-          # DynamicObjects on `pre-inference` (0.5.0): HTMXObjects@devibe
-          # bounds DynamicObjects to 0.4.4+, beyond the registered version.
-          # This branch carries the interfaces imported by that dependency.
+          # Public maintained lines; resolve the unregistered closure together.
           git clone -b pre-inference https://github.com/nsiccha/DynamicObjects.jl.git "$DEPS/DynamicObjects.jl"
           git clone -b dev https://github.com/nsiccha/HTMX.jl.git "$DEPS/HTMX.jl"
           git clone -b devibe https://github.com/nsiccha/HTMXObjects.jl.git "$DEPS/HTMXObjects.jl"
-          git clone https://github.com/nsiccha/Treebars.jl.git "$DEPS/Treebars.jl"
+          git clone -b main https://github.com/nsiccha/Treebars.jl.git "$DEPS/Treebars.jl"
+          # Current PrecompileTools with the reviewed Julia 1.10 compiler adapter.
+          git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
+          git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
           julia --project -e '
             # Julia 1.11+ (setup-julia "1"/"pre") rejects `Pkg.develop(path=...)`
             # for a package the active project already sources by url/rev
             # ("`path` and `url` are conflicting specifications"). Strip the
             # committed [sources] table from this throwaway CI checkout so the
-            # path-develops below are the sole source. No-op on 1.10 ("lts"),
+            # path-develops below are the sole source. No-op on 1.10,
             # which ignores [sources] anyway.
             import TOML
             proj = Base.active_project()
@@ -91,10 +86,11 @@ jobs:
               PackageSpec(path=joinpath(deps, "HTMX.jl")),
               PackageSpec(path=joinpath(deps, "HTMXObjects.jl")),
               PackageSpec(path=joinpath(deps, "Treebars.jl")),
+              PackageSpec(path=joinpath(deps, "PrecompileTools.jl")),
             ])
             Pkg.resolve()
           '
-      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1 # v1.7.0
       - name: Install vl-convert
         run: |
           # `vsave` renders through the vl-convert CLI (test/vsave.jl). Pin the
@@ -117,9 +113,9 @@ jobs:
           echo "$dir/bin" >> "$GITHUB_PATH"
       - name: Run tests
         run: julia --project=. -e 'using Pkg; Pkg.test(; coverage=true)'
-      - uses: julia-actions/julia-processcoverage@v1
+      - uses: julia-actions/julia-processcoverage@03114f09f119417c3242a9fb6e0b722676aedf38 # v1
         if: matrix.os == 'ubuntu-latest' && matrix.julia-version == '1'
-      - uses: codecov/codecov-action@v4
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: matrix.os == 'ubuntu-latest' && matrix.julia-version == '1'
         with:
           fail_ci_if_error: false

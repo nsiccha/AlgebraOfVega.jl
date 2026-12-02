@@ -260,7 +260,7 @@ function analysis_to_vl(a::PointIntervalAnalysis, layer::Layer; is_sublayer=fals
 
     spec = Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => layers)
     if !is_sublayer
-        spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+        spec["\$schema"] = VL_SCHEMA
     end
     _wrap_with_facet!(spec, facet)
     spec
@@ -320,7 +320,7 @@ function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublaye
 
     spec = Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => layers)
     if !is_sublayer
-        spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+        spec["\$schema"] = VL_SCHEMA
     end
     _wrap_with_facet!(spec, facet)
     spec
@@ -368,7 +368,7 @@ function analysis_to_vl(a::GradientIntervalAnalysis, layer::Layer; is_sublayer=f
 
     spec = Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => layers)
     if !is_sublayer
-        spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+        spec["\$schema"] = VL_SCHEMA
     end
     _wrap_with_facet!(spec, facet)
     spec
@@ -612,7 +612,7 @@ function _ribbon_to_vl(
         aov["lineribbon"] = Dict{String,Any}("templateLayers" => template_layers)
     end
     if !is_sublayer
-        spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+        spec["\$schema"] = VL_SCHEMA
     end
     _wrap_with_facet!(spec, facet)
     spec
@@ -788,7 +788,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
 
     spec = Dict{String,Any}("layer" => layers)
     if !is_sublayer
-        spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+        spec["\$schema"] = VL_SCHEMA
     end
     _wrap_with_facet!(spec, facet)
     spec
@@ -887,7 +887,7 @@ function density_to_vl(layer::Layer; is_sublayer=false)
         )
         !isnothing(outer_data) && (spec["data"] = outer_data)
         if !is_sublayer
-            spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+            spec["\$schema"] = VL_SCHEMA
         end
         return spec
     else
@@ -941,7 +941,7 @@ function density_to_vl(layer::Layer; is_sublayer=false)
             !isnothing(table) && (spec["data"] = data_to_vl(table))
         end
         if !is_sublayer
-            spec["\$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+            spec["\$schema"] = VL_SCHEMA
         end
         _wrap_with_facet!(spec, facet)
         return spec
