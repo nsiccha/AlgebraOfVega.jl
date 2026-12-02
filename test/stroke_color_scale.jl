@@ -188,8 +188,10 @@ end
             # SVG, so the driver can click a legend label as a reader does.
             svg = "<script>const originalEmbed=vegaEmbed;vegaEmbed=(el,spec,opts)=>" *
                 "originalEmbed(el,spec,Object.assign({},opts,{renderer:'svg'}));</script>"
+            capture = "<script>window.AOV_WARNINGS=[];(function(){var w=console.warn;console.warn=function(){" *
+                "AOV_WARNINGS.push(Array.from(arguments).map(String).join(' '));return w.apply(console,arguments);};})();</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
-                "<body>" * svg * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
+                "<body>" * svg * capture * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
             output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
