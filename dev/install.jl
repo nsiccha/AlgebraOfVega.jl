@@ -9,6 +9,8 @@ Pkg.add([
         ("HTMX", "dev"),
         ("HTMXObjects", "devibe"),
         ("Treebars", "main"),
+        # Current compiler workload capture with the reviewed Julia 1.10 adapter.
+        ("PrecompileTools", "e1198b45970f68eb507df5088696ce49684c7eff"),
         ("AlgebraOfVega", "dev"),
     ]
 ])
