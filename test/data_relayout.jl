@@ -36,7 +36,7 @@ corrected once more when that relayout widens it past its column.
         # The report: an authored width, filled one row at a time.
         ("explicit", t -> sweep(t) * visual(Scatter) * config(width=480, height=280, title="Dose–response"),
             typed_empty, full, appends("explicit")),
-        # A single view sized by Vega-Lite to its container (autosize fit-x).
+        # A single view fitted to its container using its full padded bounds.
         ("container", t -> sweep(t) * visual(Scatter) * config(height=200), typed_empty, full, appends("container")),
         # A layered plot the runtime sizes to its container.
         ("layered", t -> sweep(t) * (visual(Scatter) + visual(Lines)) * config(height=200),

@@ -585,15 +585,12 @@ function _embed_spec(spec; width=nothing, height=nothing, fit_width=true)
         # "width: container" and autosize "fit-x" don't work for them
         is_composite = _is_composite_mark(vl)
         if !is_layered && !is_composite
-            # "width": "container" only works for true single-view specs.
-            # "fit-x" fits only the width: the authored height stays the plot
-            # area's, as in every other shape (VL's default "pad"), and the
-            # canvas grows to hold the axes. Under "fit" the height was the
-            # whole figure's, and a y title longer than the plot area
-            # overhung it: each layout pass took that overhang from the plot
-            # area again, down to 0 px (snag draw-a-low-figur-e0c74bcc).
+            # The runtime replaces this container width with a measured plot
+            # width. Pad the complete figure so its axes, titles and legends
+            # remain measurable; fit-x can clip them inside a fixed canvas.
+            # As for layered plots, the authored height stays the plot area's.
             vl["width"] = "container"
-            vl["autosize"] = Dict("type" => "fit-x", "contains" => "padding")
+            vl["autosize"] = Dict("type" => "pad", "contains" => "padding")
         elseif is_faceted && haskey(vl, "spec")
             # Inject _aov hint for responsive JS resizing, preserving any keys
             # to_vegalite already stored (e.g. maxWidth from config(max_width=)).

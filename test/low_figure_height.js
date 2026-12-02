@@ -66,6 +66,9 @@
     try {
         for (const p of fixture.plots) await ready(p.id);
         await pause(300);
+        // Complete-figure fitting may correct the initial width. Subsequent
+        // relayouts and this data update still keep the settled view in place.
+        const updateView = AoV.views['low-update'], updateEmbeds = AOV_EMBEDS['low-update'];
         for (const p of fixture.plots) {
             verify(p, p.id);
             // Each layout pass (a data change, a resize) leaves the plot area as it is.
@@ -82,7 +85,8 @@
         await ready('low-update');
         check(AoV.views['low-update'].data('source_0').some(r => r.fall === 4), 'low-update: the new rows did not arrive');
         verify(update, 'low-update after update_data');
-        check(AOV_EMBEDS['low-update'] === 1, 'low-update: embedded ' + AOV_EMBEDS['low-update'] + ' times');
+        check(AoV.views['low-update'] === updateView && AOV_EMBEDS['low-update'] === updateEmbeds,
+            'low-update: re-embedded after initial fitting');
         // One mark layer or two: the same default plot area.
         const a = AoV.views['low-default'].height(), b = AoV.views['low-default-layered'].height();
         check(a === b && a > 0, 'default height: single ' + a + ' px, layered ' + b + ' px');

@@ -232,8 +232,8 @@ window.AoV = window.AoV || {
             }
         }
 
-        // Classify the shape. Only _aov-marked composite specs are JS-sized
-        // (single views use VL-native width:"container").
+        // Classify the shape. Single views use the same measured fitting as
+        // composite specs, including a bare width:"container" without _aov.
         var kind = null, nCols = 0, computed = 0;
         if (spec._aov && this._isPanelWrap(spec)) {
             // A per-panel-Y wrap (`concat`): `columns` panels to a row, each
@@ -260,14 +260,12 @@ window.AoV = window.AoV || {
             // CELL here, so divide the same way but write it top-level.
             kind = 'encfacet'; nCols = spec._aov.nFacetCols;
             computed = Math.max(minCell, Math.floor((containerWidth - padding) / nCols) - padding);
-        } else if (spec._aov && !spec._aov.nFacetCols) {
-            // Row-only faceted (width lives on the inner spec) or layered
-            // specs: one panel spans the container.
+        } else if (fit) {
+            // Row-only faceted (width lives on the inner spec), layered or
+            // single-view specs: one panel spans the container.
             computed = Math.max(minCell, containerWidth - padding);
             kind = spec.spec ? 'inner' : 'top';
         } else {
-            // A single view without `_aov`: Vega-Lite reads its
-            // `width: "container"` itself.
             return unsized();
         }
         var colField = spec.facet && spec.facet.column && spec.facet.column.field;
@@ -293,7 +291,13 @@ window.AoV = window.AoV || {
         } else {
             // 'top' and 'encfacet' both write top-level width: total span
             // for plain/layered specs, per-cell width for encoding facets.
+            // A container-sized single view must expose its full bounds.
+            // Leaving fit-x here hides clipped titles/legends from the
+            // post-paint measurement and can consume the whole plot width.
+            var container = spec.width === 'container';
             spec = Object.assign({}, spec, {width: width});
+            if (container) spec.autosize = Object.assign({},
+                typeof spec.autosize === 'object' ? spec.autosize : {}, {type: 'pad'});
         }
         self._computedWidths = self._computedWidths || {};
         self._computedWidths[id] = {kind: kind, width: width, computed: computed, nCols: nCols,
@@ -7772,11 +7776,10 @@ window.AoV = window.AoV || {
             facetResolve(false);
             if (!spec.layer) {
                 if (spec._aov && spec._aov.fitWidth) {
-                    // Single-view: use VL native responsive width. Only the
-                    // width is fitted ("fit-x"), as `_embed_spec` does: the
-                    // authored height stays the plot area's.
+                    // Restore measured complete-figure fitting, as
+                    // `_embed_spec` does; height remains the plot area's.
                     spec.width = 'container';
-                    spec.autosize = {type: 'fit-x', contains: 'padding'};
+                    spec.autosize = {type: 'pad', contains: 'padding'};
                     var kept = {};
                     ['frame', 'link', 'readout', 'select'].forEach(function(k) { if (spec._aov[k] !== undefined) kept[k] = spec._aov[k]; });
                     delete spec._aov;

@@ -14,7 +14,7 @@ area. Every layout pass (each data change, each container resize) measured the
 overhang again around the smaller plot area: 73, then 36, then 0 px. The same
 figure with a second layer kept a 130 px plot area, since layered, faceted and
 stacked figures, `vsave` and `plot_size` all read the height as the plot
-area's. A single view now fits only its width (`"fit-x"`).
+area's. A single view now fits its padded figure by adjusting only its width.
 """
 @testitem "a low figure keeps its plot area whatever its y title" tags=[:browser, :regression] begin
     using AlgebraOfVega, JSON
@@ -32,7 +32,7 @@ area's. A single view now fits only its width (`"fit-x"`).
     # The embedded spec sizes only the width to the container.
     emb = AlgebraOfVega._embed_spec(to_vegalite(single))
     @test emb["width"] == "container"
-    @test emb["autosize"] == Dict("type" => "fit-x", "contains" => "padding")
+    @test emb["autosize"] == Dict("type" => "pad", "contains" => "padding")
     @test emb["height"] == 130
     # An authored width keeps Vega-Lite's own sizing, as before.
     @test !haskey(AlgebraOfVega._embed_spec(to_vegalite(single * config(width=500))), "autosize")

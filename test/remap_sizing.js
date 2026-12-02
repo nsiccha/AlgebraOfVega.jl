@@ -33,7 +33,7 @@
             check(panels.every(i => i.height === 140), id + ': cell height changed');
         } else {
             // The authored height is the plot area's, for a single view
-            // (autosize "fit-x") as for a layered one, also after a remap
+            // (padded complete-figure fitting) as for a layered one, also after a remap
             // round trip through a facet. Under "fit" it was the whole
             // figure's (snag draw-a-low-figur-e0c74bcc).
             check(AoV._results[id].spec.height === 140, id + ': authored flat height lost');
