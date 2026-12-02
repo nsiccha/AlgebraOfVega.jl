@@ -12,18 +12,17 @@ to_json(x; interactive::Bool=true, auto_remap::Union{Nothing,NamedTuple}=nothing
     _vl_json(to_vegalite(x; interactive, auto_remap); kwargs...)
 
 # Exact pins, not major-only: a CDN-side release inside the major line used to
-# change rendering with zero repo diff. These are the latest in each major
-# line as of 2026-09-28 — i.e. what the floating tags already served — so the
-# freeze is behavior-preserving. The same builds are vendored under `vendor/`.
-VEGA_VERSION = "5.33.1"
-VEGALITE_VERSION = "5.23.0"
-VEGA_EMBED_VERSION = "6.29.0"
+# change rendering with zero repo diff. These are the maintained releases
+# verified on 2026-12-02. The same builds are vendored under `vendor/`.
+VEGA_VERSION = "6.4.0"
+VEGALITE_VERSION = "6.5.0"
+VEGA_EMBED_VERSION = "7.4.0"
 
 # Subresource-integrity (sha384) hashes of the exact-pinned jsDelivr builds,
 # byte-identical to `vendor/`. Recompute on every trio bump (vendor/README.md).
-VEGA_SRI = "sha384-NMXhl2TbCXxcN7o4ROC56Funm78m4AylL8gMg/7Kn4YU+wrm23K9l7cY8lDRXQ9d"
-VEGALITE_SRI = "sha384-D9LYH0esGjcxQJsBuxOuXtCDJGXRWW1+KhluzWPqi0rLJmiR/ygPChefaD+rFFDQ"
-VEGA_EMBED_SRI = "sha384-M+Ax7e/WFJpxSOF09HzI+Sj4wg9ottVd/uxmV2ItGGh02fLH28t2FAOJx3TJBap5"
+VEGA_SRI = "sha384-VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43"
+VEGALITE_SRI = "sha384-pV2l7nzmyxZh02knvUH7N8zvtyCYsYiGt+SsE/emG/dFiBI6G0YJZFZ2FzEX72P3"
+VEGA_EMBED_SRI = "sha384-hiU6oY6F3PF7YveRvOwKIAv7+mSYoOwrAFmJrfrlAyNOwvhqFts9SMptMsznvGz8"
 
 const _VEGA_VENDOR_FILES = ("vega.min.js", "vega-lite.min.js", "vega-embed.min.js")
 

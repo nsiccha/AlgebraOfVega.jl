@@ -140,10 +140,15 @@ rendered an image with `vsave` and passed it as `static_image`.
     m = report_md(with_plot_caption(spec, cap; plot_id="radon", static_image="figs/radon.png"))
     @test occursin("figs/radon.png", m) && !occursin("data:image/svg+xml", m)
 
-    # A node with no AlgebraOfVega plot in it reads the same in a report.
+    # A non-AoV node keeps its content. HTMXObjects marks report captions so
+    # the PDF renderer can keep the caption with its figure (since 0.1.140).
     other = h.div(h.p("Eine Tabelle statt einer Grafik."))
-    @test report_md(with_plot_caption(other, cap; plot_id="other")) ==
-        md(with_plot_caption(other, cap; plot_id="other"))
+    ordinary = md(with_plot_caption(other, cap; plot_id="other"))
+    report = report_md(with_plot_caption(other, cap; plot_id="other"))
+    marker = "<!-- htmxo:caption -->\n\n"
+    @test occursin(marker, report)
+    @test !occursin(marker, ordinary)
+    @test replace(report, marker => "") == ordinary
 
     # refused: `static_image=true` names no image; `alt` for a node AoV cannot
     # draw describes an image that no view shows and names no plot (dev §1).

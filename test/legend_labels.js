@@ -1,6 +1,8 @@
 // Legend-label browser checks: every label of a continuous colour's legend lies
 // inside the canvas, a figure whose labels already fit draws the same pixels as
-// its unfitted control, and each cut-off control proves the cut was there.
+// its unfitted control, and controls prove the labels overhang the available
+// gradient. Vega may add canvas padding at the right edge, so canvas clipping
+// itself is not a stable positive control for a gradient's end.
 (async function () {
     const failures = [];
     let checks = 0;
@@ -30,6 +32,7 @@
                     if (item.opacity === 0 || item.text === null || item.text === '') return;
                     const shift = groupsX(item) + origin[0] + left;
                     out.push({text: item.text, align: item.align, dx: item.dx,
+                        gradientEnd: item.datum.perc > 0 ? item.x / item.datum.perc + shift : null,
                         x1: item.bounds.x1 + shift, x2: item.bounds.x2 + shift});
                 });
             }
@@ -79,8 +82,11 @@
         // The far end, at the width regionexplorer-use measures for a map.
         const high = await whole('high', 2);
         const highControl = labelsOf(await ready('high-control'));
-        const edge = canvasOf('high-control').getBoundingClientRect().width;
-        check(highControl[highControl.length - 1].x2 > edge, 'high-control: the unfitted top label must be cut at ' + edge + ': ' + JSON.stringify(highControl));
+        const unfittedTop = highControl[highControl.length - 1], fittedTop = high[high.length - 1];
+        check(unfittedTop.x2 > unfittedTop.gradientEnd,
+            'high-control: the unfitted top label must overhang its gradient: ' + JSON.stringify(unfittedTop));
+        check(fittedTop.x2 <= fittedTop.gradientEnd + 2 && fittedTop.dx < 0,
+            'high: the top label moves inside its gradient (2 px font-metric tolerance): ' + JSON.stringify(fittedTop));
         check(high[high.length - 1].text === highControl[highControl.length - 1].text || high.length < highControl.length,
             'high: the top label is the same tick, or Vega dropped it for overlap: ' + JSON.stringify(high));
 

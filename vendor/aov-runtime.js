@@ -664,9 +664,10 @@ window.AoV = window.AoV || {
     _settleWaiting: function(id) {
         if (this._adopting[id]) this._settleAdoption(id);
     },
-    // `opts` with the page's default for the actions menu (vega_controls).
+    // Keep AoV's canvas default explicit: Vega-Embed 7 defaults to SVG.
+    // A caller can still select SVG. Also apply the page's actions menu.
     _withDefaultActions: function(opts) {
-        opts = opts || {};
+        opts = Object.assign({renderer: 'canvas'}, opts || {});
         if (window.AoV && window.AoV.defaultActions !== undefined) {
             opts = Object.assign({}, opts, {actions: window.AoV.defaultActions});
         }

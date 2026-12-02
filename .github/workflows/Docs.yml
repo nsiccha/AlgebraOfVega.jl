@@ -24,16 +24,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: julia-actions/setup-julia@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: '1'
-      - uses: julia-actions/cache@v2
-      - uses: actions/setup-node@v4
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
       - name: Install npm dependencies
-        run: cd docs && npm install
+        run: cd docs && npm ci
       - name: Install dependencies
         run: |
           # Resolve the public unregistered dependencies together, outside

@@ -1,8 +1,8 @@
 """
     to_html(spec; id, width, height, source, base)
 
-Serialize a bare drawable as an HTML fragment using Vega-Embed's default
-appearance. `id`, `width`, and `height` override the figure's identity and size.
+Serialize a bare drawable as an HTML fragment using the canvas renderer.
+`id`, `width`, and `height` override the figure's identity and size.
 For a standalone document with host-theme support, pass `to_node(spec)` to the
 node overload instead. Library delivery uses the `source` and `base` options
 described by [`vega_head`](@ref).
@@ -120,10 +120,10 @@ function _standalone_embed_opts(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
     end
-    isempty(patches) && return "{actions: false}"
+    isempty(patches) && return "{actions: false, renderer: 'canvas'}"
     patch = length(patches) == 1 ? only(patches) :
         "function (vg) { return " * foldl((acc, p) -> "($p)($acc)", patches; init="vg") * "; }"
-    "{actions: false, patch: $patch}"
+    "{actions: false, renderer: 'canvas', patch: $patch}"
 end
 
 # The embed script of `to_html(spec)`. A parsed page has run the Vega script
@@ -132,7 +132,7 @@ end
 # re-creation), it runs at once while those tags are still downloading, so it
 # draws once its own preceding `<script src>` siblings have loaded, and
 # reports in the console and in the plot's container when one fails to load.
-_standalone_embed_js(id, json, opts="{actions: false}") = """
+_standalone_embed_js(id, json, opts="{actions: false, renderer: 'canvas'}") = """
     (function (current) {
       var id = '$id';
       function draw() { vegaEmbed('#$id', $json, $opts).catch(console.error); }

@@ -1442,7 +1442,7 @@ end
 top-level spec.
 """
 @testitem "VL_SCHEMA constant" setup=[AoVTestImports] tags=[:translation] begin
-    @test AlgebraOfVega.VL_SCHEMA == "https://vega.github.io/schema/vega-lite/v5.json"
+    @test AlgebraOfVega.VL_SCHEMA == "https://vega.github.io/schema/vega-lite/v6.json"
 
     # All top-level specs should have schema
     df = (; x=[1], y=[2])
@@ -3965,9 +3965,9 @@ free of `</script`, so `source=:inline` output stays well-formed HTML.
     dir = vega_vendor_dir()
     @test isdir(dir)
     locked = [
-        "vega.min.js" => "463f3db6a40b20e9747b4ed38f37ed0add508838f9141b1cf8366784b07b30c8",
-        "vega-lite.min.js" => "58c27358e26f2d319cf62f45bc17a4c8362f08645001df2ec8d341eee4097c7f",
-        "vega-embed.min.js" => "12d02acfbe3ec59ef9a37dd4822a2e04e2961b5bbb671bbe661d2221715b99da",
+        "vega.min.js" => "8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f",
+        "vega-lite.min.js" => "83e215e84e308ee8688fa6503ba0f1cf8a3c05c0d61df2841a0b92bf86809e00",
+        "vega-embed.min.js" => "ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de",
     ]
     for (i, (file, sha)) in enumerate(locked)
         bytes = read(joinpath(dir, file))

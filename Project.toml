@@ -1,7 +1,7 @@
 name = "AlgebraOfVega"
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
 authors = ["Nikolas Siccha <nikolassiccha@gmail.com>"]
-version = "0.2.96"
+version = "0.2.97"
 
 [deps]
 Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
@@ -28,11 +28,19 @@ AlgebraOfVegaMakieExt = ["AlgebraOfGraphics", "Makie"]
 AlgebraOfVegaMakiePlotTypesExt = "Makie"
 
 [compat]
-TestItemRunner = "1"
-HTMX = "1"
-HTMXObjects = "0.1.216"
-JSON = "1"
-julia = "1"
+AlgebraOfGraphics = "0.13.2"
+Colors = "0.13.4"
+Dictionaries = "0.4.6"
+DynamicObjects = "0.5.54"
+FillArrays = "1.19"
+HTMX = "1.4.4"
+HTMXObjects = "0.1.219"
+JSON = "1.13.4"
+Makie = "0.24.17"
+Tables = "1.14"
+TestItemRunner = "1.3.2"
+Treebars = "0.1.7"
+julia = "1.10"
 
 [extras]
 AlgebraOfGraphics = "cbdf2221-f076-402e-a563-3d30da359d67"
@@ -44,9 +52,21 @@ Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 
+[sources.DynamicObjects]
+url = "https://github.com/nsiccha/DynamicObjects.jl"
+rev = "pre-inference"
+
+[sources.HTMX]
+url = "https://github.com/nsiccha/HTMX.jl"
+rev = "dev"
+
 [sources.HTMXObjects]
 url = "https://github.com/nsiccha/HTMXObjects.jl"
 rev = "devibe"
+
+[sources.Treebars]
+url = "https://github.com/nsiccha/Treebars.jl"
+rev = "main"
 
 [targets]
 test = ["Test", "TestItemRunner", "FillArrays", "SHA", "Sockets", "AlgebraOfGraphics", "Makie"]
