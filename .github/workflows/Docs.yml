@@ -32,7 +32,7 @@ jobs:
       - name: Test asset and deployment checks
         run: python3 docs/test_check_site.py
       - name: Install dependencies
-        run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+        run: julia --project=docs -e 'using Pkg; Pkg.instantiate(; julia_version_strict=true); Pkg.dependencies()'
       - name: Install npm dependencies with the docs runtime
         run: |
           julia --project=docs -e '
