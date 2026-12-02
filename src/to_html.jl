@@ -232,7 +232,7 @@ Quarto YAML, or any system that needs to declare script dependencies.
 """
 vega_cdn_urls(; vega=VEGA_VERSION, vegalite=VEGALITE_VERSION, embed=VEGA_EMBED_VERSION) = [
     "https://cdn.jsdelivr.net/npm/vega@$vega",
-    "https://cdn.jsdelivr.net/npm/vega-lite@$vegalite",
+    _vegalite_cdn_url(vegalite),
     "https://cdn.jsdelivr.net/npm/vega-embed@$embed",
 ]
 

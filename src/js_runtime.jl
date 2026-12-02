@@ -84,6 +84,10 @@ _vendor_url(base, file) = "$(rstrip(base, '/'))/$file?v=$(_vendor_asset(file)[3]
 _cdn_script(url, sri) =
     isnothing(sri) ? h.script(src=url) : h.script(src=url, integrity=sri, crossorigin="anonymous")
 
+_vegalite_cdn_url(version) = version == VEGALITE_VERSION ?
+    "https://cdn.jsdelivr.net/gh/nsiccha/vega-lite@$VEGALITE_REVISION/build/vega-lite.min.js" :
+    "https://cdn.jsdelivr.net/npm/vega-lite@$version"
+
 """
     _vega_script_nodes(; source, base, vega_version, vegalite_version, vega_embed_version)
 
@@ -104,9 +108,7 @@ function _vega_script_nodes(; source::Symbol=:cdn, base::AbstractString="/vendor
         return [
             _cdn_script("https://cdn.jsdelivr.net/npm/vega@$vega_version",
                 vega_version == VEGA_VERSION ? VEGA_SRI : nothing),
-            _cdn_script(vegalite_version == VEGALITE_VERSION ?
-                "https://cdn.jsdelivr.net/gh/nsiccha/vega-lite@$VEGALITE_REVISION/build/vega-lite.min.js" :
-                "https://cdn.jsdelivr.net/npm/vega-lite@$vegalite_version",
+            _cdn_script(_vegalite_cdn_url(vegalite_version),
                 vegalite_version == VEGALITE_VERSION ? VEGALITE_SRI : nothing),
             _cdn_script("https://cdn.jsdelivr.net/npm/vega-embed@$vega_embed_version",
                 vega_embed_version == VEGA_EMBED_VERSION ? VEGA_EMBED_SRI : nothing),
