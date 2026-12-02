@@ -1265,12 +1265,15 @@ function histogram_to_vl(layer::Layer; is_sublayer=false)
             Dict{String,Any}("aggregate" => [Dict{String,Any}("op" => count_op, "as" => "__count__")],
                              "groupby" => groupby),
         ]
-        x_enc = Dict{String,Any}("field" => "__bin_lo__", "bin" => "binned", "type" => "quantitative")
-        x_label != x_field && (x_enc["title"] = x_label)
+        # Explicit titles keep VL from inferring axis and tooltip labels from
+        # the generated bin/count fields, even for an unlabelled source column.
+        x_enc = Dict{String,Any}("field" => "__bin_lo__", "bin" => "binned",
+                                "type" => "quantitative", "title" => x_label)
         encoding = Dict{String,Any}(
             "x" => x_enc,
             "x2" => Dict{String,Any}("field" => "__bin_hi__"),
-            "y" => Dict{String,Any}("field" => "__count__", "type" => "quantitative"),
+            "y" => Dict{String,Any}("field" => "__count__", "type" => "quantitative",
+                                    "title" => "Count of Records"),
         )
         _named_encodings!(encoding, other_named, BarPlot, "bar", table)
         spec = Dict{String,Any}(
