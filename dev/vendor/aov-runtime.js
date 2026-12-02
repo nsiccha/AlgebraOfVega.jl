@@ -2164,7 +2164,11 @@ window.AoV = window.AoV || {
     // a key whose rows are still on their way (its page carries the
     // `initial` key's), or with nothing selected, draws no rows, which is
     // what the selection asks for (snag `select-by-url-ad-bce2d734`). Rows
-    // that are there but have no finite value (all missing or non-finite)
+    // behind the Show intervals filter count as empty while it is off.
+    // Literal domain arrays are tracked too: Vega ingests them as anonymous
+    // datasets with field "data" (including the empty union used to keep
+    // a same-colour stroke's legend separate). Rows that are there but
+    // have no finite value (all missing or non-finite)
     // still warn: those are rows the layer cannot draw.
     _EMPTY_EXTENT: /^Infinite extent for field "(.*)": \[Infinity, -Infinity\]$/,
     _emptyExtent: function(id, view, refs, args) {
@@ -2173,65 +2177,101 @@ window.AoV = window.AoV || {
         var list = m && Object.prototype.hasOwnProperty.call(refs, m[1]) && refs[m[1]];
         if (!list) return false;
         try {
-            var kept = this._selectKeptBy(id, view), empty = false;
-            var none = function(n) { var rows = view.data(n); return !rows.length || (kept !== null && !rows.some(kept)); };
+            var kept = this._selectKeptBy(id, view), intervalSignal = this._INTERVALS, empty = false;
+            var finiteValue = function(v) { return v != null && v !== '' && Number.isFinite(+v); };
+            var none = function(root) {
+                if (root.intervals && view.signal(intervalSignal) === false) return true;
+                var rows = view.data(root.data);
+                return !rows.length || (kept !== null && !rows.some(kept));
+            };
             for (var i = 0; i < list.length; i++) {
+                if (list[i].values) {
+                    if (list[i].values.some(finiteValue)) continue;
+                    if (list[i].values.length) return false;
+                    empty = true;
+                    continue;
+                }
+                if (list[i].roots.every(none)) { empty = true; continue; }
+                // Scoped datasets cannot be read with the top-level view.data.
+                if (list[i].scoped) return false;
                 var get = vega.field(list[i].field);
                 var finite = view.data(list[i].data).some(function(t) {
-                    var v = get(t);
-                    return v != null && v !== '' && Number.isFinite(+v);
+                    return finiteValue(get(t));
                 });
-                if (finite) continue;
-                if (!list[i].roots.every(none)) return false;
-                empty = true;
+                if (!finite) return false;
             }
             return empty;
         } catch (err) { return false; }
     },
     // Field -> its domain references in a compiled Vega spec, each
-    // {data, field, roots}: the dataset an extent reads and the source
-    // datasets (no `source` of their own) its rows come from. False when
-    // one of them cannot be traced (then nothing is left out).
+    // {data, field, roots}, or {field: 'data', values} for a literal domain.
+    // Each root records its dataset and whether the path to the extent is
+    // gated by the interval switch. False when one of them cannot be
+    // traced (then nothing is left out).
     _extentRefs: function(vg) {
-        var sources = Object.create(null), refs = [], byField = Object.create(null);
-        var domainRefs = function(d) {
-            if (!d || typeof d !== 'object' || Array.isArray(d) || d.signal) return [];
+        var refs = [], byField = Object.create(null), seenRefs = new Map();
+        var intervalSignal = this._INTERVALS;
+        var domainRefs = function(d, union) {
+            // A standalone array is already a domain, with no Extent.
+            // An array inside a union is ingested as an anonymous dataset.
+            if (Array.isArray(d)) return union ? [[null, 'data', d]] : [];
+            if (!d || typeof d !== 'object' || d.signal) return [];
             if (typeof d.data === 'string' && typeof d.field === 'string') return [[d.data, d.field]];
             if (typeof d.data === 'string' && Array.isArray(d.fields)) return d.fields
                 .filter(function(f) { return typeof f === 'string'; })
                 .map(function(f) { return [d.data, f]; });
-            if (Array.isArray(d.fields)) return d.fields
-                .filter(function(f) { return f && typeof f.data === 'string' && typeof f.field === 'string'; })
-                .map(function(f) { return [f.data, f.field]; });
+            if (Array.isArray(d.fields)) return d.fields.reduce(function(out, f) {
+                return out.concat(domainRefs(f, true));
+            }, []);
             return [];
         };
-        (function walk(g) {
+        (function walk(g, parent) {
+            // Vega dataset names are local to a group. A facet can reuse a
+            // top-level name for a different transform chain.
+            var sources = Object.create(parent);
             (g.data || []).forEach(function(d) {
-                sources[d.name] = d.source === undefined ? null : [].concat(d.source);
+                sources[d.name] = {data: d.name, scope: sources, scoped: parent !== null,
+                    source: d.source === undefined ? null : [].concat(d.source),
+                    intervals: (d.transform || []).some(function(t) {
+                        return t.type === 'filter' && t.expr === intervalSignal;
+                    })};
             });
             var facet = g.from && g.from.facet;
-            if (facet && facet.name) sources[facet.name] = [].concat(facet.data);
-            (g.scales || []).forEach(function(s) { refs = refs.concat(domainRefs(s.domain)); });
-            (g.marks || []).forEach(walk);
-        })(vg || {});
-        var trace = function(name, seen) {
-            if (!(name in sources) || seen.indexOf(name) >= 0) return null;
-            if (sources[name] === null) return [name];
+            if (facet && facet.name) sources[facet.name] = {data: facet.name, scope: parent,
+                scoped: true, source: [].concat(facet.data), intervals: false};
+            (g.scales || []).forEach(function(s) {
+                var scale = vega.scale(s.type || 'linear'), meta = scale && scale.metadata;
+                // Discrete and quantile domains collect values, not extents.
+                if (meta && (meta.discrete || meta.quantile)) return;
+                domainRefs(s.domain, false).forEach(function(ref) { refs.push({ref: ref, scope: sources}); });
+            });
+            (g.marks || []).forEach(function(m) { walk(m, sources); });
+        })(vg || {}, null);
+        var trace = function(node, seen, gated) {
+            if (!node || seen.indexOf(node) >= 0) return null;
+            gated = gated || node.intervals;
+            if (node.source === null) return node.scoped ? null : [{data: node.data, intervals: gated}];
             var out = [];
-            for (var i = 0; i < sources[name].length; i++) {
-                var r = trace(sources[name][i], seen.concat([name]));
+            for (var i = 0; i < node.source.length; i++) {
+                var r = trace(node.scope && node.scope[node.source[i]], seen.concat([node]), gated);
                 if (!r) return null;
                 out = out.concat(r);
             }
             return out;
         };
-        refs.forEach(function(ref) {
-            var data = ref[0], field = ref[1], roots = trace(data, []);
+        refs.forEach(function(entry) {
+            var ref = entry.ref, data = ref[0], field = ref[1], node = entry.scope[data];
+            var roots = data === null ? [] : trace(node, [], false);
             if (byField[field] === false) return;
             if (!roots) { byField[field] = false; return; }
             var list = byField[field] = byField[field] || [];
-            if (!list.some(function(r) { return r.data === data && r.field === field; }))
-                list.push({data: data, field: field, roots: roots});
+            if (data === null) { list.push({field: field, values: ref[2]}); return; }
+            var fields = seenRefs.get(node);
+            if (!fields) seenRefs.set(node, fields = new Set());
+            if (!fields.has(field)) {
+                fields.add(field);
+                list.push({data: data, field: field, roots: roots, scoped: node.scoped});
+            }
         });
         return byField;
     },
