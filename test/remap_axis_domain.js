@@ -25,9 +25,10 @@
         return out;
     }
     function verifyMarks(id, view, categoryAxis, restored) {
-        const marks = [];
+        const marks = [], labels = [];
         function walk(item) {
             if (item.mark?.marktype === 'symbol' && item.datum?.category) marks.push(item);
+            if (item.role === 'axis-label') labels.push(...item.items);
             (item.items || []).forEach(walk);
         }
         walk(view.scenegraph().root);
@@ -40,9 +41,15 @@
         const scales = Object.keys(view._runtime.scales)
             .filter(n => n === categoryAxis || n.endsWith('_' + categoryAxis));
         const domains = scales.map(n => view.scale(n).domain());
-        const expected = restored ? ['B', 'spacer', 'A'] : ['C', 'D'];
+        const expected = restored ? ['B', 'spacer', 'spacer2', 'A'] : ['C', 'D'];
         check(domains.length > 0 && domains.every(d => equal(d, expected)),
             id + ': category slots ' + JSON.stringify(domains));
+        const categoryLabels = labels.filter(i => expected.includes(i.datum.value));
+        check(categoryLabels.length >= expected.length, id + ': missing category labels');
+        check(categoryLabels.every(i => i.text === (restored ?
+            (i.datum.value.startsWith('spacer') ? '' : 'Same label') : i.datum.value)),
+            id + ': incorrect category text ' + JSON.stringify(categoryLabels.map(i => i.text)));
+        check(marks.every(i => ['A', 'B'].includes(i.datum.category)), id + ': raw identity changed');
     }
     try {
         for (const id of ids) {
@@ -78,6 +85,7 @@
             const cats = encodings(remapped, cat), nums = encodings(remapped, num);
             check(cats.every(e => e.scale === undefined), id + ': empty category scale retained');
             check(cats.every(e => e.sort === undefined), id + ': authored category order retained');
+            check(cats.every(e => e.axis?.labelExpr === undefined), id + ': authored category labels retained');
             check(nums.every(e => e.scale.domain === undefined), id + ': authored numeric domain retained');
             check(nums.every((e, i) => {
                 const expected = {...authoredNum[i].scale};
@@ -110,6 +118,17 @@
                         id + ': non-array sort policy changed');
                 } finally { AoV._origSpecs[id] = saved; }
             }
+        }
+        // A caller's explicit labelExpr survives a field remap.
+        for (const id of ['domain-picker', 'domain-concat']) {
+            const cat = id === 'domain-concat' ? 'x' : 'y';
+            const saved = AoV._origSpecs[id];
+            try {
+                AoV._origSpecs[id] = structuredClone(saved);
+                encodings(AoV._origSpecs[id], cat).forEach(e => { e.axis.labelExpr = "'custom'"; });
+                check(encodings(AoV._remappedSpec(id, {[cat]:'other'}), cat)
+                    .every(e => e.axis.labelExpr === "'custom'"), id + ': custom expression lost');
+            } finally { AoV._origSpecs[id] = saved; }
         }
         check(errors.length === 0, 'runtime errors: ' + errors.join('; '));
     } catch (error) {

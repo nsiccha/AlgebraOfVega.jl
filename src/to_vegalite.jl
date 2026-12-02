@@ -1358,10 +1358,9 @@ function _scales_to_encoding_override(sc::Scales)
     override
 end
 
-"""The `categories` of each `scales(X=(; categories))`/`scales(Y=(; categories))`, by
-Vega-Lite channel, as `channel => (axis_key, values)`. A `value => label` pair contributes
-its value, as on the `Color` scale; a label that differs from the value is not lowered and
-warns once (`sdraw` shows it). A function-valued `categories` is an `ArgumentError`."""
+"""The `categories` of each X/Y scale, as `channel => (axis_key, values, labels)`.
+Pairs keep their values in the domain and supply axis text separately.
+A function-valued `categories` is an `ArgumentError`."""
 function _scales_axis_categories(sc::Scales)
     out = Dict{String,Any}()
     for (axis_key, props) in pairs(sc.dict)
@@ -1371,11 +1370,58 @@ function _scales_axis_categories(sc::Scales)
         cats isa Function && throw(ArgumentError("AlgebraOfVega: the `$axis_key` scale's " *
             "`categories` is a function, which vdraw and vsave cannot apply to the data yet. " *
             "List the categories instead: `scales($axis_key=(; categories=[...]))`."))
-        any(c -> c isa Pair && string(last(c)) != string(first(c)), cats) &&
-            @warn "AlgebraOfVega: the `$axis_key` scale's category labels (`value => label`) are not lowered to Vega-Lite yet; the axis shows the values (`sdraw` shows the labels). Rename the values with `renamer` in the mapping instead." _id=(:aov_axis_category_labels, axis_key) maxlog=1
-        out[ch] = (axis_key, Any[c isa Pair ? first(c) : c for c in cats])
+        out[ch] = (axis_key, Any[c isa Pair ? first(c) : c for c in cats],
+                   _axis_category_label_param(cats))
     end
     out
+end
+
+# A constant Vega parameter constructs the lookup ONCE, not once per tick.
+# Numeric object keys use Vega/JavaScript's own number spelling (1.0 -> "1").
+# Other keys are prefixed, keeping numeric/string identities distinct and
+# preventing special object keys such as __proto__ from changing the lookup.
+function _axis_category_label_param(cats)
+    entries = (; positive=String[], negative=String[], other=String[])
+    for c in cats
+        c isa Pair || continue
+        value = first(c)
+        numeric = value isa Real && !(value isa Bool)
+        group = numeric ? (value < 0 ? :negative : :positive) : :other
+        magnitude = numeric ? (value isa Integer ? abs(big(value)) : abs(value)) : nothing
+        key = numeric ? _vl_json(magnitude) : _vl_json("#" * string(value))
+        push!(entries[group], key * ":" * _vl_json(string(last(c))))
+    end
+    all(isempty, entries) && return nothing
+    expr = "{" * join((string(k) * ":{" * join(v, ",") * "}" for (k, v) in pairs(entries)), ",") * "}"
+    Dict{String,Any}("name" => "aov_axis_labels_" * bytes2hex(sha256(expr)), "expr" => expr)
+end
+
+function _axis_category_label_expr(param)
+    lookup = param["name"] * "[isNumber(datum.value) ? (datum.value < 0 ? 'negative' : 'positive') : 'other']" *
+        "[isNumber(datum.value) ? abs(datum.value) : '#' + datum.value]"
+    "isValid($lookup) ? $lookup : datum.label"
+end
+
+# Finalize after automatic interaction and panel lowering. Value parameters
+# live at the root of a Vega-Lite figure; emitting them while lowering scales
+# would incorrectly suppress the automatic zoom/legend selections.
+function _apply_axis_category_labels!(spec::Dict)
+    params = get(spec, "params", Any[])
+    names = Set(get(p, "name", nothing) for p in params)
+    for ch in ("x", "y")
+        _foreach_field_encoding(spec, ch) do enc
+            param = pop!(enc, "_aovCategoryLabels", nothing)
+            isnothing(param) && return
+            axis = get(enc, "axis", nothing)
+            expr = _axis_category_label_expr(param)
+            axis isa Dict && get(axis, "labelExpr", nothing) == expr || return
+            enc["_aovCategoryLabelExpr"] = expr
+            param["name"] in names && return
+            push!(get!(spec, "params", Any[]), param)
+            push!(names, param["name"])
+        end
+    end
+    spec
 end
 
 """Merge each `scales(X/Y=(; categories))` into the categorical (nominal or ordinal)
@@ -1386,7 +1432,7 @@ channel whose field-bearing encodings are all continuous is an `ArgumentError`, 
 AlgebraOfGraphics rejects `categories` on a continuous scale; a figure with no such
 encoding at all is left alone (snag `categorical-y-sc-55ea6237`)."""
 function _merge_axis_categories!(spec::Dict, cats::Dict)
-    for (ch, (axis_key, values)) in cats
+    for (ch, (axis_key, values, labels)) in cats
         fields = (; categorical=String[], continuous=String[])
         _foreach_field_encoding(spec, ch) do enc
             kind = _color_kind(enc)  # the scale kind of any channel, not only colour
@@ -1394,6 +1440,25 @@ function _merge_axis_categories!(spec::Dict, cats::Dict)
             kind === :categorical || return
             _deep_merge_dict!(enc, Dict{String,Any}("scale" => Dict{String,Any}("domain" => copy(values))))
             enc["sort"] = copy(values)
+            previous = get(enc, "_aovCategoryLabels", nothing)
+            previous_expr = isnothing(previous) ? get(enc, "_aovCategoryLabelExpr", nothing) :
+                _axis_category_label_expr(previous)
+            current_axis = get(enc, "axis", nothing)
+            owned = current_axis isa Dict && !isnothing(previous_expr) &&
+                get(current_axis, "labelExpr", nothing) == previous_expr
+            if isnothing(labels) && owned
+                delete!(current_axis, "labelExpr")
+                pop!(enc, "_aovCategoryLabels", nothing)
+                pop!(enc, "_aovCategoryLabelExpr", nothing)
+            elseif !isnothing(labels) && get(enc, "axis", Dict()) !== nothing
+                axis = get!(enc, "axis", Dict{String,Any}())
+                # Positional scales run after raw encoding overrides. Replace
+                # our earlier sugar, while preserving an authored expression.
+                if !haskey(axis, "labelExpr") || owned
+                    axis["labelExpr"] = _axis_category_label_expr(labels)
+                    enc["_aovCategoryLabels"] = labels
+                end
+            end
         end
         (isempty(fields.categorical) && !isempty(fields.continuous)) || continue
         names = unique(fields.continuous)
@@ -2563,7 +2628,7 @@ function _scales_to_color_scale(sc::Scales)
 end
 
 """Call `f(channel_encoding)` on every `channel` encoding that carries a `field`,
-recursing through layered / faceted sublayers.
+recursing through layered, faceted, and concatenated sublayers.
 
 Field-LESS encodings are deliberately SKIPPED. A layered analysis such as
 `pointinterval()` draws its median dot with a fixed white fill and NO colour field
@@ -2581,7 +2646,7 @@ field (`frequency()`'s `count`). A `value` is in pixels and reads no scale."""
 _reads_scale(col::Dict) = haskey(col, "field") || haskey(col, "datum") || haskey(col, "aggregate")
 
 """Call `f(channel_encoding)` on every `channel` encoding for which `keep` holds, recursing
-through layered / faceted sublayers. A unit without that channel is skipped, so `f` never
+through layered, faceted, and concatenated sublayers. A unit without that channel is skipped, so `f` never
 gives a layer a channel it was not drawn with."""
 function _foreach_encoding(f, spec::Dict, channel::String, keep)
     enc = _as_dict(get(spec, "encoding", nothing))
@@ -2589,8 +2654,10 @@ function _foreach_encoding(f, spec::Dict, channel::String, keep)
         col = _as_dict(get(enc, channel, nothing))
         !isnothing(col) && keep(col) && f(col)
     end
-    if haskey(spec, "layer")
-        for sub in spec["layer"]; sub isa Dict && _foreach_encoding(f, sub, channel, keep); end
+    for key in ("layer", "hconcat", "vconcat", "concat")
+        subs = get(spec, key, nothing)
+        subs isa AbstractVector || continue
+        for sub in subs; sub isa Dict && _foreach_encoding(f, sub, channel, keep); end
     end
     if haskey(spec, "spec") && spec["spec"] isa Dict
         _foreach_encoding(f, spec["spec"], channel, keep)
@@ -3206,12 +3273,12 @@ end
 # Vega-Lite Dict is the caller's spec, and AoV adds no default to it. The wrap
 # default follows every authored count (`config(columns=…)`, a positional
 # `scales(Layout=…)`), so it only fills a count nobody set.
-_finish_vegalite!(spec, ::Dict) = spec
+_finish_vegalite!(spec, ::Dict) = _apply_axis_category_labels!(spec)
 _finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_panel_labels!(s, v),
     _each_ribbon_view!(_apply_axis_defaults!, _finish_ribbon_views!(_each_ribbon_view!(_apply_finish_defaults!, spec)))), v)
 # Log tick values and tick counts, again once a ribbon's interval drawing is
 # built (it gets x encodings of its own); every pass keeps what is set.
-_apply_axis_defaults!(spec) = _apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec))))))))
+_apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
 _apply_finish_defaults!(spec) = _apply_tooltip_time!(_apply_finish_defaults_inner!(spec))
 _apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_one_colour_bar!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec))))))))))
 
