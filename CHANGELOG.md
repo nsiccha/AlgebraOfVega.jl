@@ -15,7 +15,7 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
-## 0.2.97
+## 0.2.98
 
 - Refresh package, gallery, docs and test dependency contracts to the current
   maintained Julia package lines. Both gallery manifests record current exact
@@ -35,6 +35,15 @@ failing at run time with a `MethodError`.
   setup no longer needs a personal access token.
 - Keep runtime and locale asset bytes stable on Windows checkouts, and align
   report-caption and legend-fit checks with the current renderer contracts.
+
+## 0.2.97
+
+- Categorical X/Y axes accept `value => label` entries in
+  `scales(X/Y=(; categories=[...]))` on `vdraw`, `to_vegalite`, and `vsave`.
+  Distinct values keep separate ordered slots even when their labels match
+  or are blank. Source rows, tooltips, and linked-selection keys retain
+  their original values. Axis remapping releases these labels with the old
+  field and restores them when returning to it.
 
 ## 0.2.96
 

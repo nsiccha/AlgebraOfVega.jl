@@ -22,6 +22,29 @@ DocsPlots.figure(plot, "scales"; caption="Equal vertical steps indicate equal co
 
 `scales` is the AlgebraOfGraphics scale API. Pass it through `config(scales=...)`, or as the second positional argument to `vdraw` or `to_vegalite`. It is not a term multiplied into the expression.
 
+For a categorical X or Y axis, `categories` lists the values in display order,
+including values with no data. Use `value => label` pairs to set the tick text
+separately from the value that identifies each category. Distinct values keep
+separate slots even when their labels match. Give each blank spacer its own
+value and an empty label:
+
+```@example scales
+steps = (id=["A", "A  B"], duration=[2, 4])
+rows = ["A" => "A  B  C", "gap1" => "", "gap2" => "", "A  B" => "A  B  C"]
+schedule = data(steps) * mapping(:id => "Step", :duration => "Duration (h)") *
+    visual(BarPlot; direction=:x) *
+    config(height=200, scales=scales(Y=(; categories=rows)))
+vdraw(schedule);
+DocsPlots.figure(schedule, "category-labels"; caption="Two steps share a display label but keep distinct rows, with two blank spacer rows between them.") # hide
+```
+
+The labels agree in `vdraw`, `to_vegalite`, and `vsave`; tooltips and linked
+selections keep the original IDs. Plain values may be mixed with pairs and
+retain their usual labels. Include every data value in `categories` and leave
+out a `sorter` on the same mapping: `categories` already supplies the order.
+An explicit `encoding` axis `labelExpr` overrides these labels, and `axis=nothing`
+hides the axis. This behavior requires AlgebraOfVega 0.2.97 or later.
+
 ## Numeric axes
 
 The generated y scale is logarithmic; the original concentrations remain unchanged.

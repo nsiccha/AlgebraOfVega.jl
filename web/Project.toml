@@ -22,7 +22,7 @@ Treebars = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
 
 [compat]
 AlgebraOfGraphics = "0.13.2"
-AlgebraOfVega = "0.2.97"
+AlgebraOfVega = "0.2.98"
 CairoMakie = "0.15.17"
 DynamicObjects = "0.5.54"
 FillArrays = "1.19"
