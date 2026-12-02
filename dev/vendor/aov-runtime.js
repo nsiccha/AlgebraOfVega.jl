@@ -7208,10 +7208,12 @@ window.AoV = window.AoV || {
         // `_apply_log_ticks!`, are read from its rows), and with them the
         // count the lowering states for a listed set (`_apply_listed_ticks!`).
         if (enc.axis && typeof enc.axis === 'object') {
+            if (enc.axis.labelExpr === enc._aovCategoryLabelExpr) delete enc.axis.labelExpr;
             var count = this._listedCount(enc.axis.values);
             if (count !== undefined && JSON.stringify(enc.axis.tickCount) === JSON.stringify(count)) delete enc.axis.tickCount;
             delete enc.axis.values;
         }
+        delete enc._aovCategoryLabelExpr;
     },
 
     // The count of a listed set of tick values: its length, or for a list a
