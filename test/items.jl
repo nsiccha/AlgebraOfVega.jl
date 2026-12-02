@@ -30,10 +30,23 @@ categorical, and the result is invariant to `Tables.columntable` normalization.
     cols2 = AlgebraOfVega.classify_columns(ct)
     @test cols2.numeric == cols.numeric
     @test cols2.categorical == cols.categorical
+
+    rowtable = [(x=1.0, g="a"), (x=2.0, g="b")]
+    original = copy(rowtable)
+    expected = (all=("x", "g"), numeric=["x"], categorical=["g"])
+    @test AlgebraOfVega.classify_columns(rowtable) == expected
+    @test AlgebraOfVega.classify_columns(Tables.columntable(rowtable)) == expected
+    @test AlgebraOfVega.classify_columns(empty(rowtable)) == expected
+    @test rowtable == original
+
+    # Classification only needs column types; lazy columns remain valid inputs.
+    using FillArrays
+    lazy = (x=1:3, g=Fill("a", 3))
+    @test AlgebraOfVega.classify_columns(lazy) == expected
 end
 
 """
-`table_to_rows` transposes a column table into a `Vector{Dict{String,Any}}`,
+`table_to_rows` converts any Tables.jl source into a `Vector{Dict{String,Any}}`,
 one dict per row, preserving values by column name.
 """
 @testitem "table_to_rows" setup=[AoVTestImports] tags=[:columns] begin
@@ -54,6 +67,31 @@ one dict per row, preserving values by column name.
     @test isempty(empty_rows)
     anycol_rows = AlgebraOfVega.table_to_rows((study=Any[], x=Any[], median=Float64[]))
     @test anycol_rows isa Vector{Dict{String,Any}}
+
+    rowtable = [(x=1.0, g="a"), (x=2.0, g="b")]
+    original = copy(rowtable)
+    expected = [Dict{String,Any}("x" => 1.0, "g" => "a"),
+                Dict{String,Any}("x" => 2.0, "g" => "b")]
+    @test AlgebraOfVega.table_to_rows(rowtable) == expected
+    @test AlgebraOfVega.table_to_rows(Tables.columntable(rowtable)) == expected
+    typed_empty_rows = AlgebraOfVega.table_to_rows(empty(rowtable))
+    @test typed_empty_rows isa Vector{Dict{String,Any}}
+    @test isempty(typed_empty_rows)
+    @test rowtable == original
+
+    using FillArrays
+    backing = [10.0, 20.0, 30.0]
+    lazy = (x=1:2, g=Fill("a", 2), value=view(backing, 1:2))
+    lazy_rows = AlgebraOfVega.table_to_rows(lazy)
+    @test lazy_rows == [Dict{String,Any}("x" => i, "g" => "a", "value" => 10.0i) for i in 1:2]
+    @test backing == [10.0, 20.0, 30.0]
+    lazy_rows[1]["value"] = -1.0
+    @test backing == [10.0, 20.0, 30.0]
+
+    special = [(value=missing,), (value=NaN,), (value=Inf,)]
+    @test isequal(AlgebraOfVega.table_to_rows(special),
+                  [Dict{String,Any}("value" => missing), Dict{String,Any}("value" => NaN),
+                   Dict{String,Any}("value" => Inf)])
 end
 
 """
@@ -168,6 +206,10 @@ the client-side bootstrap globals `_explorerDatasets` / `_explorerColumns`.
     js = AlgebraOfVega.explorer_data_init_js(datasets)
     @test occursin("_explorerDatasets", js)
     @test occursin("_explorerColumns", js)
+
+    rows = [(x=1.0, g="a"), (x=2.0, g="b")]
+    @test AlgebraOfVega.explorer_data_init_js(Dict("rows" => rows)) ==
+          AlgebraOfVega.explorer_data_init_js(Dict("rows" => Tables.columntable(rows)))
 end
 
 """
