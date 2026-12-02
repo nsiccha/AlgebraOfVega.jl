@@ -64,6 +64,32 @@
         check(one(got, location.origin + '/s'), 'summary_share_button: ' + show(got));
         check(!details.open, 'the summary button does not toggle its details');
 
+        // JSON string literals preserve labels and feedback in both inline
+        // handlers and injected scripts, including CR/LF and closing-tag text.
+        const label = "Teilen '\"\\\n\r雪 <" + "/script> <&>";
+        const copied = "OK '\"\\\n\r✓ <" + "/script> <&>";
+        const target = dir + 'other.html?a=1#detail?force=2';
+        const specialInline = document.querySelector('#cs-special-inline button');
+        got = await copy(specialInline);
+        check(one(got, target), 'special inline URL preserves its fragment: ' + show(got));
+        check(specialInline.textContent === copied, 'special inline copied text');
+        await sleep(1600);
+        check(specialInline.textContent === label, 'special inline label restored exactly');
+
+        const specialInjected = captionButton('cs-special-inj', label);
+        check(!!specialInjected, 'special injected label is intact');
+        got = specialInjected ? await copy(specialInjected) : {copied: [], errors: []};
+        check(one(got, target), 'special injected URL preserves its fragment: ' + show(got));
+        check(specialInjected && specialInjected.textContent === copied, 'special injected copied text');
+        await sleep(1600);
+        check(specialInjected && specialInjected.textContent === label, 'special injected label restored exactly');
+
+        const download = document.getElementById('cs-download').closest('figure').querySelector('.caption-actions > a[download]');
+        check(!!download, 'special download link exists');
+        check(download && download.textContent === label, 'special download label is intact');
+        check(download && download.getAttribute('href') === "/data.json?x='\"\\#雪", 'special download URL is intact');
+        check(download && download.getAttribute('download') === "file'\"\\\n\r雪.json", 'special download filename is intact');
+
         check(errors.length === 0, 'no page errors: ' + errors.join('; '));
     } catch (e) {
         failures.push('threw: ' + (e && e.stack || e));

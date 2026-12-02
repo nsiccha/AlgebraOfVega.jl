@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.95
+
+- Caption share links remove `force=` and `plot_height=` only from the query,
+  preserving URL fragments, path text and unrelated parameters.
+- Caption share/download actions preserve quotes, backslashes, line breaks
+  and Unicode in labels, copied feedback and download filenames by emitting
+  complete JSON string literals in their JavaScript.
+
 ## 0.2.94
 
 - `classify_columns` and `table_to_rows` accept row-oriented Tables.jl sources,

@@ -9,24 +9,20 @@
 """
     clean_share_url(url) -> String
 
-Strip fragment-only params from a shareable card URL: removes `force=` and
-`plot_height=` query params, drops a trailing bare `?`, and repairs a leading
-`&` into `?` when the strip removed the first param. Pure string function.
+Strip `force=` and `plot_height=` query parameters from a shareable card URL,
+dropping an empty query. Preserve the path, other parameters and URL fragment.
+Accept absolute and relative URLs. Pure string function.
 """
 function clean_share_url(url::AbstractString)
-    clean = replace(url, r"[&?]force=[^&]*" => "")
-    clean = replace(clean, r"[&?]plot_height=[^&]*" => "")
-    clean = replace(clean, r"\?$" => "")
-    if !occursin('?', clean) && occursin('&', clean)
-        clean = replace(clean, '&' => '?'; count=1)
-    end
-    String(clean)
+    address = split(url, '#'; limit=2)
+    path_query = split(first(address), '?'; limit=2)
+    length(path_query) == 1 && return String(url)
+    parameters = split(path_query[2], '&'; keepempty=true)
+    filter!(p -> !(startswith(p, "force=") || startswith(p, "plot_height=")), parameters)
+    query = join(parameters, '&')
+    fragment = length(address) == 2 ? "#" * address[2] : ""
+    path_query[1] * (isempty(query) ? "" : "?" * query) * fragment
 end
-
-# Escape a Julia string for interpolation into a single-quoted JS string
-# literal. The pairs apply in a single simultaneous pass, so a backslash
-# introduced by one replacement is never re-escaped by the other.
-_js_squote(s::AbstractString) = replace(s, "'" => "\\'", "\\" => "\\\\")
 
 """
     caption_action_inject(rv, action_js) -> Node
@@ -61,20 +57,20 @@ end
 
 # The Share-button action element, as `action_js` for `caption_action_inject`.
 function _share_button_action_js(url::AbstractString, label::AbstractString, texts::PlotTexts)
-    clean = _js_squote(clean_share_url(url))
-    lab = _js_squote(label)
-    copied = _js_squote(texts.copied)
+    clean = _vl_json(clean_share_url(url))
+    lab = _vl_json(label)
+    copied = _vl_json(texts.copied)
     """
         var btn = document.createElement('button');
         btn.className = 'outline caption-action';
         btn.type = 'button';
-        btn.textContent = '$(lab)';
-        btn.dataset.url = '$(clean)';
+        btn.textContent = $(lab);
+        btn.dataset.url = $(clean);
         btn.addEventListener('click', function(){
             var full = new URL(this.dataset.url, window.location.href).href;
             navigator.clipboard.writeText(full).then(function(){
-                btn.textContent='$(copied)';
-                setTimeout(function(){btn.textContent='$(lab)'},1500);
+                btn.textContent=$(copied);
+                setTimeout(function(){btn.textContent=$(lab)},1500);
             });
         });
         acts.appendChild(btn);
@@ -93,8 +89,8 @@ a [`PlotTexts`](@ref) (`plot_texts(:de)` for German).
 function caption_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEXTS,
                               label::AbstractString=texts.share)
     clean = clean_share_url(url)
-    lab = _js_squote(label)
-    copied = _js_squote(texts.copied)
+    lab = _vl_json(label)
+    copied = _vl_json(texts.copied)
     # An inline `onclick` looks names up on the element, its form and the
     # document before the window, so a bare `URL` is the string `document.URL`
     # and `new URL(...)` threw "URL is not a constructor" (snag
@@ -103,8 +99,8 @@ function caption_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEX
         type="button", class="outline caption-action",
         data_url=clean,
         onclick="var b=this;var full=new window.URL(b.dataset.url,window.location.href).href;" *
-                "navigator.clipboard.writeText(full).then(function(){b.textContent='$(copied)';" *
-                "setTimeout(function(){b.textContent='$(lab)'},1500);});")
+                "navigator.clipboard.writeText(full).then(function(){b.textContent=$(copied);" *
+                "setTimeout(function(){b.textContent=$(lab)},1500);});")
 end
 
 """
@@ -127,16 +123,14 @@ its caption-actions row (via [`caption_action_inject`](@ref)). Unlike the
 share helpers the `url` is used verbatim (no param stripping).
 """
 function with_caption_download(rv, url::AbstractString, label::AbstractString, filename::AbstractString)
-    # Escape interpolated attribute values; this changes bytes only when a
-    # quote/backslash is actually present, in which case the raw form broke.
-    u, lab, fn = _js_squote(url), _js_squote(label), _js_squote(filename)
+    u, lab, fn = _vl_json(url), _vl_json(label), _vl_json(filename)
     caption_action_inject(rv, """
         var a = document.createElement('a');
         a.className = 'outline caption-action';
         a.setAttribute('role', 'button');
-        a.textContent = '$(lab)';
-        a.href = '$(u)';
-        a.setAttribute('download', '$(fn)');
+        a.textContent = $(lab);
+        a.href = $(u);
+        a.setAttribute('download', $(fn));
         acts.appendChild(a);
     """)
 end
