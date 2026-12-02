@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.95
+
+- Integer column selectors resolve through the input table's column order in
+  Vega-Lite plots, including analyses, layered plots and channel pickers.
+  Positional and named selectors retain their modifiers and display labels;
+  invalid indices fail when the table's column names are indexed. Caller
+  tables and mappings are unchanged.
+- `sample_posterior_draws(n=...)` returns equally sized columns even when `n`
+  is not divisible by four. It produces `n` draws per parameter, with chain
+  IDs cycling through 1:4 within each parameter; random draws are unchanged.
+
 ## 0.2.94
 
 - `classify_columns` and `table_to_rows` accept row-oriented Tables.jl sources,

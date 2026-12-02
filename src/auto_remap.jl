@@ -25,8 +25,8 @@ end
 # --- helpers ---
 
 # Walk a spec down to the list of AoG Layers it contains.
-_spec_layers_or_nothing(d::Layers) = collect(d.layers)
-_spec_layers_or_nothing(d::Layer) = [d]
+_spec_layers_or_nothing(d::Layers) = map(_resolve_column_selectors, d.layers)
+_spec_layers_or_nothing(d::Layer) = [_resolve_column_selectors(d)]
 _spec_layers_or_nothing(_) = nothing
 
 function _spec_layers(spec)

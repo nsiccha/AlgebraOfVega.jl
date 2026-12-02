@@ -33,6 +33,32 @@ _layer_pregrouped(data) = _columns_pregrouped(_unwrap_columns(data))
 _columns_pregrouped(::Pregrouped) = true
 _columns_pregrouped(_) = false
 
+# AoG interprets an integer selector as a position in the table's column names.
+# Resolve it before any reader derives fields, including analyses and pickers.
+# Keep the caller's layer, table and selector modifiers untouched.
+_has_column_index(_) = false
+_has_column_index(::Integer) = true
+_has_column_index(sel::Pair) = _has_column_index(first(sel))
+_has_column_index(layer::Layer) =
+    !isnothing(layer.data) && !is_pregrouped(layer) &&
+    (any(_has_column_index, layer.positional) || any(_has_column_index, values(layer.named)))
+
+_resolve_column_selector(sel, names) = sel
+_resolve_column_selector(sel::Integer, names) = Symbol(names[sel])
+_resolve_column_selector(sel::Pair, names) = _resolve_column_selector(first(sel), names) => last(sel)
+
+function _resolve_column_selectors(layer::Layer)
+    _has_column_index(layer) || return layer
+    names = Tables.columnnames(extract_data(layer))
+    Layer(layer.transformation, layer.data,
+        Any[_resolve_column_selector(sel, names) for sel in layer.positional],
+        NamedArguments(collect(keys(layer.named)),
+            Any[_resolve_column_selector(sel, names) for sel in values(layer.named)]))
+end
+
+_resolve_column_selectors(layers::Layers) = any(_has_column_index, layers.layers) ?
+    Layers(map(_resolve_column_selectors, layers.layers)) : layers
+
 """
     pregrouped_to_vl(layer; is_sublayer=false)
 
