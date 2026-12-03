@@ -17,7 +17,8 @@ using TestItemRunner
     export function line(grid, a, b) {
       const n = grid.length, x = new Array(n), y = new Array(n), g = new Array(n), k = new Array(n);
       for (let i = 0; i < n; i++) {
-        x[i] = grid[i]; y[i] = a * grid[i] + b; g[i] = i % 2 === 0 ? "p" : "q"; k[i] = i < 2 ? "lo" : "hi";
+        x[i] = grid[i]; y[i] = a * grid[i] + b; g[i] = i % 2 === 0 ? "p" : "q";
+        k[i] = (b > 2 ? "shifted-" : "") + (i < 2 ? "lo" : "hi");
       }
       return { x, y, g, k, z: y.map(v => v + 1), mid: [(y[0] + y[n - 1]) / 2] };
     }
@@ -40,7 +41,7 @@ using TestItemRunner
         @options(mark) = [:line, :point]
         grid = [0.0, 1.0, 2.0, 3.0]
         line = (; x = grid, y = a .* grid .+ b, g = [isodd(i) ? "p" : "q" for i in eachindex(grid)],
-                k = [i <= 2 ? "lo" : "hi" for i in eachindex(grid)], z = a .* grid .+ (b + 1),
+                k = [(b > 2 ? "shifted-" : "") * (i <= 2 ? "lo" : "hi") for i in eachindex(grid)], z = a .* grid .+ (b + 1),
                 mid = [b + a * (grid[1] + grid[end]) / 2])
         @browser(line) = browser_module(; source = LINE_JS, entry = :line)
         # The table as the plots below draw it, for the server-side checks:
@@ -63,9 +64,10 @@ using TestItemRunner
             to_node(data(bound(line; columns = (:x, :y, :g))) * mapping(:x, :y; col = :g) *
                 (visual(Lines) + visual(Scatter)); id = "bound-facet"),
             # The channel picker, through the captioned figure.
-            with_plot_caption(data(bound(line; columns = (:x, :y, :g))) * mapping(:x, :y; color = :g) *
+            with_plot_caption(data(bound(line; columns = (:x, :y, :g, :k))) * mapping(:x, :y; color = :g) *
                 visual(Lines) * config(height = 120), "Picker";
-                plot_id = "bound-picker", auto_remap = (; dims = ["g" => "Group"])),
+                plot_id = "bound-picker", auto_remap = (; dims = ["g" => "Group", "k" => "Kind"],
+                    pinned = :row, color = ["g"])),
             # Two tables of one property: the line's columns, labelled series
             # of its wide columns, and a rule at its one-row `mid`.
             with_plot_caption((data(bound(line; columns = (:x, :y, :z))) * (
@@ -238,6 +240,13 @@ end
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                     --virtual-time-budget=60000 --dump-dom $(base * "/index.html")`,
                     stderr = joinpath(dir, "chrome.log")), String)
+            end
+            if haskey(ENV, "AOV_PICKER_EVIDENCE")
+                mkpath(ENV["AOV_PICKER_EVIDENCE"])
+                for (name, value) in (("bound-page.html", read(index, String)), ("bound-output.html", output),
+                        ("bound-chrome.log", read(joinpath(dir, "chrome.log"), String)))
+                    write(joinpath(ENV["AOV_PICKER_EVIDENCE"], name), value)
+                end
             end
             result = match(r"<pre id=\"aov-bound-results\">([^<]+)</pre>", output)
             @test !isnothing(result)

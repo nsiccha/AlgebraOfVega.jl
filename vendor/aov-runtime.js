@@ -7357,6 +7357,25 @@ window.AoV = window.AoV || {
             Object.keys(mark).some(function(k) { return ink(mark[k]); });
     },
 
+    // Keep picker combinations in the dataflow: live rows replace the initial
+    // input at embed time, and later data operations update it in place. The
+    // prebuilt values still let cross-source facet broadcasting discover its
+    // groups; a broadcast guide row without the components keeps that value.
+    _withComboTransforms: function(spec, mapping) {
+        var combos = mapping._comboFields || {};
+        var transforms = Object.keys(combos).map(function(name) {
+            var fields = combos[name].map(function(f) { return 'datum[' + JSON.stringify(f) + ']'; });
+            var present = fields.map(function(f) { return 'isDefined(' + f + ')'; }).join(' && ');
+            var value = fields.map(function(f) { return '(' + f + ' == null ? "" : toString(' + f + '))'; }).join(' + " / " + ');
+            return {calculate: '(' + present + ') ? ' + value + ' : datum[' + JSON.stringify(name) + ']', as: name};
+        });
+        if (transforms.length) {
+            var host = !spec.data && spec.spec && spec.spec.data ? spec.spec : spec;
+            host.transform = transforms.concat(host.transform || []);
+        }
+        return spec;
+    },
+
     // The spec `remapEncoding` embeds: the stored original with `mapping`
     // applied. Embeds nothing.
     _remappedSpec: function(id, mapping) {
@@ -7496,7 +7515,7 @@ window.AoV = window.AoV || {
             // panel filters keep rows without the row field themselves).
             if (!stackC) this._broadcastCrossSource(spec);
 
-            return this._fitPanelLabels(spec);
+            return this._fitPanelLabels(this._withComboTransforms(spec, mapping));
         }
 
         // Find layers in either simple or faceted structure
@@ -7922,6 +7941,6 @@ window.AoV = window.AoV || {
         // (color mutations need no broadcast — see _broadcastCrossSource).
         this._broadcastCrossSource(spec);
 
-        return this._fitPanelLabels(spec);
+        return this._fitPanelLabels(this._withComboTransforms(spec, mapping));
     }
 };

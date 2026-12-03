@@ -876,13 +876,14 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
         // _broadcastCrossSource can replicate facet-combo rows across all unique
         // combo values. (Color combos left unset render as one null group —
         // color never broadcasts.)
-        var comboTitles = {};
+        var comboTitles = {}, comboFields = {};
         function resolveChannel(fields, comboName) {
             if (fields.length === 0) return '';
             if (fields.length === 1) return fields[0];
             if (!dataClone || !dataClone.values) return fields[0];
             var title = fields.map(function(f) { return labels[f] || f; }).join(' / ');
             comboTitles[comboName] = title;
+            comboFields[comboName] = fields.slice();
             dataClone.values.forEach(function(row) {
                 var hasAll = fields.every(function(f) {
                     return Object.prototype.hasOwnProperty.call(row, f);
@@ -912,6 +913,7 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
             column: columnField,
             _dimensions: detailFields,
             _comboData: dataClone,
+            _comboFields: comboFields,
             _comboTitles: comboTitles
         };
         if (channels.indexOf('x') !== -1) mapping.x = xField;
