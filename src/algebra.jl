@@ -561,7 +561,13 @@ end
 """
     linear(; npoints=200, dropcollinear=false, interval, level=0.95)
 
-Linear regression fit, optionally with a confidence band (AlgebraOfGraphics' `linear`).
+Linear regression fit (AlgebraOfGraphics' `linear`). The default `interval=automatic`
+and `interval=nothing` draw only the Vega-Lite regression line. Set
+`interval=:confidence` for a mean-response band or `:prediction` for a new-observation
+band, computed by GLM at `level` on `npoints` grid points per colour group.
+Bands require `npoints ≥ 2`, `0 < level < 1`, a full-rank intercept/slope design and
+positive residual degrees of freedom. `dropcollinear` is passed to GLM's fit;
+GLM does not support intervals for rank-deficient fits even when it is `true`.
 """
 linear(; options...) = transformation(LinearAnalysis(; options...))
 

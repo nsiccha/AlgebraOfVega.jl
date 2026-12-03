@@ -1,6 +1,7 @@
 module AlgebraOfVega
 
 using JSON, Tables, Statistics
+import GLM
 using Dictionaries: Dictionary, dictionary
 # Colour values (`RGBAf`, `parse(RGBA{Float32}, "red")`): the colour types Makie
 # itself uses, so a colour reads the same on the Vega-Lite and the static path.
