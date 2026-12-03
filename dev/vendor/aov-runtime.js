@@ -1329,7 +1329,7 @@ window.AoV = window.AoV || {
             u.encoding = enc;
             var meta = {params:[], dimmed:false, filtered:false,
                 opacity:enc.opacity === undefined ? null : enc.opacity,
-                transform:u.transform || []};
+                transform:[]};
             u._aovLegend = meta;
             var color = enc.color;
             if (mode === 'filter' && color && color.field && color.scale !== null &&
@@ -1355,6 +1355,7 @@ window.AoV = window.AoV || {
             });
             var predicate = {and:tests.map(function(t) { return legendTest(t.scope, t.fields); })};
             if (mode === 'filter') {
+                meta.transform = u.transform || [];
                 meta.filtered = true;
                 u.transform = meta.transform.concat([{filter:predicate}]);
             } else {
