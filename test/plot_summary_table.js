@@ -45,8 +45,12 @@
             await ready(id);
             const figure = document.getElementById(id).closest('figure');
             const details = figure.querySelector('details.aov-data-preview');
+            const source = AoV.views[id].data('source_0');
+            const before = JSON.stringify(source);
             AoV._lazyRenderDataView(details, 'pretty');
             const got = paneSections(details.querySelector('.aov-data-pretty-body'));
+            checks++;
+            if (JSON.stringify(source) !== before) failures.push(id + ': summary changed source rows');
             figures++;
             const gotText = canonical(got), wantText = canonical(fixture.expected[id]);
             if (gotText !== wantText) failures.push(id + ': pane ' + gotText + ' but plot_summary_table ' + wantText);

@@ -32,6 +32,19 @@ using TestItemRunner
     interval(a) = data(draws) * mapping(:value; y=:parameter) * a
     cols(t) = String.(collect(keys(t.table)))
 
+    # Distinct identifiers must survive the estimate's display precision,
+    # including neighbouring floats and large integers that Float64 cannot hold.
+    fractional_keys = [-1234.125, 0.3, nextfloat(0.3), 1234.125]
+    years = collect(2015:2023)
+    function keyed_figures(key)
+        n = length(key)
+        raw = data((; key=repeat(reverse(key); inner=11), value=repeat(collect(10.0:20.0), n))) *
+            mapping(:value; y=:key) * pointinterval()
+        bands = data((; key=reverse(key), m=fill(1.2345, n), lo=fill(0.9876, n), hi=fill(1.9876, n))) *
+            mapping(:m; y=:key) * pointinterval(bands=[:lo => :hi])
+        (; raw, bands)
+    end
+
     # The figures both items walk: every form the summary covers, and the
     # figure shapes that move its rows (several sources, facets, pads).
     function summary_figures()
@@ -75,6 +88,15 @@ using TestItemRunner
             "temporal" => data((; t=repeat([DateTime(2026, 3, 1), DateTime(2026, 1, 1)]; inner=11), v=collect(1.0:22.0),
                     draw=repeat(1:11, 2))) * mapping(:t, :v; group=:draw) * lineribbon(),
         ]
+        for (name, keys) in (("integer-years", years), ("float-years", Float64.(years)),
+                             ("fractional-keys", fractional_keys))
+            for (kind, fig) in pairs(keyed_figures(keys))
+                push!(figures, "$name-$kind" => fig)
+            end
+        end
+        push!(figures, "nullable-bool-keys" => data((; g=[true, missing, false],
+            m=[1.0, 2.0, 3.0], lo=[0.0, 1.0, 2.0], hi=[2.0, 3.0, 4.0])) *
+            mapping(:m; y=:g) * pointinterval(bands=[:lo => :hi]))
         figures
     end
 end
@@ -103,13 +125,12 @@ end
     @test only(plot_summary_table(interval(pointinterval()) * config(width=300))).table.parameter == ["a", "b"]
 
     # A raw-draws ribbon: sorted along its key columns, categorical first, in
-    # number order rather than the summary's hash order. A key rounds as the
-    # browser's pane rounds it.
+    # number order rather than the summary's hash order. Keys stay exact.
     preds = predictions()
     t = only(plot_summary_table(data(preds) * mapping(:x, :y; group=:draw, color=:group) * lineribbon()))
     @test cols(t) == ["group", "x", "y"]
     @test t.table.group == repeat(["g1", "g2"]; inner=4)
-    @test t.table.x == repeat([10.0, 25.0, 40.0, 1200.0], 2)
+    @test t.table.x == repeat([10.0, 25.0, 40.0, 1234.0], 2)
     @test t.table.y[1] == "10 [4.3, 16]"
     @test only(plot_summary_table(data(preds) * mapping(:x, :y; group=:draw, color=:group) * ribbon())).table.y[1] == "10 [4.3, 16]"
 
@@ -224,6 +245,32 @@ end
     t = only(plot_summary_table(interval(pointinterval())))
     @test AlgebraOfVega.Tables.istable(t.table)
     @test AlgebraOfVega.Tables.columnnames(AlgebraOfVega.Tables.columns(t.table)) == (:parameter, :value)
+end
+
+@testitem "plot_summary_table preserves numeric keys independently of sigfigs" setup=[AoVSummaryTableFixtures] tags=[:summary, :tidybayes] begin
+    for keys in (years, Float64.(years), fractional_keys)
+        for (kind, fig) in pairs(keyed_figures(keys))
+            vl = to_vegalite(fig)
+            for input in (vl, roundtrip(vl)), digits in (1, 2, 4)
+                before = deepcopy(input)
+                t = only(plot_summary_table(input; sigfigs=digits))
+                @test t.table.key == keys
+                @test eltype(t.table.key) == eltype(keys)
+                @test input == before
+                if kind === :bands
+                    value = Dict(1 => "1 [1, 2]", 2 => "1.2 [0.99, 2]", 4 => "1.234 [0.9876, 1.988]")[digits]
+                    @test t.table.m == fill(value, length(keys))
+                end
+            end
+        end
+    end
+    # No Float64 conversion or machine-Int rounding of Julia's integer keys.
+    large = Int64[9007199254740993, typemax(Int64)]
+    @test only(plot_summary_table(keyed_figures(large).bands)).table.key == large
+    bools = last(only(filter(f -> first(f) == "nullable-bool-keys", summary_figures())))
+    for input in (to_vegalite(bools), roundtrip(to_vegalite(bools)))
+        @test isequal(only(plot_summary_table(input)).table.g, [false, true, missing])
+    end
 end
 
 """
@@ -351,7 +398,7 @@ rows read as estimates for a combination without data).
                     # Every figure's sections and all the number cases were compared.
                     @test report["figures"] == length(cases)
                     @test report["numbers"] == length(format_cases)
-                    @test report["checks"] == 2
+                    @test report["checks"] == length(cases) + 2
                     @test isempty(report["failures"])
                     isempty(report["failures"]) || println(JSON.json(report["failures"]))
                 end

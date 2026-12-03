@@ -7036,7 +7036,8 @@ window.AoV = window.AoV || {
     //      mass (`95%`, `prob` its number) or the bound columns (`q025–q975`).
     //
     //   opts.ci: 'outer' (default, widest band) | 'inner' | Number (closest prob)
-    //   opts.sigfigs: significant figures for numeric formatting (default 2)
+    //   opts.sigfigs: significant figures for estimates and bounds (default 2)
+    //      Numeric row keys keep their values independently of this setting.
     //   opts.value_label: header for the formatted value column (default 'value')
     //   opts.point: 'mean' when the point is the mean (default: the median)
     //   opts.point_label: a caption word replacing the median/mean text
@@ -7183,10 +7184,6 @@ window.AoV = window.AoV || {
         var keyCols = stringCols.concat(numericCols);
         var orderedCols = keyCols.concat([label]);
 
-        var roundNum = function(v) {
-            if (typeof v !== 'number' || isNaN(v)) return v;
-            return parseFloat(v.toPrecision(sigfigs));
-        };
         // Julia's summaries come in hash order, so read along the key columns.
         var empty = function(v) { return v === null || v === undefined; };
         var built = rows.slice().sort(function(a, b) {
@@ -7202,7 +7199,7 @@ window.AoV = window.AoV || {
             return 0;
         }).map(function(r) {
             var out = {};
-            visibleSourceCols.forEach(function(c) { out[c] = roundNum(r[c]); });
+            visibleSourceCols.forEach(function(c) { out[c] = r[c]; });
             out[label] = fmt(r[pointCol]) + ' [' + fmt(r[pick.lo]) + ', ' + fmt(r[pick.hi]) + ']';
             return out;
         });
