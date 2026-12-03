@@ -13,3 +13,7 @@ curl -fsSL https://nsiccha.github.io/AlgebraOfVega.jl/dev/install.jl | julia
 ```
 
 Run it in the Julia environment where you want the package installed. The [Start page](https://nsiccha.github.io/AlgebraOfVega.jl/dev/) supplies a complete first figure with its rendered result.
+
+## Browser test prerequisites
+
+Browser regression tests use `google-chrome` or `chromium` on `PATH`. The view-retention test also needs Node.js on `PATH` to drive Chrome with normal browser time and wait for its result.

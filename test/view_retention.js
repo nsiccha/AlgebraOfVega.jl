@@ -100,9 +100,10 @@
         counts.current = alive(second);
         counts.inflight = alive([inflightView]);
         check(counts.current === others.length, 're-embedded plots lost views: ' + counts.current + ' of ' + others.length);
-        // V8 can keep one most-recent view of a spec shape (a constant
-        // residue, testing section of the AoV primer); one per element is the
-        // defect. This is also the control that collections run and clear
+        // Vega's SVG renderer keeps its last styled node in a module global,
+        // which reaches one view through the node's scenegraph item. Keep
+        // the existing one-view bound while that separate issue is open.
+        // This is also the control that collections run and clear
         // WeakRefs (4 live views become at most 1), so a red check below is
         // not a collection that never ran.
         check(counts.replaced <= 1, 're-embedded plot elements still hold their replaced views: ' +
@@ -124,7 +125,7 @@
         check(counts.menusAfter === 0, 'disposed plots kept ' + counts.menusAfter + ' actions menus');
         await collect();
         counts.disposedInPlace = alive(created);
-        // V8's one-view residue, as above; one per plot is the defect.
+        // The known renderer-global reference, as above; do not allow it to grow.
         check(counts.disposedInPlace <= 1, 'plots disposed in place still hold views: ' + counts.disposedInPlace +
             ' of ' + created.length + ' created (first embeds ' + alive(first) + ', current ' + alive(second) + ')');
         counts.created = created.length;

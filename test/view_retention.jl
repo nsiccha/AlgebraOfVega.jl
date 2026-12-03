@@ -25,6 +25,9 @@ using TestItemRunner
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
     else
+        node = Sys.which("node")
+        isnothing(node) && error("Node.js is required to drive the view-retention browser test")
+        browser_driver = joinpath(@__DIR__, "view_retention.mjs")
         plots = [vdraw(data(rows) * mapping(:x, :y; color=:g) * visual(Scatter) *
             config(width=240, height=160); id="vr-$i") for i in 1:4]
         driver = read(joinpath(@__DIR__, "view_retention.js"), String)
@@ -41,9 +44,11 @@ using TestItemRunner
                     "<script>" * setup * "</script>" *
                     "<body style='width:800px'><div id='retention-plots'>" * join(html(p) for p in plots) *
                     "</div><script>" * driver * "</script></body>")
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu --js-flags=--expose-gc
-                    --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
-                    --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
+                # Normal time lets Blink release old layout fragments before
+                # counting views. The helper waits for the same driver result;
+                # it does not collect garbage or inspect any Vega objects.
+                output = read(pipeline(`$node $browser_driver $chrome
+                    $(joinpath(dir, "page.html")) $(joinpath(dir, "profile"))`,
                     stderr=joinpath(dir, "chrome.log")), String)
                 result = match(r"<pre id=\"aov-view-retention-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
