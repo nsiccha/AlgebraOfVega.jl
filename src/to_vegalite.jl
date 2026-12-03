@@ -242,7 +242,7 @@ function _apply_log_domain_filters!(spec::Dict)
             for fielddef in (e, get(enc, ch * "2", nothing))
                 fielddef isa Dict && haskey(fielddef, "field") || continue
                 field = fielddef["field"]
-                value = "datum[" * _vl_json(field) * "]"
+                value = _vl_field_expr(field)
                 filter = Dict{String,Any}("filter" => "isValid($value) && $value > 0")
                 transforms = get!(unit, "transform", Any[])
                 filter in transforms || push!(transforms, filter)
@@ -2809,7 +2809,7 @@ end
 `colorrange` takes the clip colour, and an invalid value matches neither. They follow any
 condition the encoding already has, so that one keeps precedence."""
 function _add_clip_conditions!(col::Dict, clips)
-    ref = "datum[" * _vl_json(col["field"]) * "]"
+    ref = _vl_field_expr(col["field"])
     conds = Any[Dict{String,Any}("test" => "isValid($ref) && $ref $op $(_vl_json(bound))",
                                  "value" => colour) for (op, bound, colour) in clips]
     cur = get(col, "condition", nothing)

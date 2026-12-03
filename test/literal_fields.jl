@@ -14,6 +14,7 @@ using TestItemRunner
     function literal_cases()
         definitions = [
             "scatter" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g) * visual(Scatter)),
+            "integer" => (c -> data(c.rows) * mapping(1, 2; color=3) * visual(Scatter)),
             "line" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g) * visual(Lines)),
             "addressed" => (c -> data(by_url(c.rows, "data:application/json;base64," * base64encode(rows_json(c.rows)))) *
                 mapping(c.x, c.y; color=c.g) * visual(Lines)),
@@ -37,11 +38,15 @@ using TestItemRunner
             "frame" => (c -> data(c.rows) * mapping(c.x, c.y) * visual(Scatter) * config(frame=c.g)),
             "bars" => (c -> data(c.rows) * mapping(c.x, c.y) * visual(BarPlot)),
             "heatmap" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g) * visual(Heatmap)),
+            "color-clips" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.y) * visual(Scatter) *
+                config(scales=scales(Color=(; colorrange=(1.5, 3.0), lowclip=:red, highclip=:green)))),
             "boxplot" => (c -> data(c.rows) * mapping(c.g, c.y) * visual(BoxPlot)),
             "remap" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g) * visual(Scatter)),
             "legend-zoom" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g, col=c.p) * visual(Scatter) *
                 config(legend_zoom=true, facet=(; linkxaxes=:none, linkyaxes=:none))),
             "log" => (c -> data(c.rows) * mapping(c.x, c.y) * visual(Scatter) * config(scales=scales(Y=(; scale=log10)))),
+            "log-nonpositive" => (c -> data(merge(c.rows, NamedTuple{(c.y,)}(([-1., 0., collect(1.:10.)...],)))) *
+                mapping(c.x, c.y) * visual(Scatter) * config(scales=scales(Y=(; scale=log10)))),
         ]
         cases = Any[]
         for literal in (false, true)

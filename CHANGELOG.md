@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.105
+
+- Table column names containing dots, brackets, quotes or backslashes remain
+  literal keys through mappings, facets, analyses, maps, picker remaps and live
+  row updates. Integer selectors retain the same meaning. Caller-authored raw
+  Vega-Lite field paths keep their path syntax, and source rows are unchanged.
+- Browser and static export use the matching maintained Vega-Lite repair for
+  escaped fields, regression/loess output keys and quoted tooltip/ARIA labels.
+  Static export requires the `aov-legend-84f001ffebf1` vl-convert build.
+
 ## 0.2.104
 
 - Plot renders are serialized per id, coalescing pending theme, sizing and

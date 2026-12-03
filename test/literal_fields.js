@@ -12,6 +12,9 @@
             ['x', 'x2', 'y', 'y2', 'width', 'height', 'opacity', 'size'].forEach(function(k) {
                 if (typeof node[k] === 'number') r[k] = Math.round(node[k] * 1e6) / 1e6;
             });
+            ['fill', 'stroke'].forEach(function(k) {
+                if (typeof node[k] === 'string') r[k] = node[k];
+            });
             out.push(r);
         }
         (node.items || []).forEach(function(i) { geometry(i, out); });

@@ -59,9 +59,12 @@ println() # hide
 | Add to a Makie layout | `sdraw!(position, plot)` | AlgebraOfGraphics and a Makie backend loaded |
 | Save through Makie | `sdraw_file(plot, path)` | AlgebraOfGraphics and a Makie backend loaded |
 
-For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-4cb4469b5768).
+For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-84f001ffebf1).
 It includes the same continuous fill/stroke legend repair as AoV's browser
 renderer, so matching fill and stroke mappings share one colour bar in saved images.
+It also preserves literal column names containing punctuation, including
+backslashes, and quoted tooltip labels. AoV 0.2.105 uses this matching compiler
+in the browser and in static exports.
 Download the archive for your platform, verify its checksum against the release's
 `SHA256SUMS`, and extract it. Add the extracted `bin` directory to `PATH`, or set
 `ENV["AOV_VL_CONVERT"]` to the executable's full path. AoV explicitly selects
