@@ -68,10 +68,12 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
     # its base and its edges, so they are lowered here, as encodings, rather
     # than as mark properties.
     bar = !isnothing(vis) && plot_type <: BarPlot
+    interval = !isnothing(vis) && plot_type <: Union{Errorbars, Rangebars}
     horizontal = bar && _bar_direction(vis) === :x
     bar_size = bar ? _bar_size(vis) : nothing
+    encoded_attrs = bar ? _bar_encoded_attrs(vis) : interval ? (:direction,) : ()
     spec["mark"] = isnothing(vis) ? "point" :
-        _visual_mark(bar ? _without_attributes(vis, _bar_encoded_attrs(vis)) : vis)
+        _visual_mark(_without_attributes(vis, encoded_attrs))
     horizontal && (spec["mark"] = _with_mark_property(spec["mark"], "orient", "horizontal"))
 
     # Encoding from positional + named
@@ -96,7 +98,9 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
         ["x", "x2"]
     elseif !isnothing(vis) && plot_type <: HSpan
         ["y", "y2"]
-    elseif !isnothing(vis) && plot_type <: Union{Band, Rangebars, Errorbars}
+    elseif interval
+        _interval_channels(plot_type, vis, length(layer.positional))
+    elseif !isnothing(vis) && plot_type <: Band
         ["x", "y", "y2"]
     elseif !isnothing(vis) && plot_type <: Heatmap
         # AoG's `aesthetic_mapping(Heatmap, 3)`: the third positional is the
@@ -140,9 +144,53 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
     # After the tooltip, which names each cell's (bar's) centre, not its edges.
     !isnothing(vis) && plot_type <: Heatmap && _heatmap_cells!(spec, encoding)
     bar && _bar_edges!(spec, encoding, bar_size)
+    _errorbar_offsets!(spec, encoding, plot_type, table)
 
     !isempty(encoding) && (spec["encoding"] = encoding)
     spec
+end
+
+# Makie's Errorbars keeps x/y as the centre in either direction and takes
+# positive lower/upper distances. Rangebars instead takes a position on the
+# other axis followed by two absolute endpoints.
+function _interval_direction(vis::Visual)
+    d = get(vis.attributes, :direction, :y)
+    d in (:x, :y) || throw(ArgumentError(
+        "$(_visual_name(vis)): invalid direction $(repr(d)); the options are :x and :y, as in Makie."))
+    string(d)
+end
+function _interval_channels(::Type{<:Rangebars}, vis, n)
+    ch = _interval_direction(vis)
+    [ch == "x" ? "y" : "x", ch, ch * "2"]
+end
+function _interval_channels(::Type{<:Errorbars}, vis, n)
+    ch = _interval_direction(vis)
+    n in (3, 4) || throw(ArgumentError(
+        "visual(Errorbars) needs x, y and either one symmetric error or lower and upper error distances."))
+    n == 3 ? ["x", "y", ch * "Error"] : ["x", "y", ch * "Error2", ch * "Error"]
+end
+
+_errorbar_offsets!(spec, encoding, plot_type, table) = nothing
+function _errorbar_offsets!(spec, encoding, ::Type{<:Errorbars}, table)
+    # Vega-Lite's asymmetric lower error is a signed offset, unlike Makie's
+    # distance. Keep the tooltip and source rows in the caller's units; a
+    # dataflow calculation follows fetched rows and subsequent live updates.
+    for ch in ("xError2", "yError2")
+        haskey(encoding, ch) || continue
+        e = encoding[ch]
+        field = e["field"]
+        used = Set(isnothing(table) ? String[] : string.(Tables.columnnames(table)))
+        union!(used, [v["field"] for v in values(encoding) if v isa Dict && haskey(v, "field")])
+        name = "__aov_error_lower"
+        while name in used
+            name *= "_"
+        end
+        value = "datum[" * _vl_json(field) * "]"
+        push!(get!(spec, "transform", Any[]), Dict{String,Any}(
+            "calculate" => "isValid($value) ? -$value : null", "as" => name))
+        encoding[ch] = merge(e, Dict{String,Any}("field" => name))
+    end
+    nothing
 end
 
 # --- Heatmap cells ---

@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.101
+
+- `Errorbars` uses Makie's relative-error semantics: `mapping(:x, :y, :error)`
+  draws `y ± error`, and a fourth positional supplies the upper error distance
+  independently. `direction=:x` applies those distances along x while keeping
+  the same x/y centre coordinates. `Rangebars` keeps its absolute endpoints;
+  its horizontal form takes the y position followed by the lower and upper x
+  bounds. Both forms preserve linewidths and whiskers in browser and SVG output.
+- **Breaking:** callers that used `Errorbars` for absolute lower/upper bounds
+  must use `Rangebars`. Earlier interactive output incorrectly treated the
+  third Errorbars positional as an absolute endpoint and ignored the fourth.
+
 ## 0.2.100
 
 - ECDF plots partition point-mass jumps and ordinary stepped curves by the
