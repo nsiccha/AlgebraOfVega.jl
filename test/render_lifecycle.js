@@ -167,7 +167,7 @@
     // Static appearance choices; the shared host-ink resolution supplies both
     // themes without a consumer palette or theme observer.
     const boxOptions = {...options, config: {boxplot: {box: {color:'#4c78a8'},
-      median: {color:'currentColor'}, rule: {color:'currentColor'}, ticks: {color:'currentColor'}}}};
+      median: {color:'currentColor'}, rule: {color:'currentColor'}, ticks: {fill:'currentColor'}}}};
     const beforeBox = JSON.stringify([box, boxOptions]);
     const marks = view => {
       const found = []; (function walk(item) {
@@ -183,10 +183,18 @@
       check(label + ' raw boxplot renders all parts', parts.length >= 6, parts.map(p=>[p.mark.marktype,p.fill,p.stroke]));
       check(label + ' raw boxplot neutral parts follow host ink', parts.filter(p => p.mark.marktype === 'rule').every(p => p.stroke === ink), parts.map(p=>p.stroke));
       check(label + ' raw boxplot median follows host ink', parts.some(p => p.mark.marktype === 'rect' && p.fill === ink), parts.map(p=>p.fill));
+      const rects = [...el.querySelectorAll('g.mark-rect.role-mark > path')];
+      const neutralRects = rects.filter(p => p.getAttribute('fill') !== '#4c78a8');
+      check(label + ' raw boxplot SVG draws the box, median and both caps',
+        rects.length === 4 && neutralRects.length === 3, rects.map(p=>p.getAttribute('fill')));
+      check(label + ' raw boxplot SVG cap and median fills follow host ink',
+        neutralRects.every(p => getComputedStyle(p).fill === colour), neutralRects.map(p=>getComputedStyle(p).fill));
     }
-    const authored = {...box, config: {boxplot: {median: {color:'#cf5200'}}}};
+    const authored = {...box, config: {boxplot: {median: {color:'#cf5200'}, ticks: {fill:'#008855'}}}};
     await AoV.embed(el.id, authored, boxOptions);
     check('authored boxplot colour overrides host ink', marks(AoV.views[el.id]).some(p=>p.fill === '#cf5200'));
+    check('authored boxplot cap fills override host ink',
+      [...el.querySelectorAll('g.mark-rect.role-mark > path')].filter(p => p.getAttribute('fill') === '#008855').length === 2);
     check('raw boxplot spec and appearance options remain immutable', JSON.stringify([box, boxOptions]) === beforeBox);
     reset();
     check('all queues and counters clear after navigation', !Object.keys(AoV._renderJobs || {}).length && !Object.keys(AoV._inFlight).length);
