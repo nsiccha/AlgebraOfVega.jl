@@ -13,15 +13,17 @@ to_json(x; interactive::Bool=true, auto_remap::Union{Nothing,NamedTuple}=nothing
 
 # Exact pins, not major-only: a CDN-side release inside the major line used to
 # change rendering with zero repo diff. These are the maintained releases
-# verified on 2026-12-02. The same builds are vendored under `vendor/`.
+# verified on 2026-12-02. Vega-Lite includes the maintained continuous-legend
+# repair; the same builds are vendored under `vendor/` (see its README).
 VEGA_VERSION = "6.4.0"
 VEGALITE_VERSION = "6.5.0"
+VEGALITE_REVISION = "432ea246b36a77161ee5bc351c129014abe6ea79"
 VEGA_EMBED_VERSION = "7.4.0"
 
 # Subresource-integrity (sha384) hashes of the exact-pinned jsDelivr builds,
 # byte-identical to `vendor/`. Recompute on every trio bump (vendor/README.md).
 VEGA_SRI = "sha384-VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43"
-VEGALITE_SRI = "sha384-pV2l7nzmyxZh02knvUH7N8zvtyCYsYiGt+SsE/emG/dFiBI6G0YJZFZ2FzEX72P3"
+VEGALITE_SRI = "sha384-hNhMwmmDdqYOnDtmZziE20egd9LqWt8TQ7wbP3BdGAAlvpte3JTmQDD3E8bOtSTd"
 VEGA_EMBED_SRI = "sha384-hiU6oY6F3PF7YveRvOwKIAv7+mSYoOwrAFmJrfrlAyNOwvhqFts9SMptMsznvGz8"
 
 const _VEGA_VENDOR_FILES = ("vega.min.js", "vega-lite.min.js", "vega-embed.min.js")
@@ -82,6 +84,10 @@ _vendor_url(base, file) = "$(rstrip(base, '/'))/$file?v=$(_vendor_asset(file)[3]
 _cdn_script(url, sri) =
     isnothing(sri) ? h.script(src=url) : h.script(src=url, integrity=sri, crossorigin="anonymous")
 
+_vegalite_cdn_url(version) = version == VEGALITE_VERSION ?
+    "https://cdn.jsdelivr.net/gh/nsiccha/vega-lite@$VEGALITE_REVISION/build/vega-lite.min.js" :
+    "https://cdn.jsdelivr.net/npm/vega-lite@$version"
+
 """
     _vega_script_nodes(; source, base, vega_version, vegalite_version, vega_embed_version)
 
@@ -102,7 +108,7 @@ function _vega_script_nodes(; source::Symbol=:cdn, base::AbstractString="/vendor
         return [
             _cdn_script("https://cdn.jsdelivr.net/npm/vega@$vega_version",
                 vega_version == VEGA_VERSION ? VEGA_SRI : nothing),
-            _cdn_script("https://cdn.jsdelivr.net/npm/vega-lite@$vegalite_version",
+            _cdn_script(_vegalite_cdn_url(vegalite_version),
                 vegalite_version == VEGALITE_VERSION ? VEGALITE_SRI : nothing),
             _cdn_script("https://cdn.jsdelivr.net/npm/vega-embed@$vega_embed_version",
                 vega_embed_version == VEGA_EMBED_VERSION ? VEGA_EMBED_SRI : nothing),

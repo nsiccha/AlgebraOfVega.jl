@@ -54,10 +54,18 @@ println() # hide
 
 | Task | Function | Runtime requirement |
 | --- | --- | --- |
-| Save the Vega-rendered figure as SVG, PNG, or PDF | `vsave(plot, path)` | The vl-convert command-line tool on `PATH`, or `AOV_VL_CONVERT` |
+| Save the Vega-rendered figure as SVG, PNG, or PDF | `vsave(plot, path)` | The maintained vl-convert build on `PATH`, or `AOV_VL_CONVERT` |
 | Save with Makie and return an image node | `sdraw(plot, path)` | AlgebraOfGraphics and a Makie backend loaded |
 | Add to a Makie layout | `sdraw!(position, plot)` | AlgebraOfGraphics and a Makie backend loaded |
 | Save through Makie | `sdraw_file(plot, path)` | AlgebraOfGraphics and a Makie backend loaded |
+
+For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-4cb4469b5768).
+It includes the same continuous fill/stroke legend repair as AoV's browser
+renderer, so matching fill and stroke mappings share one colour bar in saved images.
+Download the archive for your platform, verify its checksum against the release's
+`SHA256SUMS`, and extract it. Add the extracted `bin` directory to `PATH`, or set
+`ENV["AOV_VL_CONVERT"]` to the executable's full path. AoV explicitly selects
+Vega-Lite 6.5.0; older converters that lack this compiler report an error.
 
 The Makie functions come from the `AlgebraOfVegaMakieExt` extension, which loads once AlgebraOfGraphics and Makie are loaded: `import AlgebraOfGraphics, CairoMakie`. Import them rather than `using` them, because both export names that AlgebraOfVega also exports (`data`, `mapping`, `Scatter`, …); `using CairoMakie: Figure, save` brings in what a script needs.
 

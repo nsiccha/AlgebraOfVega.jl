@@ -2723,8 +2723,8 @@ const _COLOR_KIND_HINT = (;
 part into the encodings of its kind only. A figure that colours one layer by a category and
 another by a number thus gets its categorical keys on the first and its continuous keys on
 the second. A mapped stroke is a colour encoding too (`_COLOR_SCALE_CHANNELS`), so a stroke
-on the same column paints what the fill paints (snag `geoshape-strokec-3ca728d0`;
-`_one_colour_bar!` gives the two one legend). Authored keys of a kind no colour encoding has
+on the same column paints what the fill paints (snag `geoshape-strokec-3ca728d0`).
+Vega-Lite shares the guide for identical continuous paint scales. Authored keys of a kind no colour encoding has
 are an `ArgumentError`, as in AlgebraOfGraphics; a figure with no colour encoding at all (a
 picker state with colour off) is left alone."""
 function _merge_color_scale!(spec::Dict, c::_ColorScaleVL)
@@ -3296,7 +3296,7 @@ _finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_pan
 # built (it gets x encodings of its own); every pass keeps what is set.
 _apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
 _apply_finish_defaults!(spec) = _apply_tooltip_time!(_apply_finish_defaults_inner!(spec))
-_apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_one_colour_bar!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec))))))))))
+_apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec)))))))))
 
 # Half a legend label's width. Vega expressions cannot measure text, so it counts
 # characters at 0.54 em each: about Arial's digits (0.556 em), and wide for `.`, `,`
@@ -3364,7 +3364,7 @@ colour instead: the stroke reaches past its edge into the neighbour, which cover
 
 The stroke copies the unit's colour encoding as it stands after every scale override, raw
 encoding override and `lowclip`/`highclip` condition, so it paints what the fill paints;
-`_one_colour_bar!`, which runs next, leaves the figure the fill's one colour bar. A
+Vega-Lite merges the matching continuous guides into one colour bar. A
 `nan_color` reaches the stroke too, which Vega-Lite would otherwise drop with the cell. Only
 a continuous colour is stroked: a categorical one's legend selection dims a cell's fill and
 stroke alike, and their overlap would draw the lattice it removes. A unit is left as written
@@ -3413,46 +3413,6 @@ function _stroke_heatmap_unit!(unit::AbstractDict)
     delete!(stroke, "legend")
     enc["stroke"] = stroke
     true
-end
-
-# What a colour and a stroke encoding must agree on to paint one value alike.
-const _SAME_PAINT_KEYS = ("field", "type", "aggregate", "bin", "timeUnit", "scale")
-
-"""A continuous stroke that paints what its unit's colour paints draws one colour bar with
-it, as AlgebraOfGraphics' one `Color` scale does. Vega-Lite merges the legends of two scales
-with the same domain, and Vega draws a legend of two scales as discrete symbols, never a
-colour bar; `legend: null` on the stroke alone disables the merged legend, so the figure
-then has none. So the stroke gets no legend of its own and its domain is spelled so the two
-no longer count as one: `domainMin`/`domainMax` for a fixed range, an empty `unionWith` for
-a range from the data. Neither changes the scale's values. A stroke with an authored
-`legend` or any other domain is left as written; a categorical stroke keeps the merged
-legend, which is the symbols its colour draws (snag `geoshape-strokec-3ca728d0`)."""
-_one_colour_bar!(spec) = spec
-function _one_colour_bar!(spec::Dict)
-    enc = _as_dict(get(spec, "encoding", nothing))
-    color = isnothing(enc) ? nothing : _as_dict(get(enc, "color", nothing))
-    stroke = isnothing(enc) ? nothing : _as_dict(get(enc, "stroke", nothing))
-    if !isnothing(color) && !isnothing(stroke) && haskey(color, "field") && !haskey(stroke, "legend") &&
-            _color_kind(color) === :continuous &&
-            all(k -> get(color, k, nothing) == get(stroke, k, nothing), _SAME_PAINT_KEYS) &&
-            get(stroke, "scale", Dict{String,Any}()) isa Dict     # `scale: null` draws no scale
-        scale = get!(stroke, "scale", Dict{String,Any}())
-        domain = get(scale, "domain", nothing)
-        if isnothing(domain)
-            stroke["legend"] = nothing
-            scale["domain"] = Dict{String,Any}("unionWith" => Any[])
-        elseif domain isa AbstractVector && length(domain) == 2
-            stroke["legend"] = nothing
-            delete!(scale, "domain")
-            scale["domainMin"], scale["domainMax"] = domain
-        end
-    end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(_one_colour_bar!, children)
-    end
-    _one_colour_bar!(get(spec, "spec", nothing))
-    spec
 end
 
 """

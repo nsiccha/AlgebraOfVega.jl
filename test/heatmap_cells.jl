@@ -122,15 +122,14 @@ end
     color, stroke = u["encoding"]["color"], u["encoding"]["stroke"]
     @test paint(stroke) == paint(color)
     @test u["mark"]["strokeWidth"] == 1.5
-    # The same scale, its range spelled so Vega-Lite keeps the fill's colour bar
-    # and the stroke draws no legend of its own (`_one_colour_bar!`).
+    # Identical scales share a continuous colour bar in Vega-Lite.
     @test color["scale"] == Dict{String,Any}("scheme" => "blueorange", "domain" => [-2, 2], "clamp" => true)
-    @test stroke["scale"] == Dict{String,Any}("scheme" => "blueorange", "domainMin" => -2, "domainMax" => 2, "clamp" => true)
-    @test isnothing(stroke["legend"]) && color["legend"] isa Dict
+    @test stroke["scale"] == color["scale"]
+    @test stroke["legend"] == color["legend"]
     # A range from the data: the same.
     plain = only(rect_units(to_vegalite(field())))
-    @test plain["encoding"]["stroke"]["scale"] == Dict{String,Any}("domain" => Dict{String,Any}("unionWith" => Any[]))
-    @test isnothing(plain["encoding"]["stroke"]["legend"])
+    @test !haskey(plain["encoding"]["stroke"], "scale")
+    @test plain["encoding"]["stroke"]["legend"] == plain["encoding"]["color"]["legend"]
 
     # Clipped values and a NaN colour paint the stroke as they paint the fill;
     # without the NaN colour on the stroke Vega-Lite would drop a NaN cell.
