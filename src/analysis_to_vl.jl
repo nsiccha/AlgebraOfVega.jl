@@ -949,42 +949,31 @@ function density_to_vl(layer::Layer; is_sublayer=false)
 end
 
 """
-    compute_linear_ci(xs, ys, npoints=100, level=0.95)
+    compute_linear_ci(xs, ys; npoints=200, interval=:confidence, level=0.95,
+                      dropcollinear=false)
 
-Compute linear regression line + confidence interval band.
-Returns a vector of Dicts with fields: x, y_hat, y_lo, y_hi.
-Uses t-distribution approximation for CI of the mean response.
+Adapt GLM's linear fit and Student-t confidence or prediction intervals to
+Vega-Lite rows with fields x, y_hat, y_lo, y_hi.
 """
-function compute_linear_ci(xs::AbstractVector, ys::AbstractVector; npoints=100, level=0.95)
-    n = length(xs)
-    mx, my = sum(xs)/n, sum(ys)/n
-    sxx = sum((xi - mx)^2 for xi in xs)
-    sxy = sum((xi - mx)*(yi - my) for (xi,yi) in zip(xs, ys))
-    b1 = sxy / sxx
-    b0 = my - b1 * mx
-    residuals = [yi - (b0 + b1*xi) for (xi,yi) in zip(xs, ys)]
-    s2 = sum(r^2 for r in residuals) / (n - 2)
-    s = sqrt(s2)
-    # Approximate t critical value (for large n, close to z)
-    alpha = 1 - level
-    # Simple approximation: use 1.96 for 0.95, scale for other levels
-    z = alpha < 0.01 ? 2.576 : alpha < 0.05 ? 1.96 : alpha < 0.10 ? 1.645 : 1.28
-    xmin, xmax = minimum(xs), maximum(xs)
-    xgrid = range(xmin, xmax, length=npoints)
-    rows = Dict{String,Any}[]
-    for xp in xgrid
-        yhat = b0 + b1*xp
-        se = s * sqrt(1/n + (xp - mx)^2 / sxx)
-        push!(rows, Dict{String,Any}("x" => xp, "y_hat" => yhat, "y_lo" => yhat - z*se, "y_hi" => yhat + z*se))
-    end
-    rows
+function compute_linear_ci(xs::AbstractVector, ys::AbstractVector;
+                           npoints=200, interval=:confidence, level=0.95,
+                           dropcollinear=false)
+    npoints >= 2 || throw(ArgumentError("linear() bands require npoints ≥ 2"))
+    0 < level < 1 || throw(ArgumentError("linear() bands require 0 < level < 1"))
+    model = GLM.lm(hcat(ones(length(xs)), xs), ys; dropcollinear)
+    GLM.dof_residual(model) > 0 || throw(ArgumentError(
+        "linear() bands require positive residual degrees of freedom in every group"))
+    xgrid = range(minimum(xs), maximum(xs); length=npoints)
+    band = GLM.predict(model, hcat(ones(npoints), xgrid); interval, level)
+    [Dict{String,Any}("x" => x, "y_hat" => y, "y_lo" => lo, "y_hi" => hi)
+     for (x, y, lo, hi) in zip(xgrid, band.prediction, band.lower, band.upper)]
 end
 
 """
     linear_to_vl(layer; is_sublayer=false)
 
 Translate AoG's `linear()` to Vega-Lite's `regression` transform + line mark.
-When `interval` is set, computes regression CI in Julia and renders as area+y2.
+When `interval` is set, computes GLM intervals in Julia and renders as area+y2.
 """
 function linear_to_vl(layer::Layer; is_sublayer=false)
     table = extract_data(layer)
@@ -995,7 +984,8 @@ function linear_to_vl(layer::Layer; is_sublayer=false)
     color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
     color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
     analysis = extract_transformation(layer, LinearAnalysis)
-    has_band = !isnothing(_resolved_band_interval(analysis))
+    interval = _resolved_band_interval(analysis)
+    has_band = !isnothing(interval)
 
     reg_transform = Dict{String,Any}(
         "regression" => y_field,
@@ -1027,7 +1017,6 @@ function linear_to_vl(layer::Layer; is_sublayer=false)
     )
 
     if has_band && !isnothing(table)
-        level = !isnothing(analysis) && hasproperty(analysis, :level) ? analysis.level : 0.95
         xs_all = Tables.getcolumn(table, Symbol(x_field))
         ys_all = Tables.getcolumn(table, Symbol(y_field))
         colors = isnothing(color_field) ? nothing : Tables.getcolumn(table, Symbol(color_field))
@@ -1036,7 +1025,9 @@ function linear_to_vl(layer::Layer; is_sublayer=false)
         ci_rows = Dict{String,Any}[]
         for ck in color_keys
             mask = isnothing(colors) ? trues(length(xs_all)) : [c == ck for c in colors]
-            ci = compute_linear_ci(xs_all[mask], ys_all[mask]; level)
+            ci = compute_linear_ci(xs_all[mask], ys_all[mask]; interval,
+                level=analysis.level, npoints=analysis.npoints,
+                dropcollinear=analysis.dropcollinear)
             if !isnothing(ck)
                 for row in ci
                     row[color_field] = ck

@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.106
+
+- `linear(interval=:confidence)` uses GLM's Student-t intervals, correcting the
+  approximate band widths, especially for small groups. `level` is respected
+  continuously; `interval=:prediction` now includes new-observation uncertainty.
+  Bands honour `npoints` (default 200) and pass `dropcollinear` to GLM. The
+  default and `interval=nothing` retain Vega-Lite regression.
+- **Breaking:** bands reject groups without positive residual degrees of
+  freedom or a full-rank design instead of emitting invalid coordinates.
+  Supply at least three observations with varying x per group, or omit the band.
+
 ## 0.2.105
 
 - Automatic summary tables preserve numeric row keys, including years and
