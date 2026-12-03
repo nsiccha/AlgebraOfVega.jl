@@ -67,6 +67,9 @@ jobs:
           # Current PrecompileTools with the reviewed Julia 1.10 compiler adapter.
           git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
           git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
+          # Released exact-item selection API (0.1.1); Julia 1.10 ignores [sources].
+          git clone https://github.com/nsiccha/SelectiveTests.jl.git "$DEPS/SelectiveTests.jl"
+          git -C "$DEPS/SelectiveTests.jl" checkout --detach 0ab7f733778dc2f0158d4208c1b72581c1eb6ec5
           julia --project -e '
             # Julia 1.11+ (setup-julia "1"/"pre") rejects `Pkg.develop(path=...)`
             # for a package the active project already sources by url/rev
@@ -87,6 +90,7 @@ jobs:
               PackageSpec(path=joinpath(deps, "HTMXObjects.jl")),
               PackageSpec(path=joinpath(deps, "Treebars.jl")),
               PackageSpec(path=joinpath(deps, "PrecompileTools.jl")),
+              PackageSpec(path=joinpath(deps, "SelectiveTests.jl")),
             ])
             Pkg.resolve()
           '
