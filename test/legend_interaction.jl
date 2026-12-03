@@ -137,6 +137,27 @@ end
     @test filter_spec == original
 end
 
+@testitem "legend refresh and removal preserve finished logarithmic transforms" setup=[AoVLegendFixtures] tags=[:translation, :regression] begin
+    for mark in (Scatter, BarPlot)
+        spec = to_vegalite(base * visual(mark) * config(scales=scales(Y=(; scale=log10))))
+        original = deepcopy(spec)
+        AlgebraOfVega._add_auto_legend_interactivity!(spec)
+        @test spec == original
+        transforms = deepcopy([get(info.unit, "transform", Any[]) for info in units(spec)])
+        @test any(t -> get(t, "filter", nothing) == "isValid(datum[\"y\"]) && datum[\"y\"] > 0",
+            Iterators.flatten(transforms))
+        for mode in (:highlight, :filter)
+            copy = deepcopy(spec)
+            AlgebraOfVega._add_auto_legend_interactivity!(copy; mode)
+            before = deepcopy(copy)
+            AlgebraOfVega._add_auto_legend_interactivity!(copy; mode)
+            @test copy == before
+            foreach(info -> AlgebraOfVega._clear_auto_legend!(info.unit), units(copy))
+            @test [get(info.unit, "transform", Any[]) for info in units(copy)] == transforms
+        end
+    end
+end
+
 @testitem "fields sharing one colour legend share one selection" setup=[AoVLegendFixtures] tags=[:translation, :regression] begin
     # Regression (snag `legend-selection-0bea9abd`): two layers colouring by
     # different fields got one legend-bound selection per field, but Vega-Lite

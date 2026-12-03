@@ -110,7 +110,10 @@ end
     wet = (; hour=collect(0.0:5.0), fall=[0.2, 1.0, 3.0, 10.0, 2.0, 0.5])
     u = only(bar_units(to_vegalite(data(wet) * mapping(:hour, :fall) * visual(BarPlot) *
         config(scales=scales(Y=(; scale=log10))))))
-    @test kinds(u) == [edge_kinds; "filter"; "calculate"; "joinaggregate"]
+    # Log-domain finishing also guards the generated secondary endpoint.
+    @test kinds(u) == [edge_kinds; "filter"; "calculate"; "joinaggregate"; "filter"]
+    @test last(u["transform"])["filter"] ==
+        "isValid(datum[\"__aov_fillto\"]) && datum[\"__aov_fillto\"] > 0"
     @test u["encoding"]["y2"] == Dict{String,Any}("field" => "__aov_fillto") && u["encoding"]["x2"]["field"] == "__aov_x1"
 
     # A unit faceted through its own encoding takes one step over all panels,
