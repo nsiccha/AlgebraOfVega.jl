@@ -102,7 +102,12 @@ _is_tooltip_label(label, field) = label isa AbstractString && !isempty(label) &&
 function _tooltip_entry(field, type=nothing, label=nothing)
     entry = Dict{String,Any}("field" => field)
     isnothing(type) || (entry["type"] = type)
-    _is_tooltip_label(label, field) && (entry["title"] = label)
+    if _is_tooltip_label(label, field)
+        entry["title"] = label
+    elseif _vl_field(field) != string(field)
+        # The reader sees the table's column name, not its access-path syntax.
+        entry["title"] = string(field)
+    end
     entry
 end
 

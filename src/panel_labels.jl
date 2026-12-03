@@ -63,7 +63,7 @@ function _view_facet_defs(view::Dict)
     end
     defs
 end
-_view_facet_fields(view::Dict) = unique!([string(d["field"]) for (_, d) in _view_facet_defs(view)])
+_view_facet_fields(view::Dict) = unique!([_vl_field_name(d["field"]) for (_, d) in _view_facet_defs(view)])
 
 # Every inline row set of a lowered spec: `data.values` here and in its layers,
 # inner spec and concat children.
@@ -152,7 +152,7 @@ end
 
 # The title an encoding shows without per-panel labels.
 _static_title(enc::Dict) = let t = get(enc, "title", :absent)
-    t === :absent ? string(get(enc, "field", "")) : t === nothing ? "" : string(t)
+    t === :absent ? _vl_field_name(get(enc, "field", "")) : t === nothing ? "" : string(t)
 end
 
 # Hide the header of the facet channel that holds the label column: each axis
@@ -215,7 +215,7 @@ function _panel_labels_view!(view::Dict, ch, col, dataset, labels, row_sets)
     view["resolve"] = resolve
     if col in fields
         for (kind, def) in _view_facet_defs(view)
-            string(def["field"]) == col && _hide_panel_header!(kind, def)
+            _vl_field_name(def["field"]) == col && _hide_panel_header!(kind, def)
         end
     end
     (; titles, titled, fields)

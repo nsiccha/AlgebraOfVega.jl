@@ -626,7 +626,7 @@ function _tag_keep_color_layer!(l::Dict, keep_color_fields::Set{String})
     enc = _as_dict(get(l, "encoding", nothing)); isnothing(enc) && return
     color = _as_dict(get(enc, "color", nothing)); isnothing(color) && return
     f = _as_str(get(color, "field", nothing))
-    !isnothing(f) && f in keep_color_fields && (l["_keep_color"] = true)
+    !isnothing(f) && _vl_field_name(f) in keep_color_fields && (l["_keep_color"] = true)
     return
 end
 

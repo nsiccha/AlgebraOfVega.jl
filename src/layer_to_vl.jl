@@ -46,7 +46,7 @@ function layer_to_vl(layer::Layer; is_sublayer=false)
         spec = _layer_to_vl(handler, layer; is_sublayer)
     end
     !is_sublayer && (spec["\$schema"] = VL_SCHEMA)
-    spec
+    _literal_fields!(spec)
 end
 
 """Translate a plain (non-analysis, non-pregrouped) AoG layer to VL.
@@ -778,7 +778,7 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
     units = Vector{Dict{String,Any}}[]
 
     for layer in layers.layers
-        ls = map_figure && !_is_map_area_layer(layer) ? _map_layer_to_vl(layer) :
+        ls = map_figure && !_is_map_area_layer(layer) ? _literal_fields!(_map_layer_to_vl(layer)) :
             layer_to_vl(layer; is_sublayer=true)
         n_before = length(layer_specs)
 
@@ -1153,6 +1153,7 @@ function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
         end
         push!(units, inner_layers[n_before+1:end])
     end
+    foreach(_literal_fields!, inner_layers)
     _apply_layer_encodings!(units, layer_encodings)
     _apply_layer_transforms!(units, layer_transforms)
     _apply_layer_visuals!(units, layers.layers)
@@ -1160,7 +1161,7 @@ function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
     spec = Dict{String,Any}(
         "\$schema" => VL_SCHEMA,
         "data" => shared_data,
-        "facet" => Dict{String,Any}("field" => facet_field, "type" => "nominal",
+        "facet" => Dict{String,Any}("field" => _vl_field(facet_field), "type" => "nominal",
                                      "header" => Dict{String,Any}("title" => nothing, "labelFontSize" => 14)),
         "columns" => 1,
         "spec" => Dict{String,Any}(

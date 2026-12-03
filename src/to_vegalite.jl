@@ -209,7 +209,7 @@ function _apply_log_bar_base!(spec::Dict)
         isnothing(ch) && return
         enc = unit["encoding"]
         any(e -> e === enc[ch], log_encs) || return
-        v = "datum[" * _vl_json(enc[ch]["field"]) * "]"
+        v = _vl_field_expr(enc[ch]["field"])
         panels = Any[enc[f]["field"] for f in ("row", "column", "facet")
             if get(enc, f, nothing) isa Dict && haskey(enc[f], "field")]
         transforms = Any[something(_as_vec(get(unit, "transform", nothing)), Any[])...]
@@ -582,7 +582,7 @@ function _apply_log_ticks!(spec::Dict)
     # (`_aov.dodgeX.as`); its rows hold the x it was computed from.
     aov = get(spec, "_aov", nothing)
     dodge = aov isa Dict ? get(aov, "dodgeX", nothing) : nothing
-    source(f) = dodge isa Dict && f == get(dodge, "as", nothing) ? get(dodge, "field", f) : f
+    source(f) = dodge isa Dict && f == get(dodge, "as", nothing) ? _vl_field(get(dodge, "field", f)) : f
     for ch in ("x", "y"), group in _shared_scale_units(spec, ch)
         any(((enc, _, _),) -> _is_log_scale(get(enc, "scale", nothing)), group) || continue
         any(((enc, _, _),) -> (a = get(enc, "axis", nothing); a isa Dict && (haskey(a, "values") || haskey(a, "tickCount"))), group) && continue
@@ -600,7 +600,7 @@ function _apply_log_ticks!(spec::Dict)
         for (enc, unit, rows) in group
             fields = [source(f) for f in (get(enc, "field", nothing), _field_of(get(get(unit, "encoding", Dict()), ch * "2", nothing))) if f isa AbstractString]
             for r in rows, f in fields
-                v = r isa AbstractDict ? get(r, f, nothing) : nothing
+                v = _vl_field_value(r, f)
                 v isa Real && isfinite(v) && v > 0 || continue
                 lo = min(lo, v); hi = max(hi, v)
             end
@@ -759,7 +759,7 @@ end
 function _time_resolution(rows, f)
     res = :date
     for r in rows
-        v = r isa AbstractDict ? get(r, f, nothing) : nothing
+        v = _vl_field_value(r, f)
         h, m, s = if v isa Dates.DateTime
             Dates.hour(v), Dates.minute(v), Dates.second(v) + Dates.millisecond(v)
         elseif v isa AbstractString && (i = findfirst('T', v); !isnothing(i))
@@ -1138,7 +1138,7 @@ function _densify_needfields(enc_dicts::AbstractVector)
         fx = get(x, "field", nothing)
         fy = get(y, "field", nothing)
         (fx isa AbstractString && fy isa AbstractString) || continue
-        return String[fx, fy]
+        return String[_vl_field_name(fx), _vl_field_name(fy)]
     end
     return String[]
 end
@@ -1184,8 +1184,8 @@ function _densify_facet_sort!(spec::Dict)
     (_has_sort(row_ch) || _has_sort(col_ch)) || return
     # Cross-product sparsity only exists when both axes are faceted.
     (isnothing(row_ch) || isnothing(col_ch)) && return
-    row_field = get(row_ch, "field", nothing)
-    col_field = get(col_ch, "field", nothing)
+    row_field = _vl_field_name(get(row_ch, "field", nothing))
+    col_field = _vl_field_name(get(col_ch, "field", nothing))
     (row_field isa AbstractString && col_field isa AbstractString) || return
     # Candidate encodings for the x/y measure pair that decides whether a row
     # survives Vega-Lite's hoisted invalid filter (`isValid(x) && isValid(y)`
@@ -1573,7 +1573,7 @@ end
 function _facet_column_values(spec::Dict, coldef::Dict)
     srt = get(coldef, "sort", nothing)
     srt isa AbstractVector && !isempty(srt) && return collect(srt)
-    field = get(coldef, "field", nothing)
+    field = _vl_field_name(get(coldef, "field", nothing))
     isnothing(field) && return String[]
     data = _as_dict(get(spec, "data", nothing))
     vals = isnothing(data) ? nothing : get(data, "values", nothing)
@@ -2060,7 +2060,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
     if isnothing(inner) || !haskey(inner, "layer")
         error("AlgebraOfVega: per-column Y scales need the multi-layer faceted form (one `+`-composed spec with facet rows); single-layer `col=` specs keep one shared encoding and cannot vary the scale type per column.")
     end
-    colfield = string(coldef["field"])
+    colfield = _vl_field_name(coldef["field"])
     rowdef = _as_dict(get(facet, "row", nothing))
 
     # Column chrome the facet form rendered and the concat must keep. Sizes
@@ -2093,12 +2093,12 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
     # children whose column actually received pads (snag
     # `per-column-y-pad-0c9e8b2a`): complete children keep their exact
     # unpadded shape, so real data there renders pixel-identical.
-    rowfield = isnothing(rowdef) ? nothing : get(rowdef, "field", nothing)
+    rowfield = isnothing(rowdef) ? nothing : _vl_field_name(get(rowdef, "field", nothing))
     padded_cols = Any[]
     if rowfield isa AbstractString
         xydefs = _pad_bounds_xy_defs(inner)
         needfields = isnothing(xydefs) ? String[] :
-            String[string(xydefs[1]["field"]), string(xydefs[2]["field"])]
+            String[_vl_field_name(xydefs[1]["field"]), _vl_field_name(xydefs[2]["field"])]
         npads = _pad_sparse_hconcat_rows!(spec, colfield, rowfield, colvals, needfields)
         if npads > 0
             padded_cols = _padded_hconcat_columns(spec, colfield)
@@ -2148,7 +2148,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         # The column facet becomes a child-level filter (applies before the
         # row facet and every sublayer transform).
         ctransforms = Any[Dict{String,Any}(
-            "filter" => "datum.$colfield === $(_vl_filter_literal(v))")]
+            "filter" => "$(_vl_key_expr(colfield)) === $(_vl_filter_literal(v))")]
         if !isnothing(select_transforms)
             append!(ctransforms, deepcopy(select_transforms))
         end
@@ -2312,7 +2312,7 @@ function _facet_panel_parts(spec::Dict, def::Dict, what::AbstractString)
     inner = _as_dict(get(spec, "spec", nothing))
     (isnothing(inner) || !haskey(inner, "layer")) && error(
         "AlgebraOfVega: per-$what Y scales need the layered facet form (`facet` + `spec.layer`).")
-    field = string(def["field"])
+    field = _vl_field_name(def["field"])
     vals = _facet_column_values(spec, def)
     isempty(vals) && error("AlgebraOfVega: per-$what Y scales found no values for $what facet field `$field`.")
     (; inner, field, vals)
@@ -3469,9 +3469,18 @@ function add_select_filters!(spec::Dict{String,Any}, drawable, fields)
 
     # For layered specs, transforms go at the top level (shared data)
     # For single-view specs, they also go at the top level
+    used = Set{String}(string(get(p, "name", "")) for p in params)
+    union!(used, ("select_$f" for f in fields if _vl_identifier("select_$f")))
     for field in fields
         field_str = string(field)
         param_name = "select_$(field_str)"
+        if !_vl_identifier(param_name)
+            param_name = "select_" * bytes2hex(codeunits(field_str))
+            while param_name in used
+                param_name *= "_"
+            end
+        end
+        push!(used, param_name)
 
         # Get unique values
         field in Tables.columnnames(table) || continue
@@ -3491,7 +3500,7 @@ function add_select_filters!(spec::Dict{String,Any}, drawable, fields)
 
         # Add filter transform
         push!(transforms, Dict{String,Any}(
-            "filter" => "$(param_name) === null || datum.$(field_str) === $(param_name)",
+            "filter" => "$(param_name) === null || $(_vl_key_expr(field_str)) === $(param_name)",
         ))
     end
 
@@ -3595,13 +3604,13 @@ end
 # stores clicked entries under its bound (first) field; another field of a
 # merged legend is tested with Vega-Lite's own legend-entry expression.
 function _legend_test(name, bound, fields)
-    valid = ["isValid(datum[" * _vl_json(f) * "])" for f in fields]
+    valid = ["isValid(" * _vl_field_expr(f) * ")" for f in fields]
     absent = length(valid) == 1 ? "!" * only(valid) : "!(" * join(valid, " || ") * ")"
     selected = name * "[" * _vl_json(bound) * "]"
     Dict{String,Any}("or" => Any[absent; [f == bound ?
         Dict{String,Any}("param" => name, "empty" => true) :
         "!length(data(" * _vl_json(name * "_store") * ")) || (" * selected *
-            " && indexof(" * selected * ", datum[" * _vl_json(f) * "]) >= 0)"
+            " && indexof(" * selected * ", " * _vl_field_expr(f) * ") >= 0)"
         for f in fields]])
 end
 
@@ -3650,7 +3659,7 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
         _is_composite_mark(unit) && continue
         rows = isnothing(info.data) ? Any[] : get(info.data, "values", Any[])
         carries(f) = _legend_has_field(info.encoding, f) ||
-            any(row -> row isa AbstractDict && haskey(row, f), rows)
+            any(row -> row isa AbstractDict && haskey(row, _vl_field_name(f)), rows)
         # A unit coloured by a legend's field answers to that field alone.
         own = _legend_color_field(info)
         tests = Any[]
@@ -3670,7 +3679,7 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
         if mode == :filter && !isnothing(color) && haskey(color, "field") &&
                 get(color, "scale", true) !== nothing &&
                 !haskey(get(color, "scale", Dict()), "domain")
-            field = string(color["field"])
+            field = _vl_field_name(color["field"])
             domain = unique(Any[row[field] for peer in units for row in
                 (isnothing(peer.data) ? Any[] : get(peer.data, "values", Any[]))
                 if row isa AbstractDict && haskey(row, field) && !isnothing(row[field])])

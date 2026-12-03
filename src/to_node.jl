@@ -87,7 +87,7 @@ Idempotent: rows that already contain the field are untouched, so caller-side
 replication keeps working unchanged.
 """
 function _broadcast_cross_source_layers!(vl::Dict)
-    fields = _facet_fields(vl)
+    fields = _vl_field_name.(_facet_fields(vl))
     isempty(fields) && return vl
 
     # Find the data object whose `values` carry the merged rows. May be at the
@@ -242,7 +242,7 @@ _md_mark_name(_) = "mark"
 
 # The `field` of one entry in a multi-field channel def, or its own rendering.
 _md_field_name(e) = let d = _as_dict(e)
-    isnothing(d) ? string(e) : string(get(d, "field", get(d, "value", "—")))
+    isnothing(d) ? string(e) : string(haskey(d, "field") ? _vl_field_name(d["field"]) : get(d, "value", "—"))
 end
 
 # Walk a Vega-Lite spec tree, collecting the views that declare a mark, every
@@ -282,7 +282,7 @@ function _md_channel_cells(def)
     end
     d = _as_dict(def)
     isnothing(d) && return (_md_cell(def), "")
-    field = get(d, "field", nothing)
+    field = _vl_field_name(get(d, "field", nothing))
     agg = get(d, "aggregate", nothing)
     label = if !isnothing(agg)
         isnothing(field) ? "$(agg)()" : "$(agg)($(field))"

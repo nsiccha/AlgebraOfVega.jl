@@ -210,7 +210,7 @@ function _one_colour_intervals!(alt::Dict, src)
         enc = d["encoding"]
         (_is_interval_x(get(enc, "x", nothing), src) && haskey(enc, "xOffset")) || return
         c = _as_dict(get(enc, "color", nothing))
-        !isnothing(c) && get(c, "field", nothing) == src.x_field && delete!(enc, "color")
+        !isnothing(c) && get(c, "field", nothing) == _vl_field(src.x_field) && delete!(enc, "color")
         m = _as_dict(get(d, "mark", nothing))
         (isnothing(m) || get(m, "type", nothing) != "rule" || haskey(m, "color") ||
             (haskey(m, "style") && _AOV_INK in _style_list(m["style"]))) && return
@@ -303,7 +303,7 @@ function _x_on_slots(d, chain, slotset)
         rows = _chain_rows(chain)
         isnothing(rows) && return false
         for r in rows
-            x = get(r, f, nothing)
+            x = _vl_field_value(r, f)
             (isnothing(x) || ismissing(x)) && continue
             (_finite_number(x) && Float64(x) in slotset) || return false
         end
@@ -352,7 +352,7 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
     end
     coloured = !isnothing(src.color_field)
     (marked[] && !(coloured && isnothing(color[]))) || return false
-    by = coloured ? string(color[]["field"]) : nothing
+    by = coloured ? _vl_field_name(color[]["field"]) : nothing
     domain = coloured ? _ribbon_dodge_domain(Any[c.color for c in src.cells], get(color[], "sort", nothing)) : Any[]
     span = _RIBBON_DODGE_SPAN * gap
     expr = _ribbon_dodge_expr(src.x_field, by, domain, span, kind)
@@ -363,7 +363,7 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
         _is_interval_x(e, src) || return
         dodged = haskey(enc, "xOffset")
         delete!(enc, "xOffset")
-        x = Dict{String,Any}("field" => dodged ? _RIBBON_DODGE_FIELD : src.x_field,
+        x = Dict{String,Any}("field" => dodged ? _RIBBON_DODGE_FIELD : _vl_field(src.x_field),
             "type" => "quantitative", "title" => src.x_title)
         ax = _as_dict(get(e, "axis", nothing))
         if !isnothing(ax)
@@ -428,7 +428,7 @@ end
 # An x encoding on the interval lowering's nominal category axis: the ribbon's
 # x field, nominal (the lowering makes every layer on that field share it).
 _is_interval_x(e, src) = (e = _as_dict(e); !isnothing(e) &&
-    get(e, "field", nothing) == src.x_field && get(e, "type", nothing) == "nominal")
+    get(e, "field", nothing) == _vl_field(src.x_field) && get(e, "type", nothing) == "nominal")
 
 # The ribbon drawing's x scale (`scales(X=…)`, a raw `config(encoding=…)`, the
 # no-zero default): the first `scale` on an x encoding of the ribbon's x field.
@@ -437,7 +437,7 @@ function _ribbon_x_scale(vl::Dict, src)
     _each_encoded(vl) do d, _
         isnothing(found[]) || return
         e = _as_dict(get(d["encoding"], "x", nothing))
-        (isnothing(e) || get(e, "field", nothing) != src.x_field) && return
+        (isnothing(e) || get(e, "field", nothing) != _vl_field(src.x_field)) && return
         s = _as_dict(get(e, "scale", nothing))
         isnothing(s) || (found[] = s)
     end
@@ -507,7 +507,7 @@ function _slot_x_axis!(alt::Dict, src)
         e["type"] = "nominal"
         e["scale"] = Dict{String,Any}("domain" => copy(src.slots))
         delete!(e, "sort")
-        if e["field"] == src.x_field
+        if e["field"] == _vl_field(src.x_field)
             # Vega-Lite turns a nominal x axis's labels upright; the slots are
             # short numbers, read like the ribbon's x labels.
             ax = get!(Dict{String,Any}, e, "axis")
@@ -648,7 +648,7 @@ function _panel_y_scales(vl::Dict, src)
         cd = _as_dict(child)
         facet = isnothing(cd) ? nothing : _as_dict(get(cd, "facet", nothing))
         coldef = isnothing(facet) ? nothing : _as_dict(get(facet, "column", nothing))
-        field = isnothing(coldef) ? nothing : get(coldef, "field", nothing)
+        field = isnothing(coldef) ? nothing : _vl_field_name(get(coldef, "field", nothing))
         field isa AbstractString || continue
         i = findfirst(==(field), src.facet_fields)
         isnothing(i) && continue
@@ -657,7 +657,7 @@ function _panel_y_scales(vl::Dict, src)
         filt isa AbstractString || continue
         scale = nothing
         for panel in unique(c.panel for c in src.cells)
-            filt == "datum.$field === $(_vl_filter_literal(panel[i]))" || continue
+            filt == "$(_vl_key_expr(field)) === $(_vl_filter_literal(panel[i]))" || continue
             scale = something(scale, _ribbon_y_scale(cd, src))
             out[panel] = scale
         end
@@ -678,7 +678,7 @@ function _ribbon_y_scale(vl::Dict, src)
         enc = d["encoding"]
         y, y2 = _as_dict(get(enc, "y", nothing)), _as_dict(get(enc, "y2", nothing))
         (isnothing(y) || isnothing(y2)) && return
-        (get(y, "field", nothing) == src.lo && get(y2, "field", nothing) == src.hi) || return
+        (get(y, "field", nothing) == _vl_field(src.lo) && get(y2, "field", nothing) == _vl_field(src.hi)) || return
         found[] = (y, chain)
     end
     isnothing(found[]) && return (; domain=nothing, log=false, clamp=false, per_panel=false)
