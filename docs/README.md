@@ -39,6 +39,14 @@ before building. A new Julia minor release therefore needs its own resolved
 and reviewed manifest. Do not copy an older runtime's standard-library entries
 into it. When updating dependency pins, keep both lockfiles and the project's
 exact source revisions aligned.
+
+Run `pin-deps.sh --app AlgebraOfVega docs` with the fleet's Julia 1.10,
+then `JULIAUP_CHANNEL=1.13.4 pin-deps.sh --app AlgebraOfVega docs` for the
+existing 1.13 lock. Pass the same explicit `--bump Name=<commit>` choices
+to both commands when moving package pins. Creating a lock for a new minor
+requires `--versioned` with that installed Julia channel; existing locks
+are selected automatically. Review and track the selected lock before a build.
+
 `install.jl` is the public installer copied into the site; it supplies the
 unregistered dependency closure in one Pkg transaction.
 
