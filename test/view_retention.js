@@ -44,7 +44,19 @@
         if (AoV._inFlight[id]) throw new Error(id + ': embed did not settle');
         await sleep(50);
     }
-    async function collect() { for (let i = 0; i < 8; i++) { gc(); await sleep(25); } }
+    // In addition to normal browser time for layout, collect off the native
+    // stack: synchronous gc can keep detached SVG nodes through conservative
+    // stack roots. Await V8's non-nestable collection task before counting.
+    async function collect() {
+        for (let i = 0; i < 8; i++) {
+            const collected = gc({type: 'major', execution: 'async'});
+            if (!collected || typeof collected.then !== 'function') {
+                throw new Error('gc() does not support asynchronous collection');
+            }
+            await collected;
+            await sleep(25);
+        }
+    }
     const alive = refs => refs.filter(r => r.deref() !== undefined).length;
     const drawingOf = id => document.getElementById(id).querySelector('canvas.marks, svg.marks');
     // What the drawing shows: a canvas's pixels, an svg's markup.
