@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.103
+
+- Multi-field channel-picker selections recompute their combined values when
+  raw rows change in the browser. Colour and facet combinations follow
+  `update_data`, `append_data`, `replace_data`, `remove_data`, `update_spec`
+  and `data(bound(...))` updates, including selections made after an update.
+
 ## 0.2.99
 
 - Continuous fill and stroke mappings with the same paint scale share one

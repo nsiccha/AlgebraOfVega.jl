@@ -50,6 +50,26 @@ window.addEventListener('load', async function () {
         try { return AoV.views[id].data(name || PLOTS[id]); } catch (e) { return null; }
     };
     const yOf = (id, name) => { const r = rows(id, name); return r ? r.map(d => d.y).join(',') : null; };
+    function pickerCombos() {
+        const values = new Set();
+        (function walk(n) {
+            if (n.mark && n.mark.role === 'mark' && n.datum && n.datum.y != null)
+                values.add(n.datum.__aov_row);
+            (n.items || []).forEach(walk);
+        })(AoV.views['bound-picker'].scenegraph().root);
+        return Array.from(values).sort().join('|');
+    }
+    function checkPickerCombos(b, stage) {
+        const prefix = b > 2 ? 'shifted-' : '';
+        const expected = ['p', 'q'].flatMap(g => ['lo', 'hi'].map(k => g + ' / ' + prefix + k)).sort().join('|');
+        check(pickerCombos() === expected, stage + ': rendered live two-field facets (' + pickerCombos() + ')');
+    }
+    async function combinePicker() {
+        const color = document.getElementById('aov-remap-color-bound-picker'), previous = AoV.views['bound-picker'];
+        Array.from(color.options).forEach(o => { o.selected = false; });
+        color.dispatchEvent(new Event('change', {bubbles: true}));
+        await until(() => drawn('bound-picker') && AoV.views['bound-picker'] !== previous, 'combine the picker dimensions');
+    }
     const control = name => document.querySelector('input[name="' + name + '"]');
     function type(name, value) {
         const c = control(name);
@@ -161,6 +181,7 @@ window.addEventListener('load', async function () {
             check(await until(() => faceted() && drawn('bound-picker'), 'the picker re-facets by group'),
                 'the picker re-facets by group');
             check(yOf('bound-picker') === ys(3, 4), 'the re-faceted picker keeps the browser\'s rows (' + yOf('bound-picker') + ')');
+            checkPickerCombos(4, 'after picker change');
         }
 
         // Another mark is another view of the result (a finite input): its
@@ -174,10 +195,20 @@ window.addEventListener('load', async function () {
             'the point view draws points'), 'the point view draws its plot');
         check(symbols(), 'the point view draws points');
         await allFollow(3, 4, 'point view');
+        // A finite-input view is a new plot element and picker. Select the
+        // combination on that fresh control, after its bound rows arrived.
+        await combinePicker();
+        checkPickerCombos(4, 'after bound view redraw');
         type('b', '2');
         await allFollow(3, 2, 'point view, b = 2');
+        checkPickerCombos(2, 'after bound columns change');
+        const beforeLine = AoV.views['bound-plain'];
         choose('mark', 'line');
+        check(await until(() => drawn('bound-plain') && AoV.views['bound-plain'] !== beforeLine && !symbols(),
+            'the line view returns'), 'the line view returns');
         await allFollow(3, 2, 'line view again');
+        await combinePicker();
+        checkPickerCombos(2, 'after returning to line view');
 
         await pause(500);  // late resource entries land
         const asked = requestsSince(before);
