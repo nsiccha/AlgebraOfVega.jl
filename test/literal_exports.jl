@@ -36,6 +36,13 @@
             figure = plot(rows, Symbol("a\\b"))
             @test startswith(read(vsave(figure, joinpath(dir, "literal.pdf")), String), "%PDF-")
             @test read(vsave(figure, joinpath(dir, "literal.png")))[1:8] == UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+            if haskey(ENV, "AOV_LITERAL_ARTIFACTS")
+                dest = joinpath(ENV["AOV_LITERAL_ARTIFACTS"], "exports")
+                mkpath(dest)
+                for file in readdir(dir)
+                    cp(joinpath(dir, file), joinpath(dest, file); force=true)
+                end
+            end
         end
     end
 end
