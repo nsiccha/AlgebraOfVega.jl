@@ -1524,14 +1524,11 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
             "mark"     => rule_mark,
             "encoding" => rule_enc,
         )
-        # Filter to degenerate groups only (single-field groupby case);
-        # multi-field groupby falls back to no filter when mixed (rare;
-        # current BRM use cases only ever group by `:draw`).
-        if has_normal && length(groupby_fields) == 1
+        if has_normal
             rule_layer["transform"] = [Dict{String,Any}(
                 "filter" => Dict{String,Any}(
-                    "field"  => groupby_fields[1],
-                    "oneOf"  => collect(degen_keys),
+                    "field" => "__ecdf_unique__",
+                    "equal" => 1,
                 ),
             )]
         end
@@ -1545,11 +1542,11 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
             "transform" => [window1, window2, calc],
             "encoding"  => line_enc,
         )
-        if has_degen && length(groupby_fields) == 1
+        if has_degen
             pushfirst!(line_layer["transform"], Dict{String,Any}(
                 "filter" => Dict{String,Any}(
-                    "field"  => groupby_fields[1],
-                    "oneOf"  => collect(normal_keys),
+                    "field" => "__ecdf_unique__",
+                    "gt" => 1,
                 ),
             ))
         end
@@ -1560,6 +1557,18 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
     elseif !has_degen
         line_layer
     else
+        # Partition by the complete mapped key, regardless of its arity.
+        # Group aggregation avoids testing every row against every group.
+        # Keep it on each child: composition flattens these layers. Vega-Lite
+        # can share their identical aggregate in the compiled dataflow.
+        partition = Dict{String,Any}(
+            "joinaggregate" => [Dict{String,Any}(
+                "op" => "distinct", "field" => x_field, "as" => "__ecdf_unique__",
+            )],
+            "groupby" => groupby_fields,
+        )
+        pushfirst!(rule_layer["transform"], partition)
+        pushfirst!(line_layer["transform"], partition)
         Dict{String,Any}("layer" => [rule_layer, line_layer])
     end
 

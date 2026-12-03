@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.100
+
+- ECDF plots partition point-mass jumps and ordinary stepped curves by the
+  complete mapped group, including combined color, linestyle and detail/group
+  mappings. Mixed distributions no longer draw spurious jumps for ordinary
+  groups when more than one grouping field is mapped.
+
 ## 0.2.99
 
 - Continuous fill and stroke mappings with the same paint scale share one
