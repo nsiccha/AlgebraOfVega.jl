@@ -35,6 +35,7 @@ struct PlotTexts
     raw::String             # preview toggle: the raw rows
     no_data::String         # raw preview of a plot without data
     no_summary::String      # summary preview without summary rows
+    render_error::String    # visible failure of the initial render or a redraw
     median::String          # the summary's point estimate
     mean::String            # the same, for a figure whose point is the mean (`point=:mean`)
     interval::String        # the summary table's caption
@@ -90,6 +91,7 @@ const _PLOT_TEXT_LOCALES = (
         raw = "Raw",
         no_data = "(no data available)",
         no_summary = "(no summary data available)",
+        render_error = "Plot could not be rendered",
         median = "Median",
         mean = "Mean",
         interval = "{point} [{width} credible interval]",
@@ -139,6 +141,7 @@ const _PLOT_TEXT_LOCALES = (
         raw = "Rohdaten",
         no_data = "(keine Daten verfügbar)",
         no_summary = "(keine Zusammenfassung verfügbar)",
+        render_error = "Grafik konnte nicht gezeichnet werden",
         median = "Median",
         mean = "Mittelwert",
         interval = "{point} [{width}-Kredibilitätsintervall]",
@@ -213,7 +216,7 @@ _plot_text(texts::PlotTexts, name::Symbol; values...) =
 # The texts the browser runtime writes itself (preview contents, a long table's
 # pager, the frame player, the ribbon switch, a scroll frame's name, a map's reset button, a selection follower's hint, the HTML export). LOCKSTEP: `_TEXTS_EN` in `vendor/aov-runtime.js` holds their
 # English values; `test/plot_texts.jl` pins the two together.
-const _RUNTIME_TEXT_NAMES = (:no_data, :no_summary, :median, :mean, :interval, :value, :untitled, :lang, :play, :pause,
+const _RUNTIME_TEXT_NAMES = (:no_data, :no_summary, :render_error, :median, :mean, :interval, :value, :untitled, :lang, :play, :pause,
     :ribbons, :intervals, :ribbon_view, :overlap, :overlap_auto, :show_intervals, :scrollable, :scrollable_table, :reset_zoom,
     :select_hint, :table_rows, :table_pages, :previous_page, :next_page, :table_page, :table_sorts_all, :table_csv)
 

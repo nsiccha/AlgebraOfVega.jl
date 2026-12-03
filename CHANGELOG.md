@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.104
+
+- Plot renders are serialized per id, coalescing pending theme, sizing and
+  specification changes to the latest request. Disposal cancels queued redraws
+  and finalizes late results; independent plots can still render concurrently.
+- Initial rendering and redraw failures appear as accessible text in the plot
+  and emit a bubbling `aov:error` event with `detail.id` and `detail.error`.
+  Successful retries clear the notice. `plot_texts` includes `render_error`.
+- Host-themed plots resolve `currentColor` in Vega-Lite configuration colour
+  properties on every render, including composite boxplot parts. Explicit
+  colours and caller-owned specifications and options are preserved.
+
 ## 0.2.103
 
 - Multi-field channel-picker selections recompute their combined values when
