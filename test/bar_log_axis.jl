@@ -48,7 +48,8 @@ end
         Dict("filter" => "isValid(datum[\"seconds\"]) && datum[\"seconds\"] > 0"),
         Dict("calculate" => "datum[\"seconds\"] / 2", "as" => "__aov_fillto_half"),
         Dict("joinaggregate" => [Dict("op" => "min", "field" => "__aov_fillto_half", "as" => "__aov_fillto")],
-             "groupby" => Any[])]
+             "groupby" => Any[]),
+        Dict("filter" => "isValid(datum[\"__aov_fillto\"]) && datum[\"__aov_fillto\"] > 0")]
     # Vertical bars take the base on y2.
     vl = to_vegalite(vbars * logy)
     @test vl["encoding"]["y2"] == Dict("field" => "__aov_fillto") && !haskey(vl["encoding"], "x2")
