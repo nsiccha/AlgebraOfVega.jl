@@ -2,7 +2,7 @@
 
 ## Tables
 
-From AoV 0.2.105, column names are literal table keys, including punctuation:
+From AoV 0.2.107, column names are literal table keys, including punctuation:
 use `mapping(Symbol("a.b"), Symbol("value[0]"))` for those exact columns.
 Integer selectors address the same columns by position. Source row keys and
 caller-owned data remain unchanged; field paths in raw Vega-Lite dictionaries

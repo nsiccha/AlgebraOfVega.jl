@@ -63,7 +63,7 @@ For `vsave`, install the [maintained vl-convert build](https://github.com/nsicch
 It includes the same continuous fill/stroke legend repair as AoV's browser
 renderer, so matching fill and stroke mappings share one colour bar in saved images.
 It also preserves literal column names containing punctuation, including
-backslashes, and quoted tooltip labels. AoV 0.2.105 uses this matching compiler
+backslashes, and quoted tooltip labels. AoV 0.2.107 uses this matching compiler
 in the browser and in static exports.
 Download the archive for your platform, verify its checksum against the release's
 `SHA256SUMS`, and extract it. Add the extracted `bin` directory to `PATH`, or set

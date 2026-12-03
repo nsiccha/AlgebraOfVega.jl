@@ -15,7 +15,7 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
-## 0.2.105
+## 0.2.107
 
 - Table column names containing dots, brackets, quotes or backslashes remain
   literal keys through mappings, facets, analyses, maps, picker remaps and live
@@ -24,6 +24,12 @@ failing at run time with a `MethodError`.
 - Browser and static export use the matching maintained Vega-Lite repair for
   escaped fields, regression/loess output keys and quoted tooltip/ARIA labels.
   Static export requires the `aov-legend-84f001ffebf1` vl-convert build.
+
+## 0.2.105
+
+- Automatic summary tables preserve numeric row keys, including years and
+  fractional identifiers. `sigfigs` rounds only estimates and interval bounds,
+  in both the browser summary pane and `plot_summary_table`.
 
 ## 0.2.104
 
