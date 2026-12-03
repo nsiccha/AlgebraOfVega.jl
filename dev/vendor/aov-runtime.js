@@ -25,6 +25,10 @@ window.AoV = window.AoV || {
     // the re-embed that applies a changed one (see refreshTheme).
     _themeKeys: {},
     _reembeds: {},
+    // Work in progress, not plot state: like _inFlight, a job outlives
+    // dispose until its embed settles, so a replacement cannot overlap it.
+    // One active render and at most one (newest) requested render per id.
+    _renderJobs: {},
     // The tooltip looks written so far (look → theme name, see _tooltipTheme),
     // their stylesheet, and the tooltip handler for a cell chart per theme.
     _tipThemes: {},
@@ -1368,7 +1372,56 @@ window.AoV = window.AoV || {
     // `keepData` retains rows added via updateData/appendData on re-embed.
     // `into` is the element to draw in, for an embed that no inline script
     // calls (a figure that waited for its swap to end); else _plotElement.
+    _scheduleRender: function(id, draw) {
+        var self = this, job = self._renderJobs[id];
+        if (job) {
+            job.next = draw;
+            return job.promise;
+        }
+        job = {next: draw};
+        job.promise = new Promise(function(resolve, reject) { job.resolve = resolve; job.reject = reject; });
+        self._renderJobs[id] = job;
+        var advance = function() {
+            var next = job.next;
+            job.next = null;
+            var result;
+            try { result = next(); } catch (err) { result = Promise.reject(err); }
+            Promise.resolve(result).then(function(value) {
+                if (job.next) return advance();
+                delete self._renderJobs[id];
+                job.resolve(value);
+            }, function(err) {
+                delete self._renderJobs[id];
+                job.reject(err);
+            });
+        };
+        advance();
+        return job.promise;
+    },
+    _renderError: function(id, el, tok, err) {
+        (this._console || console).error.call(console, '[' + id + ']', err);
+        if (!el) return;
+        // A stale failure remains observable but cannot overwrite a newer
+        // plot, or put a removed figure back into the page.
+        if (this._embedTok[id] === tok && this._els[id] === el && el.isConnected) {
+            var notice = el.querySelector('.aov-render-error') || document.createElement('p');
+            notice.className = 'aov-render-error';
+            notice.setAttribute('role', 'alert');
+            notice.style.whiteSpace = 'pre-wrap';
+            notice.style.overflowWrap = 'anywhere';
+            notice.textContent = this._texts(el)('render_error') + ': ' + (err && err.message || String(err));
+            if (!notice.parentNode) el.appendChild(notice);
+        }
+        el.dispatchEvent(new CustomEvent('aov:error', {bubbles: true, detail: {id: id, error: err}}));
+    },
     _embed: function(id, spec, opts, keepData, into) {
+        try { return this._prepareEmbed(id, spec, opts, keepData, into); }
+        catch (err) {
+            this._renderError(id, into || this._plotElement(id), this._embedTok[id], err);
+            return Promise.resolve();
+        }
+    },
+    _prepareEmbed: function(id, spec, opts, keepData, into) {
         opts = this._withDefaultActions(opts);
         var self = this;
         self._watchRemovals();
@@ -1448,8 +1501,13 @@ window.AoV = window.AoV || {
 
         // `budget` (the correction re-embed only) pins the sizing budget.
         var doEmbed = function(budget) {
-            if (!framePlan) return embedNow(budget, null);
-            return framePlan.then(function(plan) { return embedNow(budget, plan); });
+            return self._scheduleRender(id, function() {
+                if (self._embedTok[id] !== tok) return;
+                var done;
+                try { done = framePlan ? framePlan.then(function(plan) { return embedNow(budget, plan); }) : embedNow(budget, null); }
+                catch (err) { self._renderError(id, el, tok, err); return; }
+                return Promise.resolve(done).catch(function(err) { self._renderError(id, el, tok, err); });
+            });
         };
         var embedNow = function(budget, plan) {
             // Superseded by a newer embed of this id, or disposed: a resize or
@@ -1492,9 +1550,12 @@ window.AoV = window.AoV || {
             // expect. vega-embed resolves it only after its own awaits, by
             // which time a swap that briefly gave two elements this id
             // (_plotElement) has removed the old one.
-            return vegaEmbed('#' + id, s, self._withViewLog(id, self._withLiveRows(id, embedOpts, gen, s))).then(function(result) {
+            var embedded;
+            try { embedded = vegaEmbed('#' + id, s, self._withViewLog(id, self._withLiveRows(id, embedOpts, gen, s))); }
+            catch (err) { settle(); throw err; }
+            return Promise.resolve(embedded).then(function(result) {
                 settle();
-                if (self._gens[id] !== gen) {
+                if (self._gens[id] !== gen || self._embedTok[id] !== tok) {
                     result.finalize();
                     // Disposed while in flight, and no newer embed owns the
                     // element: this embed's drawing stays, so release it as
@@ -1503,6 +1564,8 @@ window.AoV = window.AoV || {
                     return result;
                 }
                 self._results[id] = result;
+                var notice = el && el.querySelector('.aov-render-error');
+                if (notice) notice.remove();
                 var view = self.views[id] = result.view;
                 (self._signals[id] || []).forEach(function(sig) {
                     self._attachSignal(view, sig.signal, sig.callback);
@@ -1530,7 +1593,7 @@ window.AoV = window.AoV || {
                 self._watchScrollFrame(id);
                 self._syncCsvEntries(id);
                 return result;
-            }).catch(function(err) { settle(); self._console.error.call(console, '[' + id + ']', err); });
+            }).catch(function(err) { settle(); throw err; });
         };
 
         // A host-theme change re-embeds like a resize does: the current
@@ -2058,13 +2121,29 @@ window.AoV = window.AoV || {
     },
     // `opts` for one embed of `spec` into plot `id`, with the host theme
     // applied. Records the theme so refreshTheme can tell when it changed.
+    _configInk: function(config, ink) {
+        if (!config || typeof config !== 'object') return config;
+        if (Array.isArray(config)) return config.map(function(v) { return this._configInk(v, ink); }, this);
+        var out = {};
+        Object.keys(config).forEach(function(k) {
+            var value = config[k];
+            out[k] = value === 'currentColor' && /(?:color|fill|stroke|background)$/i.test(k) ?
+                ink : this._configInk(value, ink);
+        }, this);
+        return out;
+    },
     _themedOpts: function(id, spec, opts) {
         if (!this._themeOn(spec)) { delete this._themeKeys[id]; return opts; }
         var el = this._elOf(id);
         var cfg = this.hostThemeConfig(el), tip = this._tooltipTheme(el);
         this._themeKeys[id] = this._themeKey(cfg, tip);
-        this._hostInk(spec, cfg, el, this._deepMerge(opts.config || {}, spec.config));
-        var themed = Object.assign({}, opts, {config: this._deepMerge(cfg, opts.config)});
+        // Resolve neutral config colours for both SVG and canvas. Keep
+        // authored colours and caller-owned options intact; each render
+        // reads currentColor again from its host.
+        var own = this._configInk(opts.config, cfg.title.color);
+        if (spec.config) spec.config = this._configInk(spec.config, cfg.title.color);
+        this._hostInk(spec, cfg, el, this._deepMerge(own || {}, spec.config));
+        var themed = Object.assign({}, opts, {config: this._deepMerge(cfg, own)});
         if (opts.tooltip === undefined) themed.tooltip = {theme: tip};
         return themed;
     },
@@ -2299,6 +2378,7 @@ window.AoV = window.AoV || {
     // resolves.
     dispose: function(id) {
         var self = this, el = self._els[id], waiting = self._adopting[id], queued = self._pending[id];
+        if (self._renderJobs[id]) self._renderJobs[id].next = null;
         self._touchReset(id);
         self._hoverEnd(id, null);
         self._frameStop(id);
@@ -6611,7 +6691,7 @@ window.AoV = window.AoV || {
     // (`plot_texts`, src/plot_texts.jl); without that attribute they are
     // English. LOCKSTEP: `_TEXTS_EN` is the English set of
     // `_RUNTIME_TEXT_NAMES` in src/plot_texts.jl; test/plot_texts.jl pins them.
-    _TEXTS_EN: {"no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row."},
+    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row."},
     _texts: function(el) {
         var host = el && el.closest ? el.closest('[data-aov-texts]') : null;
         var texts = host ? JSON.parse(host.dataset.aovTexts) : {};
