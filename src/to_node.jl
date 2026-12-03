@@ -378,7 +378,7 @@ function plot_summary_md(vl::Dict; id=nothing)
         println(io, "- size: ", isnothing(w) ? "auto" : _md_cell(w), " × ", isnothing(hgt) ? "auto" : _md_cell(hgt))
     # Only the genuine partition channels — deliberately NOT `_facet_fields`,
     # which returns bare field names without the channel context this needs.
-    facets = [_md_cell(get(_as_dict(def), "field", ch))
+    facets = [_md_cell(_vl_field_name(get(_as_dict(def), "field", ch)))
               for (ch, def) in channels if ch in ("row", "column", "facet") && !isnothing(_as_dict(def))]
     isempty(facets) || println(io, "- facet: ", join(("`" * f * "`" for f in facets), ", "))
     println(io)
