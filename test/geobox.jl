@@ -63,11 +63,12 @@ end
     # The own-colour seam stroke (aov-use §4a) shares the fill's scale and legend.
     seams = to_vegalite(data(vals) * mapping(:cell; color=:v, strokecolor=:v) * geobox(boxes) *
         visual(; strokeWidth=0.7, clip=true) * config(scales=scales(Color=(; colormap=:viridis, colorrange=(0.0, 6.0)))))
-    @test seams["encoding"]["stroke"]["field"] == "v" && seams["encoding"]["stroke"]["legend"] === nothing
+    @test seams["encoding"]["stroke"]["field"] == "v"
+    @test seams["encoding"]["stroke"]["legend"] isa Dict &&
+        seams["encoding"]["stroke"]["legend"] == seams["encoding"]["color"]["legend"]
     @test seams["encoding"]["color"]["scale"] ==
         Dict{String,Any}("scheme" => "viridis", "domain" => [0.0, 6.0], "clamp" => true)
-    @test seams["encoding"]["stroke"]["scale"] ==
-        Dict{String,Any}("scheme" => "viridis", "domainMin" => 0.0, "domainMax" => 6.0, "clamp" => true)
+    @test seams["encoding"]["stroke"]["scale"] == seams["encoding"]["color"]["scale"]
     @test seams["mark"]["strokeWidth"] == 0.7 && seams["mark"]["type"] == "rect"
     # A fixed colour fills the cells; an authored clip stays the author's.
     fixed = to_vegalite(data(vals) * mapping(:cell) * geobox(boxes) * visual(; color="red", clip=true))["mark"]
