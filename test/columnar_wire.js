@@ -16,6 +16,29 @@
         for (let i = 0; i < 20; i++) await pause();
         if (!AoV.views[id]) throw new Error(id + ': embed did not complete');
     }
+    // The other first drawings can introduce a scrollbar and schedule a
+    // resize of the two-table plot. Take the data-only identity snapshot
+    // after every initial view and container width stays still past that
+    // resize debounce, not merely after the two-table view first appears.
+    async function settledLayout() {
+        const ids = ['live', 'emb', 'two'];
+        let previous = null, since = performance.now();
+        for (let i = 0; i < 500; i++) {
+            await pause();
+            const ready = ids.every(id => {
+                const view = AoV.views[id], el = document.getElementById(id);
+                return view && !AoV._inFlight[id] && !(AoV._pending[id] || []).length &&
+                    el && el.contains(view.container());
+            });
+            if (!ready) { previous = null; continue; }
+            const now = ids.map(id => [AoV.views[id], document.getElementById(id).parentElement.clientWidth]);
+            if (!previous || now.some((s, i) => s[0] !== previous[i][0] || s[1] !== previous[i][1])) {
+                previous = now;
+                since = performance.now();
+            } else if (performance.now() - since >= 400) return;
+        }
+        throw new Error('the first plot layout did not settle');
+    }
     // Rows equal value by value: the same keys (`exactKeys`) or at least the
     // expected ones (a live view's tuples), and Object.is on every value, so
     // -0 versus 0 and 1 versus "1" differ.
@@ -52,6 +75,7 @@
 
         // A faceted figure's two merged tables, embedded and then updated in
         // place, reach the view as the rows the row-wise JSON held.
+        await settledLayout();
         await settle('two');
         sameRows(AoV._plotData('two'), JSON.parse(fixture.expected.two), 'two tables embedded', false);
         check(Array.isArray(AoV._origSpecs['two'].data.values), 'two tables: stored spec holds rows');
