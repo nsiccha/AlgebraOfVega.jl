@@ -75,6 +75,7 @@ _size_collect_rows(spec::Dict) = _size_collect_rows!(Any[], spec)
 # self-contained spec always embeds its facet/category field, so this mirrors
 # how many panels/bands Vega-Lite itself will draw.
 function _size_field_cardinality(rows, field)
+    field = _vl_field_name(field)
     seen = Set{Any}()
     for r in rows
         rd = _as_dict(r)

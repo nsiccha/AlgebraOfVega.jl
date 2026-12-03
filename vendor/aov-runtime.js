@@ -1,4 +1,10 @@
 window.AoV = window.AoV || {
+    // Literal table keys and Vega-Lite access paths are different spellings.
+    // Picker inputs and AoV metadata keep table keys; encodings use paths.
+    _fieldRef: function(name) { return String(name).replace(/[\\.[\]'\"]/g, '\\$&'); },
+    _fieldName: function(field) {
+        return typeof field === 'string' ? field.replace(/\\([\\.[\]'\"])/g, '$1') : field;
+    },
     views: {},
     _pending: {},
     _signals: {},
@@ -119,6 +125,7 @@ window.AoV = window.AoV || {
     // How many distinct values `field` takes in `rows` (0 without rows).
     _distinctCount: function(rows, field) {
         if (!Array.isArray(rows) || !field) return 0;
+        field = this._fieldName(field);
         var seen = {};
         rows.forEach(function(r) { if (r && r[field] !== undefined) seen[r[field]] = true; });
         return Object.keys(seen).length;
@@ -482,9 +489,10 @@ window.AoV = window.AoV || {
         // value renders as one null group, never an "undefined" panel,
         // so replicating rows across color values only overpaints
         // identical geometry.
-        var fields = [];
+        var fields = [], self = this;
         var pushField = function(f) {
-            if (f && f.field && fields.indexOf(f.field) === -1) fields.push(f.field);
+            var name = f && self._fieldName(f.field);
+            if (name && fields.indexOf(name) === -1) fields.push(name);
         };
         if (spec.facet) { pushField(spec.facet.row); pushField(spec.facet.column); }
         if (spec.hconcat) {
@@ -1294,13 +1302,13 @@ window.AoV = window.AoV || {
         // field of a merged legend uses Vega-Lite's own legend-entry test.
         function legendTest(s, tested) {
             var name = selName(s), bound = legends[s].fields[0];
-            var valid = tested.map(function(f) { return 'isValid(datum[' + JSON.stringify(f) + '])'; });
+            var valid = tested.map(function(f) { return 'isValid(datum[' + JSON.stringify(self._fieldName(f)) + '])'; });
             var selected = name + '[' + JSON.stringify(bound) + ']';
             return {or:[valid.length === 1 ? '!' + valid[0] : '!(' + valid.join(' || ') + ')'].concat(
                 tested.map(function(f) {
                     return f === bound ? {param:name, empty:true} :
                         '!length(data(' + JSON.stringify(name + '_store') + ')) || (' + selected +
-                        ' && indexof(' + selected + ', datum[' + JSON.stringify(f) + ']) >= 0)';
+                        ' && indexof(' + selected + ', datum[' + JSON.stringify(self._fieldName(f)) + ']) >= 0)';
                 }))};
         }
         function hasField(v, field) {
@@ -1313,7 +1321,7 @@ window.AoV = window.AoV || {
             var rows = info.data && info.data.values || [];
             function carries(f) {
                 return hasField(info.encoding, f) || rows.some(function(r) {
-                    return Object.prototype.hasOwnProperty.call(r, f);
+                    return Object.prototype.hasOwnProperty.call(r, self._fieldName(f));
                 });
             }
             // A unit coloured by a legend's field answers to that field alone.
@@ -1337,7 +1345,7 @@ window.AoV = window.AoV || {
                 var domain = [];
                 units.forEach(function(peer) {
                     (peer.data && peer.data.values || []).forEach(function(row) {
-                        var value = row[color.field];
+                        var value = row[self._fieldName(color.field)];
                         if (value !== undefined && value !== null && domain.indexOf(value) === -1) domain.push(value);
                     });
                 });
@@ -2705,6 +2713,7 @@ window.AoV = window.AoV || {
     // The colour groups of `rows` in `field`, in the order the server
     // emits group layers (sorted).
     _rowGroups: function(rows, field) {
+        field = this._fieldName(field);
         var seen = {}, groups = [];
         rows.forEach(function(r) {
             var v = r && r[field];
@@ -2751,7 +2760,7 @@ window.AoV = window.AoV || {
                 (byGroup[k] = byGroup[k] || []).push(l);
             });
             if (!proto.length) proto = byGroup[JSON.stringify(runLayers[0]._lr_group)];
-            var prefix = 'datum[' + JSON.stringify(run.field) + '] === ';
+            var prefix = 'datum[' + JSON.stringify(self._fieldName(run.field)) + '] === ';
             proto = proto.map(function(l) {
                 var c = JSON.parse(JSON.stringify(l));
                 delete c.params; delete c._lr_group; delete c._lr_proto;
@@ -2788,6 +2797,7 @@ window.AoV = window.AoV || {
     // of `proto[0]` (the outer band), then of `proto[1]`, …, so no group's
     // band covers another group's median line.
     _ribbonGroupLayers: function(proto, field, groups) {
+        field = this._fieldName(field);
         var out = [];
         proto.forEach(function(tl) {
             groups.forEach(function(g) {
@@ -2839,17 +2849,31 @@ window.AoV = window.AoV || {
     _PLACEMENT_CHANNELS: ['x', 'y', 'x2', 'y2', 'theta', 'theta2', 'radius', 'radius2',
         'latitude', 'longitude', 'latitude2', 'longitude2', 'row', 'column', 'facet'],
     _placementFields: function(spec) {
-        var out = {}, channels = this._PLACEMENT_CHANNELS;
+        var out = {}, channels = this._PLACEMENT_CHANNELS, self = this;
         function take(def) {
             (Array.isArray(def) ? def : [def]).forEach(function(d) {
-                if (d && typeof d === 'object' && typeof d.field === 'string') out[d.field] = true;
+                if (d && typeof d === 'object' && typeof d.field === 'string') out[self._fieldName(d.field)] = true;
+            });
+        }
+        function expressionFields(node) {
+            if (!node || typeof node !== 'object') return;
+            if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'datum') {
+                var p = node.property;
+                if (!node.computed && p.type === 'Identifier') out[p.name] = true;
+                else if (node.computed && p.type === 'Literal' && typeof p.value === 'string') out[p.value] = true;
+            }
+            Object.keys(node).forEach(function(k) {
+                var v = node[k];
+                if (Array.isArray(v)) v.forEach(expressionFields);
+                else if (v && typeof v === 'object') expressionFields(v);
             });
         }
         (function walk(v, key, inFilter) {
             if (typeof v === 'string') {
                 if (!inFilter) return;
-                var re = /datum(?:\.([A-Za-z_$][\w$]*)|\[\s*(['"])(.*?)\2\s*\])/g, m;
-                while ((m = re.exec(v))) out[m[1] || m[3]] = true;
+                // Vega's parser decodes quoted keys, including quotes and
+                // backslashes, just as the filter that draws the rows does.
+                try { expressionFields(vega.parseExpression(v)); } catch (err) { /* not an expression */ }
             } else if (Array.isArray(v)) {
                 v.forEach(function(x) { walk(x, key, inFilter); });
             } else if (v && typeof v === 'object') {
@@ -3559,13 +3583,14 @@ window.AoV = window.AoV || {
     // A panel's key for scale `name`: its name, then each facet value of
     // the cell that defines it. LOCKSTEP: _legendZoomKeyExpr.
     _legendZoomKey: function(name, facet, datum) {
-        var key = name;
-        (facet || []).forEach(function(f) { key += '|' + (datum ? datum[f] : undefined); });
+        var key = name, self = this;
+        (facet || []).forEach(function(f) { key += '|' + (datum ? datum[self._fieldName(f)] : undefined); });
         return key;
     },
     _legendZoomKeyExpr: function(name, facet) {
+        var self = this;
         return [JSON.stringify(name)].concat((facet || []).map(function(f) {
-            return '"|" + parent[' + JSON.stringify(f) + ']';
+            return '"|" + parent[' + JSON.stringify(self._fieldName(f)) + ']';
         })).join(' + ');
     },
     _legendZoomPatch: function(vg) {
@@ -3631,10 +3656,10 @@ window.AoV = window.AoV || {
             var field = null;
             mp.colors.forEach(function(f) { if (field === null && sel[f]) field = f; });
             if (field === null) return;
-            var chosen = sel[field];
+            var chosen = sel[field], getColor = vega.field(field);
             (mark.items || []).forEach(function(item) {
                 var d = item.datum;
-                if (!d || (chosen.length && chosen.indexOf(d[field]) === -1)) return;
+                if (!d || (chosen.length && chosen.indexOf(getColor(d)) === -1)) return;
                 mp.chans.forEach(function(c) {
                     var key = keys[c.scale];
                     if (key === undefined) return;
@@ -4522,8 +4547,8 @@ window.AoV = window.AoV || {
     // The facet fields of a spec: its facet operator's or facet encodings',
     // and each per-column-Y child's.
     _specFacetFields: function(spec) {
-        var out = [];
-        var push = function(d) { if (d && typeof d === 'object' && d.field !== undefined) out.push(String(d.field)); };
+        var out = [], self = this;
+        var push = function(d) { if (d && typeof d === 'object' && d.field !== undefined) out.push(self._fieldName(String(d.field))); };
         (function view(v) {
             if (!v || typeof v !== 'object') return;
             if (v.facet) { push(v.facet); push(v.facet.row); push(v.facet.column); }
@@ -5770,11 +5795,11 @@ window.AoV = window.AoV || {
             // Bars on a continuous x are placed by edges AoV computes
             // (`_bar_edges!`, src/layer_to_vl.jl): their x is their own column.
             var edges = u._aov_edges && u._aov_edges.channel === 'x' && x.field === u._aov_edges.lo ? u._aov_edges : null;
-            var xf = edges ? edges.field : dodge && x.field === dodge.as ? dodge.field : x.field;
+            var xf = edges ? edges.field : dodge && x.field === dodge.as ? dodge.field : this._fieldName(x.field);
             if (plan.x === null) { plan.x = xf; plan.xType = x.type; plan.xTitle = x.title || xf; }
             if (xf !== plan.x) return;
             if (this._READOUT_PATHS[mark]) paths = true;
-            var color = enc.color && enc.color.field;
+            var color = enc.color && this._fieldName(enc.color.field);
             if (color && plan.series === null) plan.series = color;
             var tip = [].concat(enc.tooltip || []).filter(function(t) { return t && t.field === y.field; })[0];
             var tipTitle = tip ? this._readoutTitleText(tip.title) : null;
@@ -5782,8 +5807,8 @@ window.AoV = window.AoV || {
             // is drawn as a layer of its own, the mark itself first.
             var base = prefix + (layered ? 'layer_' + i + '_' : '');
             var name = base + (this._readoutOverlaid(markDef, enc, config) ? 'layer_0_marks' : 'marks');
-            plan.units[name] = {mark: mark, x: xf, edges: edges, y: y.field, y2: enc.y2 && enc.y2.field, color: color,
-                title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle || y.field,
+            plan.units[name] = {mark: mark, x: xf, edges: edges, y: this._fieldName(y.field), y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
+                title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle || this._fieldName(y.field),
                 tip: tipTitle, label: typeof u._aov_label === 'string' ? u._aov_label : this._readoutDatumName(color ? {} : enc),
                 index: plan.order.length};
             plan.order.push(name);
@@ -7458,6 +7483,11 @@ window.AoV = window.AoV || {
     // applied. Embeds nothing.
     _remappedSpec: function(id, mapping) {
         var self = this;
+        mapping = Object.assign({}, mapping);
+        ['x', 'y', 'color', 'row', 'column'].forEach(function(ch) {
+            if (mapping[ch]) mapping[ch] = self._fieldRef(mapping[ch]);
+        });
+        if (Array.isArray(mapping._dimensions)) mapping._dimensions = mapping._dimensions.map(self._fieldRef);
         var orig = this._origSpecs[id];
         if (!orig) { console.warn('AoV.remapEncoding: no stored spec for', id); return null; }
         var spec = JSON.parse(JSON.stringify(orig));
@@ -7486,7 +7516,7 @@ window.AoV = window.AoV || {
             // declared further down, so at this point the hoisted `var` is
             // still undefined (proven live: `_titles[f]` TypeError).
             var _titlesC = mapping._comboTitles || {};
-            function _fieldTitleC(f) { return _titlesC[f] || f; }
+            function _fieldTitleC(f) { var name = self._fieldName(f); return _titlesC[name] || name; }
             // A child's layers: a facet view's inner ones, a stack panel's own.
             function _kidLayersC(child) {
                 var layersC = child && (stackC ? child.layer : child.spec && child.spec.layer);
@@ -7552,7 +7582,8 @@ window.AoV = window.AoV || {
                 var sampleC = null;
                 if (valsC) {
                     for (var i = 0; i < valsC.length; i++) {
-                        if (valsC[i] && valsC[i][newField] !== undefined && valsC[i][newField] !== null) { sampleC = valsC[i][newField]; break; }
+                        var valueC = valsC[i] && valsC[i][self._fieldName(newField)];
+                        if (valueC !== undefined && valueC !== null) { sampleC = valueC; break; }
                     }
                 }
                 var newTypeC = sampleC !== null ? _inferType(sampleC) : null;
@@ -7632,7 +7663,7 @@ window.AoV = window.AoV || {
 
         // Resolve combo titles for human-readable legend/facet headers
         var _titles = mapping._comboTitles || {};
-        function _fieldTitle(f) { return _titles[f] || f; }
+        function _fieldTitle(f) { var name = self._fieldName(f); return _titles[name] || name; }
 
         // Color remapping
         if ('color' in mapping) {
@@ -7736,7 +7767,7 @@ window.AoV = window.AoV || {
                 // mapping has an undodged recipe (`by` null), which a new
                 // colour dodges.
                 var dx = spec._aov && spec._aov.dodgeX;
-                if (dx && dodged === (dx.by || null) && dodged !== (cf || null)) {
+                if (dx && self._fieldName(dodged) === (dx.by || null) && dodged !== (cf || null)) {
                     var dxRows = (spec.data && spec.data.values) || [];
                     var dxDomain = null;
                     layers.forEach(function(l) {
@@ -7754,10 +7785,10 @@ window.AoV = window.AoV || {
                                     return r && r.__aov_pad !== true && (tag === null || r.__src === tag);
                                 }), cf) : [];
                             }
-                            t.calculate = self._dodgeXExpr(dx.field, cf, dxDomain, dx.span, dx.scale);
+                            t.calculate = self._dodgeXExpr(dx.field, self._fieldName(cf), dxDomain, dx.span, dx.scale);
                         });
                     });
-                    spec._aov.dodgeX = Object.assign({}, dx, {by: cf || null, domain: dxDomain || []});
+                    spec._aov.dodgeX = Object.assign({}, dx, {by: self._fieldName(cf) || null, domain: dxDomain || []});
                 }
                 layers.forEach(function(l) {
                     if (!l.encoding) return;
@@ -7973,8 +8004,9 @@ window.AoV = window.AoV || {
             var sample = null;
             if (vals) {
                 for (var i = 0; i < vals.length; i++) {
-                    if (vals[i] && vals[i][newField] !== undefined && vals[i][newField] !== null) {
-                        sample = vals[i][newField]; break;
+                    var value = vals[i] && vals[i][self._fieldName(newField)];
+                    if (value !== undefined && value !== null) {
+                        sample = value; break;
                     }
                 }
             }

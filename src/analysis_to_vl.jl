@@ -1731,7 +1731,7 @@ const _GEOBOX_FIELDS = Tuple("__$(e)__" for e in _GEOBOX_EDGES)
 
 function _map_lookup(a::GeoBoxAnalysis, data_key, box_key)
     Dict{String,Any}("lookup" => data_key,
-        "from" => Dict{String,Any}("data" => _geobox_data(a.boxes, box_key), "key" => box_key,
+        "from" => Dict{String,Any}("data" => _geobox_data(a.boxes, box_key), "key" => _vl_field(box_key),
             "fields" => collect(_GEOBOX_EDGES)),
         "as" => collect(_GEOBOX_FIELDS))
 end

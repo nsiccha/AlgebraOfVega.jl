@@ -190,6 +190,7 @@ include("datasets.jl")
 include("explorer.jl")
 
 include("vl_helpers.jl")
+include("field_refs.jl")
 include("locales.jl")
 include("plot_texts.jl")
 include("mark_mapping.jl")
