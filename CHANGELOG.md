@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.102
+
+- Nonpositive raw positional values are excluded from logarithmic drawings
+  before they can poison the scale domain. Positive Scatter, Lines and Text
+  marks remain visible, including layers sharing a log scale; independent
+  linear panels keep their rows. Range endpoints are checked too. Filtering
+  follows fetched and live rows while leaving the source data unchanged.
+  Lines connects the remaining valid samples. Aggregate and binned encoding
+  inputs are not filtered, since that would change the calculation; use
+  `symlog` when zero or negative observations must remain visible.
+
 ## 0.2.101
 
 - `Errorbars` uses Makie's relative-error semantics: `mapping(:x, :y, :error)`

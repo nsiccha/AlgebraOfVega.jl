@@ -226,6 +226,32 @@ end
 
 _vl_scale_type(enc::Dict) = (s = get(enc, "scale", nothing); s isa Dict ? get(s, "type", nothing) : nothing)
 
+# Every raw positional field feeding one logarithmic scale must exclude
+# nonpositive values, including fields in sibling layers that inherit its
+# type. A zero from a line or text layer otherwise poisons the shared domain
+# and hides positive marks in every layer. Keep the original source rows;
+# filtering the drawing's dataflow also covers fetched and live rows.
+_apply_log_domain_filters!(spec) = spec
+function _apply_log_domain_filters!(spec::Dict)
+    for ch in ("x", "y"), group in _shared_scale_units(spec, ch)
+        any(((e, _, _),) -> _vl_scale_type(e) == "log", group) || continue
+        for (e, unit, _) in group
+            # Filtering an aggregate's input would change the statistic.
+            (_vl_agg(e) || _vl_binned(e)) && continue
+            enc = get(unit, "encoding", Dict{String,Any}())
+            for fielddef in (e, get(enc, ch * "2", nothing))
+                fielddef isa Dict && haskey(fielddef, "field") || continue
+                field = fielddef["field"]
+                value = "datum[" * _vl_json(field) * "]"
+                filter = Dict{String,Any}("filter" => "isValid($value) && $value > 0")
+                transforms = get!(unit, "transform", Any[])
+                filter in transforms || push!(transforms, filter)
+            end
+        end
+    end
+    spec
+end
+
 # The channel a bar mark's length runs along ("x" for a horizontal bar, "y" for
 # a vertical one) when it holds a raw quantitative field and the bar has no base
 # or stack of its own; else `nothing`. The orientation is Vega-Lite 5's own rule
@@ -3296,7 +3322,7 @@ _finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_pan
 # built (it gets x encodings of its own); every pass keeps what is set.
 _apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
 _apply_finish_defaults!(spec) = _apply_tooltip_time!(_apply_finish_defaults_inner!(spec))
-_apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec)))))))))
+_apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_domain_filters!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec))))))))))
 
 # Half a legend label's width. Vega expressions cannot measure text, so it counts
 # characters at 0.54 em each: about Arial's digits (0.556 em), and wide for `.`, `,`
