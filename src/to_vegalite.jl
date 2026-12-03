@@ -3618,6 +3618,7 @@ function _apply_legend_response!(::Val{:highlight}, unit, enc, predicate, meta)
 end
 
 function _apply_legend_response!(::Val{:filter}, unit, enc, predicate, meta)
+    meta["transform"] = deepcopy(get(unit, "transform", Any[]))
     meta["filtered"] = true
     unit["transform"] = vcat(meta["transform"], Any[Dict{String,Any}("filter" => predicate)])
 end
@@ -3664,7 +3665,9 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
         unit["encoding"] = enc
         meta = Dict{String,Any}("params" => String[], "dimmed" => false, "filtered" => false,
             "opacity" => deepcopy(get(enc, "opacity", nothing)),
-            "transform" => deepcopy(get(unit, "transform", Any[])))
+            # Highlighting owns opacity, not transforms. Later log finishing
+            # must not change its unused undo record on a legend refresh.
+            "transform" => Any[])
         unit["_aovLegend"] = meta
         color = _as_dict(get(enc, "color", nothing))
         if mode == :filter && !isnothing(color) && haskey(color, "field") &&

@@ -147,6 +147,18 @@
         AoV._refreshLegendSelections(copy);
         check(canon(copy) === canon(spec), name + ': runtime legend refresh differs from the Julia lowering');
     }
+    // Removing generated interaction must keep source and log-domain filters.
+    const transforms = spec => AoV._legendUnits(spec).map(info => info.unit.transform || []);
+    for (const [mode, collection] of Object.entries({highlight: fixtures, filter: filterFixtures})) {
+        for (const [name, spec] of Object.entries(collection)) {
+            const copy = structuredClone(spec);
+            AoV._refreshLegendSelections(copy);
+            check(canon(copy) === canon(spec), mode + '/' + name + ': refresh changed finalized transforms');
+            AoV._stripLegendSelections(copy);
+            check(canon(transforms(copy)) === canon(transforms(fixtures[name])),
+                mode + '/' + name + ': clearing the legend changed source or log-domain transforms');
+        }
+    }
     // Layers colouring by different fields share Vega-Lite's merged colour
     // legend (snag `legend-selection-0bea9abd`): every entry highlights the
     // series coloured by it, whichever field that is. Lines colour by `group`.
