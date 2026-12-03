@@ -30,14 +30,9 @@ function _apply_layer_intervals!(units::AbstractVector, layers::AbstractVector)
     end
 end
 # Tag every unit (a node with a mark) of a lowered layer.
-_tag_interval!(x) = x
-_tag_interval!(v::AbstractVector) = (foreach(_tag_interval!, v); v)
-function _tag_interval!(d::AbstractDict)
-    haskey(d, "mark") && (d[_AOV_INTERVAL] = true)
-    for k in ("layer", "spec", "hconcat", "vconcat", "concat")
-        haskey(d, k) && _tag_interval!(d[k])
-    end
-    d
+function _tag_interval!(x)
+    _foreach_mark_unit(d -> (d[_AOV_INTERVAL] = true), x)
+    x
 end
 
 # The number of interval units and of other drawn units in a lowered spec. A
@@ -45,21 +40,13 @@ end
 # is neither.
 function _interval_unit_counts(spec)
     n = Ref(0); others = Ref(0)
-    function walk(x)
-        x isa AbstractVector && return foreach(walk, x)
-        x isa AbstractDict || return
-        if haskey(x, "mark")
-            if get(x, _AOV_INTERVAL, false) === true
-                n[] += 1
-            elseif !_never_drawn(x)
-                others[] += 1
-            end
-        end
-        for k in ("layer", "spec", "hconcat", "vconcat", "concat")
-            haskey(x, k) && walk(x[k])
+    _foreach_mark_unit(spec) do unit
+        if get(unit, _AOV_INTERVAL, false) === true
+            n[] += 1
+        elseif !_never_drawn(unit)
+            others[] += 1
         end
     end
-    walk(spec)
     (; intervals=n[], others=others[])
 end
 _never_drawn(unit) = (op = get(get(unit, "encoding", Dict()), "opacity", nothing);
