@@ -15,6 +15,12 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.105
+
+- Automatic summary tables preserve numeric row keys, including years and
+  fractional identifiers. `sigfigs` rounds only estimates and interval bounds,
+  in both the browser summary pane and `plot_summary_table`.
+
 ## 0.2.104
 
 - Plot renders are serialized per id, coalescing pending theme, sizing and

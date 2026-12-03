@@ -44,7 +44,8 @@ fields, or `nothing` when the figure has no supported summary. Each `table`
 is a Tables.jl column table, ready for a separate table renderer.
 
 `ci` selects the outer, inner, or nearest requested probability interval.
-`sigfigs` controls numeric precision; `texts` supplies caption words;
+`sigfigs` controls estimate and interval precision; numeric row keys retain
+their values independently of `sigfigs`. `texts` supplies caption words;
 `labels` maps source names to headings. The input may be a drawable or the
 dictionary returned by `to_vegalite`.
 """
@@ -141,7 +142,7 @@ function _summary_rows(rows, meta, ci, sigfigs, texts)
     sorted = sort(rows; alg=MergeSort, lt=(a, b) -> _summary_row_less(a, b, keycols))
     cell(r, c) = _summary_value(get(r, c, nothing))
     names = (Symbol.(keycols)..., Symbol(label))
-    columns = ([_summary_key_cell(cell(r, c), sigfigs) for r in sorted] for c in keycols)
+    columns = ([_summary_key_cell(cell(r, c)) for r in sorted] for c in keycols)
     values = String[string(_summary_format(cell(r, point_col), sigfigs), " [",
                            _summary_format(cell(r, pick.lo), sigfigs), ", ",
                            _summary_format(cell(r, pick.hi), sigfigs), "]") for r in sorted]
@@ -215,13 +216,9 @@ function _summary_row_less(a, b, keycols)
     false
 end
 
-# A key cell: a number rounded to `sigfigs`, staying an integer if it was one;
-# an empty value is `missing`.
-_summary_key_cell(::Nothing, sigfigs) = missing
-_summary_key_cell(v, sigfigs) = v
-_summary_key_cell(v::Bool, sigfigs) = v
-_summary_key_cell(v::AbstractFloat, sigfigs) = _js_round(v, sigfigs)
-_summary_key_cell(v::Integer, sigfigs) = round(Int, _js_round(v, sigfigs))
+# Row identifiers keep their values; an empty value is `missing`.
+_summary_key_cell(::Nothing) = missing
+_summary_key_cell(v) = v
 
 # The cell of a summary's value column, one number of it: `fmt` in `_buildPrettyRows`.
 _summary_format(::Nothing, sigfigs) = ""
