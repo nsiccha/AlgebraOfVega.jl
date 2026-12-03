@@ -13,12 +13,12 @@ Treebars = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
 [compat]
 AlgebraOfVega = "0.2.98"
 Documenter = "1.20"
-DocumenterVitepress = "0.3.12"
+DocumenterVitepress = "0.3.14"
 DynamicObjects = "0.5.54"
 HTMX = "1.4.5"
 HTMXObjects = "0.1.220"
 JSON = "1.13.4"
-NodeJS = "2.0.1"
+NodeJS = "2.0.2"
 PrecompileTools = "1.4"
 Treebars = "0.1.7"
 julia = "1.10"
@@ -48,8 +48,8 @@ rev = "e1198b45970f68eb507df5088696ce49684c7eff"
 
 [sources.NodeJS]
 url = "https://github.com/nsiccha/NodeJS.jl.git"
-rev = "4a4e114422587ae10bd301c019ed59cdb446397c"
+rev = "0d6d10698fac72c61f7094bfbe4b65f67330d84c"
 
 [sources.DocumenterVitepress]
 url = "https://github.com/nsiccha/DocumenterVitepress.jl.git"
-rev = "101933ed012a1d5cef278d3e3741e78d19e156b6"
+rev = "35f9df9da53662dfc20d7ee2f7dcc0d243e60073"
