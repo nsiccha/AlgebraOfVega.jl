@@ -2610,19 +2610,20 @@ removed page, heap flat.
     @test occursin("dispose: function(id)", rt)
     @test occursin("disposeWithin: function(root)", rt)
     # Every map the runtime keys by plot id is listed for dispose() to clear
-    # (the in-flight counter clears itself when each embed settles).
+    # (the in-flight counter and render queue clear themselves when settled;
+    # disposal must not let a replacement overlap an unfinished render).
     listed = Set(m.captures[1] for m in eachmatch(r"'(views|_[A-Za-z]+)'",
         match(r"_perPlotState: \[([^\]]*)\]", rt).captures[1]))
     keyed = Set(m.captures[1] for m in eachmatch(r"(?:self|this)\.(views|_[A-Za-z]+)\[id\]\s*=", rt))
     @test "_origSpecs" in keyed && "views" in keyed
-    @test setdiff(keyed, ["_inFlight"]) ⊆ listed
+    @test setdiff(keyed, ["_inFlight", "_renderJobs"]) ⊆ listed
     # Views are finalized through vega-embed's result (drops the actions-menu
     # document listener), never View.finalize alone.
     @test occursin("if (r) r.finalize(); else if (v) v.finalize();", rt)
     @test !occursin("self.views[id].finalize()", rt)
     # An embed superseded by a newer one, or by dispose(), is finalized on resolve;
     # one disposed in flight releases the drawing it left (test/view_retention.jl).
-    @test occursin(r"if \(self\._gens\[id\] !== gen\) \{\s*result\.finalize\(\);", rt)
+    @test occursin(r"if \(self\._gens\[id\] !== gen \|\| self\._embedTok\[id\] !== tok\) \{\s*result\.finalize\(\);", rt)
     @test occursin("if (self._els[id] !== el) self._releaseDrawing(id, el);", rt)
     # One permanent console tagger instead of per-embed save/restore.
     @test occursin("_tagConsole: function()", rt)
