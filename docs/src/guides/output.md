@@ -59,7 +59,7 @@ println() # hide
 | Add to a Makie layout | `sdraw!(position, plot)` | AlgebraOfGraphics and a Makie backend loaded |
 | Save through Makie | `sdraw_file(plot, path)` | AlgebraOfGraphics and a Makie backend loaded |
 
-For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases).
+For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-4cb4469b5768).
 It includes the same continuous fill/stroke legend repair as AoV's browser
 renderer, so matching fill and stroke mappings share one colour bar in saved images.
 Download the archive for your platform, verify its checksum against the release's

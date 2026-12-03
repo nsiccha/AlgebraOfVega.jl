@@ -44,6 +44,32 @@ Update recipe (bump the trio):
    template literal, regex or comment (never `String.raw`), where `<\/` reads
    the same. 7.4.0's vega-embed has three, in its source-view page template.
 
+## Static export compiler
+
+`vsave` selects Vega-Lite 6.5.0 in the maintained
+[vl-convert release `aov-legend-4cb4469b5768`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-4cb4469b5768).
+Its source commit is `4cb4469b5768bca3daee993e724fc7946d14f79e`, based on
+upstream `aceea6d5d46b9aeacf3ee824ae2d53a6fd9f9e56` (2.0.0-rc7).
+The embedded compiler is built from the same Vega-Lite source commit
+`0878c99f5afba15e10b1a34ae1109273a5acfa0a` as the browser bundle above.
+The fork's `vl-convert-vendor/LEGEND-PATCH.md` records the build procedure.
+
+The [native build run](https://github.com/nsiccha/vl-convert/actions/runs/46995967466)
+tested each platform before publishing these archives. Each archive contains
+`bin/aov-build.json` with source/compiler commits, platform, Rust version and
+the executable's SHA-256. Downloaded archives, metadata and executable hashes
+were verified on 2026-12-03 against the release's `SHA256SUMS`:
+
+| Archive | SHA-256 |
+| --- | --- |
+| `vl-convert_linux-64.zip` | `d5170b27ae2c6b888d16ab840dfed23abe94a03f673d6a38af0b3b9522053365` |
+| `vl-convert_osx-arm64.zip` | `83ddd508134bc30971e29e5bbb2239625ff15c9223cd5bb5f07627a223253f7e` |
+| `vl-convert_win-64.zip` | `ef1ee92ce40b6316f26de1ef9f1ead9938886028951bf4f9d510ba018152c765` |
+
+`.github/workflows/test.yml` pins these URLs and checksums for AoV's test matrix.
+When replacing this release, verify its compiler matches the browser repair,
+check rendered static exports, and update the CI pins and this provenance together.
+
 ## Number and time locales
 
 `locales/d3-format/{de-DE,en-US}.json` and
