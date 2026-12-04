@@ -26,30 +26,30 @@ julia = "1.10"
 [sources.AlgebraOfVega]
 path = ".."
 
+[sources.DocumenterVitepress]
+rev = "35f9df9da53662dfc20d7ee2f7dcc0d243e60073"
+url = "https://github.com/nsiccha/DocumenterVitepress.jl.git"
+
 [sources.DynamicObjects]
-rev = "83c28679ad3a40abb5f2567a11fd73d2dff1754a"
+rev = "13f0ebc0a3a7dc9632560b85d05af767f8895cc1"
 url = "https://github.com/nsiccha/DynamicObjects.jl.git"
 
 [sources.HTMX]
-rev = "4b0605eacd7596c50bfc4349690e2503c9fa5189"
+rev = "f8c2376e18e3aeab72ff20418652a1bc7a0c91e9"
 url = "https://github.com/nsiccha/HTMX.jl.git"
 
 [sources.HTMXObjects]
-rev = "e8dd909b79bbea155232113e74e384edaf5e86ff"
+rev = "c85de1fb09c8fb6268727ca77d264dad7747a1df"
 url = "https://github.com/nsiccha/HTMXObjects.jl.git"
 
-[sources.Treebars]
-rev = "99497076ee5ab0adbc97b0447f380ccffe681540"
-url = "https://github.com/nsiccha/Treebars.jl.git"
+[sources.NodeJS]
+rev = "0d6d10698fac72c61f7094bfbe4b65f67330d84c"
+url = "https://github.com/nsiccha/NodeJS.jl.git"
 
 [sources.PrecompileTools]
-url = "https://github.com/nsiccha/PrecompileTools.jl.git"
 rev = "e1198b45970f68eb507df5088696ce49684c7eff"
+url = "https://github.com/nsiccha/PrecompileTools.jl.git"
 
-[sources.NodeJS]
-url = "https://github.com/nsiccha/NodeJS.jl.git"
-rev = "0d6d10698fac72c61f7094bfbe4b65f67330d84c"
-
-[sources.DocumenterVitepress]
-url = "https://github.com/nsiccha/DocumenterVitepress.jl.git"
-rev = "35f9df9da53662dfc20d7ee2f7dcc0d243e60073"
+[sources.Treebars]
+rev = "e5f8570a8413bf32ae3446c969c7b1c40b3e0cf2"
+url = "https://github.com/nsiccha/Treebars.jl.git"

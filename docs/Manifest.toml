@@ -42,7 +42,7 @@ version = "0.1.46"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "SHA", "Statistics", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.106"
+version = "0.2.109"
 
     [deps.AlgebraOfVega.extensions]
     AlgebraOfVegaHTMXObjectsExt = "HTMXObjects"
@@ -225,11 +225,11 @@ version = "1.6.0"
 
 [[deps.DynamicObjects]]
 deps = ["Malt", "Mmap", "OrderedCollections", "PrecompileTools", "SHA", "ScopedValues", "Serialization", "Treebars"]
-git-tree-sha1 = "1d286f16d4e93bef8f41e10fbe5f74bc75f0e9b6"
-repo-rev = "83c28679ad3a40abb5f2567a11fd73d2dff1754a"
+git-tree-sha1 = "d92fbc8a489c6f2640cf77fb6c7ae50215a7c415"
+repo-rev = "13f0ebc0a3a7dc9632560b85d05af767f8895cc1"
 repo-url = "https://github.com/nsiccha/DynamicObjects.jl.git"
 uuid = "23d02862-63fe-4c6e-8fdb-1d52cbbd39d5"
-version = "0.5.54"
+version = "0.5.57"
 
     [deps.DynamicObjects.extensions]
     DataFramesArrowExt = ["Arrow", "DataFrames"]
@@ -312,19 +312,19 @@ version = "2.56.0+0"
 
 [[deps.HTMX]]
 deps = ["Markdown", "OrderedCollections", "PrecompileTools", "ScopedValues"]
-git-tree-sha1 = "9f4fb28ddf1a672e658602ad51df845e08e96e30"
-repo-rev = "4b0605eacd7596c50bfc4349690e2503c9fa5189"
+git-tree-sha1 = "9f8e5c0dbe97f5c52762929080ee3e4cd39deb1e"
+repo-rev = "f8c2376e18e3aeab72ff20418652a1bc7a0c91e9"
 repo-url = "https://github.com/nsiccha/HTMX.jl.git"
 uuid = "27f3e1ef-6ef8-44dc-9e9a-2fb23ed44e83"
-version = "1.4.5"
+version = "1.4.7"
 
 [[deps.HTMXObjects]]
-deps = ["Base64", "CodecZlib", "CommonMark", "Dates", "DynamicObjects", "HTMX", "HTTP", "IntervalSets", "JSON", "LazyArtifacts", "LibGit2", "MIMEs", "Markdown", "PrecompileTools", "REPL", "Random", "ScopedValues", "Sockets", "Tables"]
-git-tree-sha1 = "1d697c042dfb6f4b893b94ffab93dbefbce51e25"
-repo-rev = "e8dd909b79bbea155232113e74e384edaf5e86ff"
+deps = ["Base64", "CodecZlib", "CommonMark", "Dates", "DynamicObjects", "FileWatching", "HTMX", "HTTP", "IntervalSets", "JSON", "LazyArtifacts", "LibGit2", "MIMEs", "Markdown", "PrecompileTools", "REPL", "Random", "SHA", "ScopedValues", "Sockets", "Tables"]
+git-tree-sha1 = "12bc3eca8b31931973bf662642996cbb3fd72443"
+repo-rev = "c85de1fb09c8fb6268727ca77d264dad7747a1df"
 repo-url = "https://github.com/nsiccha/HTMXObjects.jl.git"
 uuid = "b12ef442-5798-4353-80f3-9562b03a0cb6"
-version = "0.1.220"
+version = "0.1.232"
 weakdeps = ["Treebars"]
 
     [deps.HTMXObjects.extensions]
@@ -861,11 +861,11 @@ version = "0.11.3"
 
 [[deps.Treebars]]
 deps = ["Dates", "JSON", "OrderedCollections", "PrecompileTools"]
-git-tree-sha1 = "f0e0fd5f93798679f5a3a8e3b0f74913afc1c69c"
-repo-rev = "99497076ee5ab0adbc97b0447f380ccffe681540"
+git-tree-sha1 = "d86665da38178d90a23232196584e4a30c2917f2"
+repo-rev = "e5f8570a8413bf32ae3446c969c7b1c40b3e0cf2"
 repo-url = "https://github.com/nsiccha/Treebars.jl.git"
 uuid = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
-version = "0.1.7"
+version = "0.1.12"
 
     [deps.Treebars.extensions]
     HTMXObjectsExt = ["HTMXObjects", "HTTP"]
