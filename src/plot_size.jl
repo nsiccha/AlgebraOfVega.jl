@@ -110,8 +110,9 @@ _size_is_discrete(ch) = !isnothing(ch) && get(ch, "type", nothing) in _SIZE_DISC
 # Estimate a panel's length along one axis. Precedence:
 #   1. an explicit numeric `width`/`height` on the panel;
 #   2. a discrete (nominal/ordinal) positional channel → n_categories × step;
-#   3. Vega-Lite's continuous default (200).
-function _size_panel_length(panel::Dict, dim_key::String, pos_ch::String, rows, step::Float64)
+#   3. the configured continuous length (Vega-Lite defaults to 200).
+function _size_panel_length(panel::Dict, dim_key::String, pos_ch::String, rows,
+                            step::Float64, continuous::Float64)
     explicit = _as_number(get(panel, dim_key, nothing))
     isnothing(explicit) || return Float64(explicit)
     ch = _size_positional_channel(panel, pos_ch)
@@ -119,7 +120,7 @@ function _size_panel_length(panel::Dict, dim_key::String, pos_ch::String, rows, 
         n = _size_field_cardinality(rows, ch["field"])
         n > 0 && return n * step
     end
-    _VL_CONTINUOUS_LEN
+    continuous
 end
 
 # Resolve the panel grid: how many rows (stacked vertically → height) and
@@ -156,6 +157,17 @@ end
 # itself (encoding-shorthand facet, or a plain single view).
 _size_panel(spec::Dict) = something(_as_dict(get(spec, "spec", nothing)), spec)
 
+# Composition children inherit data and the figure's config. Materialize only
+# that context in a shallow copy: estimates never write to the caller's spec,
+# and a child's own data (including empty data) takes precedence.
+function _size_child(child::AbstractDict, parent::Dict)
+    effective = Dict{String,Any}(string(k) => v for (k, v) in child)
+    for key in ("data", "config")
+        !haskey(effective, key) && haskey(parent, key) && (effective[key] = parent[key])
+    end
+    plot_size(effective)
+end
+
 """
     plot_size(spec) → (; width, height)
 
@@ -171,10 +183,10 @@ function plot_size(spec::AbstractDict)
     # panel heights, so the max height is the figure height; widths add.
     children = get(top, "hconcat", nothing)
     if children isa AbstractVector && !isempty(children)
-        sizes = [plot_size(c) for c in children if c isa AbstractDict]
+        sizes = [_size_child(c, top) for c in children if c isa AbstractDict]
         isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
         sp = _as_number(get(top, "spacing", nothing))
-        sp = isnothing(sp) ? _size_cfg(top, ("config", "compose", "spacing"), _VL_FACET_SPACING) : Float64(sp)
+        sp = isnothing(sp) ? _size_cfg(top, ("config", "concat", "spacing"), _VL_FACET_SPACING) : Float64(sp)
         width = sum(s.width for s in sizes) + (length(sizes) - 1) * sp
         height = maximum(s.height for s in sizes) + (haskey(top, "title") ? _SIZE_TITLE_OVERHEAD : 0.0)
         return (; width = Float64(width), height = Float64(height))
@@ -182,7 +194,7 @@ function plot_size(spec::AbstractDict)
     # A `vconcat` stack: panels one above the other, one width.
     stacked = get(top, "vconcat", nothing)
     if stacked isa AbstractVector && !isempty(stacked)
-        sizes = [plot_size(c) for c in stacked if c isa AbstractDict]
+        sizes = [_size_child(c, top) for c in stacked if c isa AbstractDict]
         isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
         sp = _as_number(get(top, "spacing", nothing))
         sp = isnothing(sp) ? _size_cfg(top, ("config", "concat", "spacing"), _VL_FACET_SPACING) : Float64(sp)
@@ -195,7 +207,7 @@ function plot_size(spec::AbstractDict)
     # own size).
     wrapped = get(top, "concat", nothing)
     if wrapped isa AbstractVector && !isempty(wrapped)
-        sizes = [plot_size(c) for c in wrapped if c isa AbstractDict]
+        sizes = [_size_child(c, top) for c in wrapped if c isa AbstractDict]
         isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
         n = length(sizes)
         c = _as_number(get(top, "columns", nothing))
@@ -218,8 +230,10 @@ function plot_size(spec::AbstractDict)
     n_rows, n_cols, faceted = _size_facet_grid(top, rows)
     panel = _size_panel(top)
 
-    panel_h = _size_panel_length(panel, "height", "y", rows, step)
-    panel_w = _size_panel_length(panel, "width",  "x", rows, step)
+    panel_h = _size_panel_length(panel, "height", "y", rows, step,
+        _size_cfg(top, ("config", "view", "continuousHeight"), _VL_CONTINUOUS_LEN))
+    panel_w = _size_panel_length(panel, "width", "x", rows, step,
+        _size_cfg(top, ("config", "view", "continuousWidth"), _VL_CONTINUOUS_LEN))
 
     height = n_rows * panel_h + max(n_rows - 1, 0) * spacing + _SIZE_AXIS_OVERHEAD
     width  = n_cols * panel_w + max(n_cols - 1, 0) * spacing + _SIZE_AXIS_OVERHEAD
