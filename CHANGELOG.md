@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.110
+
+- `sdraw`, `sdraw_file` and `sdraw!` draw four Vega-Lite spellings that
+  AlgebraOfGraphics spells differently, and refuse three it cannot draw, with
+  an `ArgumentError` that points to `vdraw` and `vsave`. Before, each failed
+  inside AlgebraOfGraphics or Makie, and nine gallery examples had no static
+  PNG.
+  - `mapping(:x, :y, color=:value) * visual(Heatmap)` draws as AoG's
+    `mapping(:x, :y, :value)`. A `Heatmap` with no value column is refused.
+  - `visual(Band)` with only x and y draws an area filled from Vega-Lite's
+    baseline: 0 when the y values span it, otherwise their minimum. A
+    `stack` on `y` in a `config(encoding=…)` override is refused.
+  - `mapping(:value; y=:level) * density()` (a ridgeline) draws one `row=`
+    panel per level, each curve over that level's own range. A ridgeline
+    layered with other marks (a raincloud) is refused.
+  - `visual(Scatter; filled=false)` draws hollow markers outlined in the
+    marker's colour; a `color=` mapping colours the outlines.
+    `filled=true` is Makie's default.
+
 ## 0.2.109
 
 - `with_plot_caption(nothing, caption; plot_id, texts)` draws the figure of a

@@ -333,14 +333,24 @@ function _fix_visual_attrs(layer::Layer)
     vis = extract_visual(layer)
     isnothing(vis) && return layer
     scatter = vis.plottype <: Scatter
-    t = _map_visuals(v -> _fix_visual(v, scatter), layer.transformation)
-    t === layer.transformation && return layer
-    Layer(t, layer.data, layer.positional, layer.named)
+    mapped_color = haskey(layer.named, :color)
+    t = _map_visuals(v -> _fix_visual(v, scatter, mapped_color), layer.transformation)
+    # A hollow marker's colour mapping colours its outline (Vega-Lite's stroke).
+    hollow = scatter && mapped_color && get(vis.attributes, :filled, true) === false
+    t === layer.transformation && !hollow && return layer
+    named = hollow ? _renamed_named(layer, :color => :strokecolor) : layer.named
+    Layer(t, layer.data, layer.positional, named)
+end
+
+# The layer's named mappings with one key renamed (`:color => :strokecolor`).
+function _renamed_named(l::Layer, (from, to)::Pair{Symbol,Symbol})
+    m = AlgebraOfVega.mapping(; ((k === from ? to : k) => v for (k, v) in pairs(l.named))...)
+    m.named
 end
 
 # One `visual(...)` term with its VL-style attributes renamed; the term itself
 # when nothing needs it.
-function _fix_visual(vis::Visual, scatter::Bool)
+function _fix_visual(vis::Visual, scatter::Bool, mapped_color::Bool=false)
     attrs = Dict(pairs(vis.attributes))
     changed = false
     for k in (:color, :strokecolor)
@@ -348,6 +358,19 @@ function _fix_visual(vis::Visual, scatter::Bool)
             attrs[k] = _static_color(:ink)
             changed = true
         end
+    end
+    # Vega-Lite's `filled` (AoV's Scatter mark is filled, as Makie's is). Makie has
+    # no such attribute: a filled marker is its default, and a hollow one is a
+    # transparent fill with the marker's colour (fixed, or the theme's
+    # `markercolor`) on a 1 px outline, Vega's default symbol stroke. A colour
+    # mapping goes to the outline (`_fix_visual_attrs`).
+    if scatter && haskey(attrs, :filled)
+        if pop!(attrs, :filled) === false
+            mapped_color || get!(attrs, :strokecolor, something(get(attrs, :color, nothing), _static_marker_color()))
+            attrs[:color] = :transparent
+            get!(attrs, :strokewidth, 1)
+        end
+        changed = true
     end
     if haskey(attrs, :size) && !haskey(attrs, :markersize)
         v = pop!(attrs, :size)
@@ -379,6 +402,8 @@ end
 # is already a Makie colour.
 _static_color(color) = color === :ink ? _static_text_color() : color
 function _static_text_color end
+# The colour Makie gives an unmapped marker: the active theme's `markercolor`.
+function _static_marker_color end
 
 # Resolve before converting analyses, so a ribbon's fixed colour takes the
 # same destination surface as an ordinary visual. Never edit the authored layer.
@@ -460,9 +485,105 @@ function _convert_single_layer(l::Layer)
     isnothing(area) || error(
         "sdraw does not support $(_map_term(area)) — a map has no Makie analogue in AlgebraOfVega; use vdraw for this plot type, or vsave(spec, path) for a PDF/SVG/PNG file of it")
     a = _get_analysis(l)
-    isnothing(a) && return _fix_visual_attrs(_without_ref_text(l))
-    _aog_from_analysis(a, l)
+    isnothing(a) || return _aog_from_analysis(a, l)
+    _fix_visual_attrs(_area_band(_heatmap_values(_ridgeline_rows(_without_ref_text(l)))))
 end
+
+const _STATIC_REFUSAL_TAIL = "use vdraw for this plot, or vsave(spec, path) for a PDF/SVG/PNG file of it."
+
+# A layer whose transformation is `visual(...)` terms only (no analysis).
+_only_visuals(::Visual) = true
+_only_visuals(t::ComposedFunction) = _only_visuals(t.outer) && _only_visuals(t.inner)
+_only_visuals(t) = t === identity
+
+_plain_mark(l::Layer, ::Type{T}) where {T} =
+    _only_visuals(l.transformation) && (vis = extract_visual(l); !isnothing(vis) && vis.plottype <: T)
+
+# AlgebraOfGraphics draws a `Heatmap` from three positional columns (x, y and the
+# cell's value). AoV also takes the value as `color=`, as Vega-Lite spells it
+# (`mapping(:month, :city, color=:temp)`); it becomes the third positional here.
+function _heatmap_values(l::Layer)
+    (length(l.positional) == 2 && _plain_mark(l, Heatmap)) || return l
+    haskey(l.named, :color) || throw(ArgumentError(
+        "sdraw: a `Heatmap` needs a value for each cell: map it with `color=` or a third positional column " *
+        "(`mapping(x, y, value)`), or count points with `histogram()`. A cell colour that only a Vega-Lite " *
+        "`config(encoding=…)` override sets (binning, a `count` aggregate) has no Makie analogue; " *
+        _STATIC_REFUSAL_TAIL))
+    named = [k => v for (k, v) in pairs(l.named) if k !== :color]
+    m = AlgebraOfVega.mapping(l.positional..., l.named[:color]; named...)
+    Layer(l.transformation, l.data, m.positional, m.named)
+end
+
+# A `Band` given x and y alone is the area Vega-Lite draws for it, filled from the
+# y scale's baseline: zero when the domain holds it, else the domain's minimum
+# (Vega-Lite's compiled `y2`, `inrange(0, domain('y')) ? 0 : domain('y')[0]`).
+# Makie's `band` takes both edges, so the layer gets that baseline as its lower
+# edge, one value for all its rows (the y scale is shared across facet panels).
+const _AREA_BASELINE = "__aov_area_baseline__"
+
+_is_area(l::Layer) = length(l.positional) == 2 && _plain_mark(l, Band)
+
+function _area_band(l::Layer)
+    _is_area(l) || return l
+    tbl = extract_data(l)
+    y = l.positional[2]
+    field = Symbol(_field_name(y))
+    (isnothing(tbl) || is_pregrouped(l) || !(field in Tables.columnnames(tbl))) && throw(ArgumentError(
+        "sdraw: an area (`visual(Band)` with x and y) reads its y column from the layer's table to find the " *
+        "baseline it fills from, and this layer has none; give both edges (`mapping(x, lower, upper)`), or " *
+        _STATIC_REFUSAL_TAIL))
+    ys = Tables.getcolumn(tbl, field)
+    vals = [float(v) for v in ys if v isa Real && isfinite(v)]
+    lo, hi = isempty(vals) ? (0.0, 0.0) : extrema(vals)
+    base = lo <= 0 <= hi ? 0.0 : lo
+    cols = merge(Tables.columntable(tbl), NamedTuple{(Symbol(_AREA_BASELINE),)}((fill(base, length(ys)),)))
+    m = AlgebraOfVega.mapping(l.positional[1], _labeled_aog_field(_AREA_BASELINE, _field_label(y)), y;
+        pairs(l.named)...)
+    Layer(l.transformation, Columns(cols), m.positional, m.named)
+end
+
+# A stacked area (`stack` on y in a `config(encoding=…)` override, the spec's own or
+# a summand's) stacks in Vega-Lite; Makie's `band` does not, and AoV draws no stack
+# itself, so the static path refuses it rather than draw the areas overlapping.
+_y_stacks(_) = false
+function _y_stacks(enc::AbstractDict)
+    y = _as_dict(get(enc, "y", get(enc, :y, nothing)))
+    isnothing(y) && return false
+    s = get(y, "stack", get(y, :stack, nothing))
+    !(isnothing(s) || s === false)
+end
+
+function _sdraw_check(v::VegaSpec)
+    cfg_stack = !isnothing(v.config) && _y_stacks(_as_dict(get(v.config.properties, :encoding, nothing)))
+    for (i, l) in enumerate(something(_spec_layers_or_nothing(v.drawable), []))
+        l isa Layer && _is_area(l) || continue
+        (cfg_stack || (i <= length(v.layer_encodings) && _y_stacks(_as_dict(v.layer_encodings[i])))) &&
+            throw(ArgumentError("sdraw: a stacked area (`visual(Band)` with x and y, and `stack` in a " *
+                "`config(encoding=…)` override) has no Makie analogue in AlgebraOfVega yet; " * _STATIC_REFUSAL_TAIL))
+    end
+end
+
+# `y=` on `density()` is AoV's ridgeline: one panel per level, each curve over its
+# level's own [min, max] (`density_to_vl`). AlgebraOfGraphics draws it as a `row=`
+# facet with per-group data limits (`datalimits=extrema`, unless one is given).
+_is_ridgeline(l::Layer) = haskey(l.named, :y) && !isnothing(extract_transformation(l, DensityAnalysis))
+
+function _ridgeline_rows(l::Layer)
+    _is_ridgeline(l) || return l
+    _warn_ridgeline_facets(l)
+    named = [(k === :y ? :row : k) => v for (k, v) in pairs(l.named) if !(k in (:col, :row, :layout))]
+    m = AlgebraOfVega.mapping(l.positional...; named...)
+    Layer(_per_group_extent(l.transformation), l.data, m.positional, m.named)
+end
+
+_per_group_extent(a::DensityAnalysis) = a.datalimits isa Automatic ?
+    DensityAnalysis(; datalimits=extrema, npoints=a.npoints, kernel=a.kernel, bandwidth=a.bandwidth,
+        direction=a.direction) : a
+function _per_group_extent(t::ComposedFunction)
+    outer, inner = _per_group_extent(t.outer), _per_group_extent(t.inner)
+    outer === t.outer && inner === t.inner ? t : outer ∘ inner
+end
+_per_group_extent(t) = t
 
 # A reference line's or period's `text` mapping names it in the browser
 # (src/ref_labels.jl); Makie's `vlines`/`vspan`/`hlines`/`hspan` have no text,
@@ -478,6 +599,12 @@ end
 
 function _to_aog_drawable(layers::Layers)
     converted = map(_convert_single_layer, layers.layers)
+    # Beside a ridgeline, Vega-Lite draws the other marks inside each level's panel
+    # (`_faceted_layers_to_vl`: jittered points, a box plot along x — a raincloud).
+    any(_is_ridgeline, layers.layers) && !all(l -> !isnothing(extract_transformation(l, DensityAnalysis)), layers.layers) &&
+        throw(ArgumentError("sdraw does not support a ridgeline `density()` (`y=`) layered with other marks " *
+            "(a raincloud): Vega-Lite draws them inside each level's panel, which has no Makie analogue in " *
+            "AlgebraOfVega yet; " * _STATIC_REFUSAL_TAIL))
     result = nothing
     for c in converted
         result = isnothing(result) ? c : result + c

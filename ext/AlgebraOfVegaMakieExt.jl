@@ -57,6 +57,8 @@ AlgebraOfVega._selector(::typeof(AoG.direct)) = AlgebraOfVega.direct
 
 # The theme-following `:ink` on the static path: the active Makie theme's text colour.
 AlgebraOfVega._static_text_color() = Makie.to_value(Makie.theme(:textcolor; default=:black))
+# An unmapped marker's colour: the active Makie theme's `markercolor`.
+AlgebraOfVega._static_marker_color() = Makie.to_value(Makie.theme(:markercolor; default=:black))
 
 function AlgebraOfVega._static_background(position, axis)
     if position isa Union{Makie.Axis,Makie.Axis3}
