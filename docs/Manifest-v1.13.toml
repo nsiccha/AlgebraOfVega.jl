@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "030ee9e87bb8bdf08bb4244066a3578cf03a6b49"
+project_hash = "4cf1c969a77a0c357da8e0cfbd60f627f9281924"
 
 [[deps.ANSIColoredPrinters]]
 git-tree-sha1 = "574baf8110975760d391c710b6341da1afa48d8c"
@@ -45,7 +45,7 @@ version = "0.1.46"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "SHA", "Statistics", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.106"
+version = "0.2.109"
 
     [deps.AlgebraOfVega.extensions]
     AlgebraOfVegaHTMXObjectsExt = "HTMXObjects"
@@ -968,11 +968,11 @@ version = "0.11.3"
 
 [[deps.Treebars]]
 deps = ["Dates", "JSON", "OrderedCollections", "PrecompileTools"]
-git-tree-sha1 = "f0e0fd5f93798679f5a3a8e3b0f74913afc1c69c"
-repo-rev = "99497076ee5ab0adbc97b0447f380ccffe681540"
+git-tree-sha1 = "d86665da38178d90a23232196584e4a30c2917f2"
+repo-rev = "e5f8570a8413bf32ae3446c969c7b1c40b3e0cf2"
 repo-url = "https://github.com/nsiccha/Treebars.jl.git"
 uuid = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
-version = "0.1.7"
+version = "0.1.12"
 
     [deps.Treebars.extensions]
     HTMXObjectsExt = ["HTMXObjects", "HTTP"]
