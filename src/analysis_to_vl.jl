@@ -825,6 +825,16 @@ makes it correct everywhere else.
 """
 _unstack_area!(encoding::Dict{String,Any}) = (encoding["y"]["stack"] = nothing; encoding)
 
+# Ridgeline: `y=` on `density()` already claims the facet operator (one panel per
+# level). Vega-Lite cannot nest two facet operators, so a sibling col=/row=/layout=
+# has nowhere to go; say so instead of dropping it silently. The static path
+# (`_ridgeline_rows`) draws the same panels and drops the same facets.
+function _warn_ridgeline_facets(layer::Layer)
+    dropped = [k for k in (:col, :row, :layout) if haskey(layer.named, k)]
+    isempty(dropped) && return nothing
+    @warn "AlgebraOfVega: density() ignores $(join(("`$k=`" for k in dropped), ", ")) when `y=$(_field_name(layer.named[:y]))` is given — `y=` already claims the facet operator (one panel per level) and Vega-Lite cannot nest two. Drop `y=` to facet by the other channel instead." maxlog=1
+end
+
 function density_to_vl(layer::Layer; is_sublayer=false)
     table = extract_data(layer)
     x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
@@ -847,13 +857,7 @@ function density_to_vl(layer::Layer; is_sublayer=false)
     end
 
     if !isnothing(y_field)
-        # Ridgeline: `y=` already claims the facet operator (wrap form, columns=1).
-        # VL cannot nest two facet operators, so a sibling col=/row=/layout= has
-        # nowhere to go — say so instead of dropping it silently.
-        if !isempty(facet)
-            dropped = join(("`$k=`" for k in (:col, :row, :layout) if haskey(layer.named, k)), ", ")
-            @warn "AlgebraOfVega: density() ignores $dropped when `y=$y_field` is given — `y=` already claims the facet operator (one panel per level) and Vega-Lite cannot nest two. Drop `y=` to facet by the other channel instead." maxlog=1
-        end
+        _warn_ridgeline_facets(layer)
         # Julia-side KDE, one curve per ridgeline level. The VL `density` transform
         # this replaces was NOT merely coarse here — it was wrong: with a single
         # inner sublayer Vega-Lite hoists the transform above the facet split, and
