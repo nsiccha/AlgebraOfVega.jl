@@ -53,7 +53,7 @@ julia = "1.10"
 
 [sources.CairoMakie]
 url = "https://github.com/nsiccha/Makie.jl.git"
-rev = "5eb5e557bf9c987d4556ae2a13e0d7933ae2ae16"
+rev = "967f037ab60d95f75f7900a6f480c6a4cf355204"
 subdir = "CairoMakie"
 
 [sources.Cairo_jll]
@@ -62,7 +62,7 @@ rev = "37c9bc74c9c935164913e0f9046e54ead03a6356"
 
 [sources.ComputePipeline]
 url = "https://github.com/nsiccha/Makie.jl.git"
-rev = "5eb5e557bf9c987d4556ae2a13e0d7933ae2ae16"
+rev = "967f037ab60d95f75f7900a6f480c6a4cf355204"
 subdir = "ComputePipeline"
 
 [sources.FreeType]
@@ -95,7 +95,7 @@ rev = "7841f72457d7438b08a0fda19d96a1f351beca3a"
 
 [sources.Makie]
 url = "https://github.com/nsiccha/Makie.jl.git"
-rev = "5eb5e557bf9c987d4556ae2a13e0d7933ae2ae16"
+rev = "967f037ab60d95f75f7900a6f480c6a4cf355204"
 subdir = "Makie"
 
 [sources.OpenBLASConsistentFPCSR_jll]

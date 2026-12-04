@@ -92,7 +92,7 @@ version = "0.13.2"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "SHA", "Statistics", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.109"
+version = "0.2.110"
 weakdeps = ["AlgebraOfGraphics", "Makie"]
 
     [deps.AlgebraOfVega.extensions]
@@ -179,8 +179,8 @@ version = "1.1.1"
 
 [[deps.CairoMakie]]
 deps = ["CRC32c", "Cairo", "Cairo_jll", "Colors", "FileIO", "FreeType", "FreeType2_jll", "GeometryBasics", "LinearAlgebra", "Makie", "PrecompileTools"]
-git-tree-sha1 = "b3036a5041eb4b8bd3a031777eeccefaf00193ec"
-repo-rev = "5eb5e557bf9c987d4556ae2a13e0d7933ae2ae16"
+git-tree-sha1 = "71fbc24ce0e7c3301e5a06e80b3845435e237a6f"
+repo-rev = "967f037ab60d95f75f7900a6f480c6a4cf355204"
 repo-subdir = "CairoMakie"
 repo-url = "https://github.com/nsiccha/Makie.jl.git"
 uuid = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
@@ -293,7 +293,7 @@ weakdeps = ["InverseFunctions"]
 [[deps.ComputePipeline]]
 deps = ["Observables", "Preferences"]
 git-tree-sha1 = "17567ab4f6967053b75eef107e7c0a252f498923"
-repo-rev = "5eb5e557bf9c987d4556ae2a13e0d7933ae2ae16"
+repo-rev = "967f037ab60d95f75f7900a6f480c6a4cf355204"
 repo-subdir = "ComputePipeline"
 repo-url = "https://github.com/nsiccha/Makie.jl.git"
 uuid = "95dc2771-c249-4cd0-9c9f-1f3b4330693c"
@@ -1034,8 +1034,8 @@ version = "0.5.17"
 
 [[deps.Makie]]
 deps = ["Animations", "Artifacts", "Base64", "CRC32c", "ColorBrewer", "ColorSchemes", "ColorTypes", "Colors", "ComputePipeline", "Contour", "Dates", "DelaunayTriangulation", "Distributions", "DocStringExtensions", "Downloads", "FFMPEG_jll", "FFTA", "FastInterpolations", "FileIO", "FixedPointNumbers", "Format", "FreeType", "FreeTypeAbstraction", "GeometryBasics", "GridLayoutBase", "ImageBase", "ImageIO", "InteractiveUtils", "Interpolations", "IntervalSets", "InverseFunctions", "Isoband", "KernelDensity", "LaTeXStrings", "LinearAlgebra", "MacroTools", "Markdown", "MathTeXEngine", "Observables", "OffsetArrays", "PNGFiles", "Packing", "PlotUtils", "PolygonOps", "PrecompileTools", "Printf", "REPL", "Random", "RelocatableFolders", "Scratch", "ShaderAbstractions", "SignedDistanceFields", "SparseArrays", "Statistics", "StatsBase", "StatsFuns", "StructArrays", "TriplotBase", "UnicodeFun", "Unitful"]
-git-tree-sha1 = "bb1800cebaed9abac7a7426538c9030fa4316b1f"
-repo-rev = "5eb5e557bf9c987d4556ae2a13e0d7933ae2ae16"
+git-tree-sha1 = "43ce76a7a20b8fd48b22411a39da7a527e3949cc"
+repo-rev = "967f037ab60d95f75f7900a6f480c6a4cf355204"
 repo-subdir = "Makie"
 repo-url = "https://github.com/nsiccha/Makie.jl.git"
 uuid = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
