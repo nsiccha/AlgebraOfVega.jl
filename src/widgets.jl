@@ -12,6 +12,7 @@ Returns an HTMX `h.div` node with flex-wrap layout.
 - `width`, `height`: per-plot dimensions
 """
 function ecdf_grid(table, columns; group=nothing, width=250, height=180)
+    table = Tables.columns(table)
     plots = map(columns) do col
         vals = Tables.getcolumn(table, col)
         if !isnothing(group)

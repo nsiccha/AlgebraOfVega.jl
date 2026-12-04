@@ -80,8 +80,11 @@ _cell_value_missing(v::Number) = !isfinite(v)
 function _cell_category_order(sel, cats)
     order = _selector_sort(sel)
     present = unique(c for c in cats if !_cell_value_missing(c))
-    isnothing(order) || return Any[[c for c in order if any(isequal(c), present)];
-                                   [c for c in present if !any(isequal(c), order)]]
+    if !isnothing(order)
+        present_set, ordered_set = Set(present), Set(order)
+        return Any[[c for c in order if c in present_set];
+                   [c for c in present if c ∉ ordered_set]]
+    end
     try
         sort!(Any[present...])
     catch
@@ -119,6 +122,12 @@ function _cell_parts(layer, field::String)
     isnothing(val) || val in cols || throw(ArgumentError("cell_charts: the data has no column $(repr(val))."))
     numeric = !isnothing(val) && Base.nonmissingtype(eltype(Tables.getcolumn(t, val))) <: Real
     cats = _cell_category_order(first(pos), Tables.getcolumn(t, cat))
+    # Index the shared order once, then visit only categories present in a cell.
+    # Keep repeated authored entries too, matching the order above exactly.
+    cat_indices = Dict{Any,Vector{Int}}()
+    for (i, c) in enumerate(cats)
+        push!(get!(cat_indices, c, Int[]), i)
+    end
     for (k, rs) in rows
         sums = Dict{Any,Float64}()
         for r in rs
@@ -128,7 +137,12 @@ function _cell_parts(layer, field::String)
             _cell_value_missing(v) && continue
             sums[c] = get(sums, c, 0.0) + Float64(v)
         end
-        parts[k] = Pair{Any,Float64}[c => sums[c] for c in cats if haskey(sums, c)]
+        indices = Int[]
+        for c in keys(sums)
+            append!(indices, cat_indices[c])
+        end
+        sort!(indices)
+        parts[k] = Pair{Any,Float64}[cats[i] => sums[cats[i]] for i in indices]
     end
     totals = Dict{Any,Float64}(k => sum(last, p; init=0.0) for (k, p) in parts)
     order, rows, parts, totals
@@ -201,7 +215,7 @@ the column's header cell.
 """
 function _cell_column(spec, scales=nothing; id=nothing, axis::Bool=true)
     v = spec isa VegaSpec ? spec : vlspec(spec)
-    layers = _cell_layers(v.drawable)
+    layers = _cell_layers(_resolve_column_selectors(v.drawable))
     field = _cell_key_field(layers)
     props = isnothing(v.config) ? Dict{Symbol,Any}() : v.config.properties
     haskey(props, :frame) && throw(ArgumentError(
