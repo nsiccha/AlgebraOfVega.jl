@@ -1829,7 +1829,7 @@ function _map_area_to_vl(a::MapAreaAnalysis, layer::Layer)
         Symbol(f) in Tables.columnnames(table) || throw(ArgumentError(
             "$term: the data table has no column \"$f\" mapped to `$name` (columns: $(join(Tables.columnnames(table), ", ")))."))
         enc = selector_to_field(sel)
-        enc["type"] = vl_type(Tables.getcolumn(table, Symbol(f)))
+        _infer_enc_type!(enc, table)
         encoding[ch] = enc
         f in fields || push!(fields, f)
         _is_tooltip_label(get(labels, f, nothing), f) || (labels[f] = get(enc, "title", nothing))
