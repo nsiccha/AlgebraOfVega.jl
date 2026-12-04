@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.109
+
+- `with_plot_caption(nothing, caption; plot_id, texts)` draws the figure of a
+  plot with nothing to draw, so a spec builder that returns `nothing` when it
+  has no usable rows passes that straight through. The figure keeps its
+  caption (title, short summary, "More" text), `id` and number in a `numbered`
+  document, and shows the `no_data` text ("(no data available)", German
+  "(keine Daten verfügbar)") where the plot would be, in the browser and in
+  the Markdown view. It has no downloads and no "Show data" preview; Share
+  and `extra_actions` stay. The plot's other keywords are accepted and change
+  nothing, so one call site draws either state. Before, `nothing` drew an
+  Export menu and a data preview for a plot that did not exist, and said
+  nothing about the missing data. A spec with zero rows is still drawn as a
+  plot.
+
 ## 0.2.108
 
 - Grouped point, gradient and dot intervals use their declared colour domain
