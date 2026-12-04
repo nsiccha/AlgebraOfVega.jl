@@ -1026,32 +1026,76 @@ _log_tick_values(lo, hi) = log10(hi) - log10(lo) <= 2 ? _LOG_TICKS_125 : _LOG_TI
 # reads (its own inline `data.values`, else the nearest ancestor's; `nothing`
 # for rows read from an address), grouped by the scale they share, as
 # `_shared_scale_groups` groups them.
-_shared_scale_units(spec, ch) = _collect_scale_units!(Vector{Any}[Any[]], 1, spec, ch, nothing)
-_collect_scale_units!(groups, g, _, ch, rows) = groups
-function _collect_scale_units!(groups, g, node::Dict, ch, rows)
+_shared_scale_units(spec, ch; predicate=e -> get(e, "type", nothing) == "quantitative") =
+    _collect_scale_units!(Vector{Any}[Any[]], 1, spec, ch, nothing, predicate)
+_collect_scale_units!(groups, g, _, ch, rows, predicate) = groups
+function _collect_scale_units!(groups, g, node::Dict, ch, rows, predicate)
     data = get(node, "data", nothing)
     if data isa Dict
         rows = haskey(data, "values") && data["values"] isa AbstractVector ? data["values"] : nothing
     end
     enc = get(node, "encoding", nothing)
     c = enc isa Dict ? get(enc, ch, nothing) : nothing
-    c isa Dict && get(c, "type", nothing) == "quantitative" && push!(groups[g], (c, node, rows))
+    c isa Dict && predicate(c) && push!(groups[g], (c, node, rows))
     resolve = get(node, "resolve", nothing)
     scale_resolve = resolve isa Dict ? get(resolve, "scale", nothing) : nothing
     mode = scale_resolve isa Dict ? get(scale_resolve, ch, nothing) : nothing
     layers = get(node, "layer", nothing)
     layers isa AbstractVector && for sub in layers
-        _collect_scale_units!(groups, mode == "independent" ? (push!(groups, Any[]); length(groups)) : g, sub, ch, rows)
+        _collect_scale_units!(groups, mode == "independent" ? (push!(groups, Any[]); length(groups)) : g, sub, ch, rows, predicate)
     end
-    _collect_scale_units!(groups, g, get(node, "spec", nothing), ch, rows)
+    _collect_scale_units!(groups, g, get(node, "spec", nothing), ch, rows, predicate)
     for key in ("hconcat", "vconcat", "concat")
         views = get(node, key, nothing)
         views isa AbstractVector || continue
         for sub in views
-            _collect_scale_units!(groups, mode == "shared" ? g : (push!(groups, Any[]); length(groups)), sub, ch, rows)
+            _collect_scale_units!(groups, mode == "shared" ? g : (push!(groups, Any[]); length(groups)), sub, ch, rows, predicate)
         end
     end
     groups
+end
+
+# VL infers an offset's order from colour on the rules, but from its rows on
+# the fixed-white median. Give those layers one order after all configuration
+# has reached them. Only offsets produced by the interval helpers get defaults.
+function _apply_interval_offset_order!(spec)
+    for ch in ("xOffset", "yOffset"), group in _shared_scale_units(spec, ch; predicate=Returns(true))
+        authored = Dict{Any,Any}()
+        colors = Dict{Any,Any}()
+        for (off, unit, _) in group
+            field = get(off, "field", nothing)
+            isnothing(field) && continue
+            order = _interval_encoding_order(off)
+            isnothing(order) || get!(authored, field, order)
+            color = get(unit["encoding"], "color", nothing)
+            color isa Dict && get(color, "field", nothing) == field || continue
+            _color_kind(color) === :categorical || continue
+            order = _interval_encoding_order(color)
+            isnothing(order) || get!(colors, field, order)
+        end
+        for (off, _, _) in group
+            pop!(off, _AOV_INTERVAL_OFFSET, false) || continue
+            isnothing(_interval_encoding_order(off)) || continue
+            field = get(off, "field", nothing)
+            isnothing(field) && continue
+            get(off, "type", nothing) in ("nominal", "ordinal") || continue
+            get(off, "scale", true) === nothing && continue
+            order = get(authored, field, get(colors, field, (; sort="ascending")))
+            if haskey(order, :domain)
+                get!(off, "scale", Dict{String,Any}())["domain"] = _owned_copy(order.domain)
+            else
+                off["sort"] = _owned_copy(order.sort)
+            end
+        end
+    end
+    spec
+end
+
+function _interval_encoding_order(enc)
+    scale = get(enc, "scale", nothing)
+    scale isa Dict && haskey(scale, "domain") && return (; domain=scale["domain"])
+    haskey(enc, "sort") && return (; sort=enc["sort"])
+    nothing
 end
 
 # Facet-densifier pad reuse: `_densify_facet_sort!` pads via the shared
@@ -3321,7 +3365,7 @@ _finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_pan
 # Log tick values and tick counts, again once a ribbon's interval drawing is
 # built (it gets x encodings of its own); every pass keeps what is set.
 _apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
-_apply_finish_defaults!(spec) = _apply_tooltip_time!(_apply_finish_defaults_inner!(spec))
+_apply_finish_defaults!(spec) = _apply_tooltip_time!(_apply_interval_offset_order!(_apply_finish_defaults_inner!(spec)))
 _apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_domain_filters!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec))))))))))
 
 # Half a legend label's width. Vega expressions cannot measure text, so it counts

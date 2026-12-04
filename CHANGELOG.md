@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.108
+
+- Grouped point, gradient and dot intervals use their declared colour domain
+  for otherwise unspecified offsets in both orientations. Their rules and
+  median points share one order without Vega-Lite's conflicting-sort warning.
+  Explicit offset sorts/domains take precedence; other dodge fields default
+  to ascending order. Declared but absent colour categories retain their slots.
+
 ## 0.2.107
 
 - Table column names containing dots, brackets, quotes or backslashes remain
