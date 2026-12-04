@@ -206,6 +206,9 @@
        button state. */
     .aov-data-preview[data-mode="pretty"] > [data-view="raw"] { display: none; }
     .aov-data-preview[data-mode="raw"]    > [data-view="pretty"] { display: none; }
+    /* A captioned figure with nothing to draw (`with_plot_caption(nothing, …)`):
+       its note stands where the plot would, in the page's muted text colour. */
+    .aov-no-data { margin: 0.75rem 0; color: var(--pico-muted-color, inherit); }
     /* A data table's frame (the runtime's `_frameTables`). A table wider than
        its place scrolls here, and the page keeps its width. The overflow alone
        would still widen a grid or flex column around the figure, whose minimum

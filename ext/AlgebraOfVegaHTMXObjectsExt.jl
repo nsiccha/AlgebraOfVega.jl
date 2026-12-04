@@ -158,12 +158,7 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
                             id::Union{Nothing,AbstractString}=nothing,
                             kind::Union{Nothing,Symbol}=:figure)
     plot_id = _sanitize_id(plot_id)
-    # The figure encloses the plot, so a figure with the plot's id is the
-    # element `document.getElementById(plot_id)` finds, and the downloads and
-    # the data preview would read the figure instead of the plot.
-    id == plot_id && throw(ArgumentError(
-        "with_plot_caption: `id` is the figure's id, which `ref` cites, and `plot_id` is the id of " *
-        "the plot inside it; give the figure another id, such as id=\"fig-$(plot_id)\""))
+    _check_figure_id(id, plot_id)
     fname = something(filename_base, plot_id)
     labels_js = isnothing(layer_labels) ? "{}" : _vl_json(Dict(string(k) => string(v) for (k, v) in layer_labels))
 
@@ -223,10 +218,68 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
         end
     end
     # The figure carries non-English `texts` for the runtime, which writes the
-    # preview contents and the HTML download's `lang` and title. Without `id`
-    # the figure has no id attribute, as before.
-    fig_attrs = isnothing(id) ? (; class="captioned") : (; class="captioned", id)
-    h.figure(; fig_attrs..., _plot_name_attrs(caption, alt)..., _runtime_texts_attrs(texts)...)(body...)
+    # preview contents and the HTML download's `lang` and title.
+    h.figure(; _figure_attrs(id)..., _plot_name_attrs(caption, alt)..., _runtime_texts_attrs(texts)...)(body...)
+end
+
+# The figure encloses the plot, so a figure with the plot's id is the element
+# `document.getElementById(plot_id)` finds, and the downloads and the data
+# preview would read the figure instead of the plot.
+_check_figure_id(id, plot_id) = id == plot_id && throw(ArgumentError(
+    "with_plot_caption: `id` is the figure's id, which `ref` cites, and `plot_id` is the id of " *
+    "the plot inside it; give the figure another id, such as id=\"fig-$(plot_id)\""))
+
+# Without `id` the figure has no id attribute.
+_figure_attrs(id) = isnothing(id) ? (; class="captioned") : (; class="captioned", id)
+
+"""
+    with_plot_caption(nothing, caption; plot_id, texts=plot_texts(), id=nothing,
+                      kind=:figure, extra_actions=(), share_url=nothing, kwargs...)
+
+The figure of a plot with nothing to draw, so a spec builder that returns
+`nothing` when it has no usable rows can hand that straight to
+`with_plot_caption`. The figure keeps its caption (title, short summary and the
+"More" text), its `id` and its number in a `numbered` document, and in place of
+the plot it shows `texts.no_data`: "(no data available)", or with
+`plot_texts(:de)` "(keine Daten verfügbar)". The note reads the same in the
+browser and in the markdown view, a report's included. Change its words with
+`plot_texts(:de; no_data="…")`, which also words a plot's empty data preview.
+
+The note is a `<p class="aov-no-data">` with the id `plot_id`, so a link to the
+plot still lands in its figure. The figure has no downloads and no "Show data"
+preview, as there is nothing to export or show; `extra_actions` and `share_url`
+stay in its caption row. The plot's other keywords (`auto_remap`,
+`summary_table`, `static_image`, `alt`, `layer_labels`, the download switches
+and the rest) are accepted and have nothing to act on, so one call draws either
+state. An unknown keyword still throws.
+
+A spec whose data has no rows is still drawn as a plot, with its axes and no
+marks: such a spec can be the typed-empty start of a figure that `append_data`
+or `update_data` fills, or draw rows the page computes in the browser.
+"""
+function with_plot_caption(::Nothing, caption::CaptionSpec;
+                            plot_id::AbstractString,
+                            texts::PlotTexts=_EN_PLOT_TEXTS,
+                            id::Union{Nothing,AbstractString}=nothing,
+                            kind::Union{Nothing,Symbol}=:figure,
+                            extra_actions=(),
+                            share_url::Union{Nothing,AbstractString}=nothing,
+                            # The plot's keywords, with no plot to act on.
+                            data_download::Bool=true, data_preview::Bool=true, images=(:png, :svg),
+                            html_download::Bool=true, download_menu::Bool=true,
+                            filename_base::Union{Nothing,AbstractString}=nothing,
+                            layer_labels::Union{Nothing,AbstractDict}=nothing,
+                            summary_table=nothing, auto_remap=nothing,
+                            summary_ci=:outer, summary_sigfigs::Int=2,
+                            static_image::Union{Nothing,Bool,AbstractString}=nothing,
+                            alt::Union{Nothing,AbstractString}=nothing)
+    plot_id = _sanitize_id(plot_id)
+    _check_figure_id(id, plot_id)
+    actions = Any[extra_actions...]
+    isnothing(share_url) || push!(actions, caption_share_button(share_url; texts))
+    h.figure(; _figure_attrs(id)...)(
+        render_caption(caption; actions=tuple(actions...), id, kind, _caption_texts_kw(texts)...),
+        h.p(texts.no_data; id=plot_id, class="aov-no-data"))
 end
 
 # The name of the figure's live plot (snag `live-plots-carry-c4d08c5d`): the
