@@ -63,6 +63,14 @@ The horizontal orientation places errors on a common numeric axis and instrument
 
 The `bands` argument names already computed columns, with the widest interval first. This avoids calculating the same summary again when several outputs use it. With raw observations, `pointinterval(probs=...)` can calculate the quantiles while lowering the figure. Choose one representation and keep its meaning explicit. Passing summary rows to the draw-level form would summarize those rows again, which is a different calculation.
 
+When several colour groups occupy the same category, intervals are placed side
+by side. From version 0.2.108, their default order follows the declared colour
+domain, including unused category slots, so their placement agrees with
+`scales(Color=(; categories=...))`. Without a declared order they are sorted
+ascending. A mapping's explicit `sorter` or a raw offset sort/domain takes
+precedence; a separate `dodge_x` or `dodge_y` field keeps its own ordering.
+The rule applies to point, gradient and dot intervals in both orientations.
+
 ## Diagnostics
 
 Check the summary against direct quantiles of each source group and verify that the inner interval lies inside the outer one.

@@ -58,6 +58,15 @@ _interval_axes(orientation::Symbol) = orientation === :vertical ?
     (value_axis="y", value2_axis="y2", group_axis="x", offset_key="xOffset") :
     (value_axis="x", value2_axis="x2", group_axis="y", offset_key="yOffset")
 
+# Keep generated offsets identifiable until scales and raw overrides have been
+# applied. The finalizer removes this private key before handing the spec to VL.
+const _AOV_INTERVAL_OFFSET = "_aovIntervalOffset"
+function _interval_offset_encoding(field, sort)
+    enc = Dict{String,Any}("field" => field, "type" => "nominal", _AOV_INTERVAL_OFFSET => true)
+    isnothing(sort) || (enc["sort"] = sort)
+    enc
+end
+
 # Without a colour mapping each group is coloured by its group field (legend
 # hidden); `group_color=false` (a fixed analysis colour) leaves the colour to the
 # mark, since an encoding would beat a mark property.
@@ -83,9 +92,7 @@ function _add_group_color_encoding!(enc, group_field, color_field, group_axis::S
         enc["color"] = c_enc
     end
     if !isnothing(group_field) && !isnothing(offset_field)
-        off_enc = Dict{String,Any}("field" => offset_field, "type" => "nominal")
-        !isnothing(offset_sort) && (off_enc["sort"] = offset_sort)
-        enc[offset_key] = off_enc
+        enc[offset_key] = _interval_offset_encoding(offset_field, offset_sort)
     end
     enc
 end
@@ -114,9 +121,7 @@ function _interval_point_layer(group_field, group_axis::String, offset_key::Stri
         pt_enc[group_axis] = g_enc
     end
     if !isnothing(offset_field) && !isnothing(group_field)
-        off_enc = Dict{String,Any}("field" => offset_field, "type" => "nominal")
-        !isnothing(offset_sort) && (off_enc["sort"] = offset_sort)
-        pt_enc[offset_key] = off_enc
+        pt_enc[offset_key] = _interval_offset_encoding(offset_field, offset_sort)
     end
     if !isnothing(marker_field)
         shape = Dict{String,Any}("field" => marker_field, "type" => "nominal")
