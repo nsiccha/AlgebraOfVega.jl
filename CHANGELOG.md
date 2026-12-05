@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.111
+
+- A container-sized plot's top or bottom symbol legend
+  (`config(config=(; legend=(; orient="top")))`) lays its entries out in as
+  many columns as fit the container, and the plot keeps the container's width.
+  Before, a row of entries wider than the container shrank the plot to its
+  100 px floor and still ran past the frame: a map with a seven-group top
+  legend in a 405 px column was drawn 100 px wide. A resize lays the legend out
+  again for the new width, and so does a data change that adds entries. An
+  authored legend `columns` or a vertical `direction` is kept; a legend beside
+  the plot still takes its room from the plot.
+
 ## 0.2.110
 
 - `sdraw`, `sdraw_file` and `sdraw!` draw four Vega-Lite spellings that
