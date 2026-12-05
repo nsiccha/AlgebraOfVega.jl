@@ -75,6 +75,10 @@ window.AoV = window.AoV || {
     // waiting for the swap to end to take that plot's drawing over (see
     // _adoptAfterSwap).
     _adopting: {},
+    // A fitted plot's top and bottom symbol legends, keyed by the scales
+    // each shows: the entries last drawn, so every embed lays each out in
+    // as many columns as fit its budget (see _fitLegends).
+    _legendFits: {},
 
     // Every map keyed by plot id; dispose() clears each. A new per-plot
     // map belongs in this list.
@@ -84,7 +88,7 @@ window.AoV = window.AoV || {
         '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_frames',
         '_highlights', '_hovers', '_touches', '_unmeasured', '_ribbonViews', '_scrollFrames',
         '_mapZooms', '_mapPinches', '_readouts', '_refPending', '_adopting', '_legendZooms', '_intervalsHidden',
-        '_keyedShown'],
+        '_keyedShown', '_legendFits'],
 
     // Whether the runtime sizes this spec to its container: Julia's
     // `_embed_spec` marks a responsive layered/faceted/per-column spec with
@@ -316,6 +320,128 @@ window.AoV = window.AoV || {
         return spec;
     },
 
+    // A legend above or below a plot does not narrow with it: a symbol
+    // legend's entries stand in one row, however many there are. When that
+    // row was wider than the budget, the width correction below took the
+    // overshoot out of the plot, gained nothing, and drew the plot at its
+    // 100 px floor with the row still running past the frame (a map with a
+    // seven-entry top legend in a 405 px column). So a fitted plot's top and
+    // bottom symbol legends wrap their entries into as many columns as fit
+    // the budget, before any width correction.
+    //
+    // _withLiveRows registers each top-level legend of the compiled spec
+    // (_legendColumnsPatch); one with authored `columns` or a vertical
+    // direction keeps its layout. After each paint _fitLegends measures the
+    // registered legends as drawn and keeps their entries' widths, which do
+    // not depend on the layout, so the next embed (this correction's, a
+    // resize's, a theme change's) computes the columns for its own budget
+    // without drawing the overflowing row first. A new spec measures afresh.
+    _LEGEND_SCALES: ['fill', 'stroke', 'shape', 'size', 'opacity', 'strokeDash', 'strokeWidth'],
+    _legendKey: function(scales) {
+        return this._LEGEND_SCALES.filter(function(p) { return scales[p]; })
+            .map(function(p) { return p + ':' + scales[p]; }).join('|');
+    },
+
+    // How many columns a measured legend takes in `budget` px: all its
+    // entries in one row when that row fits, else the most columns of its
+    // widest entry that fit. Linear in the entries; an exact fit for
+    // unequal entries would try every column count.
+    _legendColumns: function(fit, budget) {
+        var room = budget - fit.pad - fit.left - 1;
+        if (fit.sum + (fit.n - 1) * fit.gap <= room) return fit.n;
+        return Math.max(1, Math.min(fit.n - 1, Math.floor((room + fit.gap) / (fit.widest + fit.gap))));
+    },
+
+    // The compile patch: registers every top-level legend, and gives each
+    // measured one that no longer fits in one row its column count.
+    _legendColumnsPatch: function(id, vg) {
+        var self = this, info = (self._computedWidths || {})[id];
+        var fits = self._legendFits[id] = self._legendFits[id] || {};
+        var cfg = (vg.config && vg.config.legend) || {};
+        (vg.legends || []).forEach(function(L) {
+            var key = self._legendKey(L), fit = fits[key] || (fits[key] = {});
+            // Vega's own default direction is vertical; Vega-Lite writes
+            // `horizontal` for a top or bottom legend.
+            fit.fixed = L.columns != null || cfg.columns != null ||
+                (L.direction || cfg.direction || 'vertical') !== 'horizontal';
+            if (fit.fixed || !fit.n || !info) return;
+            var cols = self._legendColumns(fit, info.budget);
+            if (cols < fit.n) L.columns = cols;
+        });
+    },
+
+    // Each top or bottom symbol legend of `view` as drawn, in the drawing's
+    // layout px: its key, its entries' count, total and widest width, the
+    // narrowest gap between neighbours in a row (null with one column),
+    // where its entries start, where they end, and how many share a row.
+    _legendRows: function(view) {
+        var self = this, rows = [], pad = view.padding(), origin = view.origin();
+        (function walk(item, x) {
+            var mark = item.mark;
+            if (mark && mark.role === 'legend') {
+                if ((item.orient === 'top' || item.orient === 'bottom') && item.datum && item.datum.type === 'symbol') {
+                    var row = self._legendRow(item, x + (item.x || 0));
+                    if (row) rows.push(row);
+                }
+                return;
+            }
+            var group = mark && mark.marktype === 'group';
+            (item.items || []).forEach(function(child) { walk(child, x + (group ? item.x || 0 : 0)); });
+        })(view.scenegraph().root, (pad.left || 0) + origin[0]);
+        return rows;
+    },
+    _legendRow: function(legend, x) {
+        var block = null, entries = null;
+        (legend.items || []).forEach(function(m) { if (m.role === 'legend-entry' && m.items) block = m.items[0]; });
+        (block && block.items || []).forEach(function(m) { if (m.role === 'scope') entries = m.items; });
+        if (!entries || !entries.length || !legend.datum.scales) return null;
+        var x0 = x + (block.x || 0), y0 = entries[0].y || 0;
+        var row = {key: this._legendKey(legend.datum.scales), n: entries.length, sum: 0, widest: 0,
+            gap: null, left: Infinity, right: -Infinity, cols: 0};
+        entries.forEach(function(e, i) {
+            var b = e.bounds, next = entries[i + 1];
+            row.sum += b.x2 - b.x1;
+            row.widest = Math.max(row.widest, b.x2 - b.x1);
+            row.left = Math.min(row.left, x0 + b.x1);
+            row.right = Math.max(row.right, x0 + b.x2);
+            if ((e.y || 0) === y0) row.cols++;
+            if (next && (next.y || 0) === (e.y || 0)) {
+                var gap = next.bounds.x1 - b.x2;
+                row.gap = row.gap === null ? gap : Math.min(row.gap, gap);
+            }
+        });
+        return row;
+    },
+
+    // After a paint: records each registered legend's entries and reports
+    // whether one is drawn in other columns than its budget takes (then the
+    // caller re-embeds). Entry widths do not change with the layout, so a
+    // re-embed draws the columns computed here. Should Vega lay them out
+    // otherwise, a legend stops asking after two re-embeds that did not
+    // take, until it is drawn as computed again. `refits` counts the
+    // re-embeds a legend asked for.
+    _fitLegends: function(id, info) {
+        var self = this, view = self.views[id], fits = self._legendFits[id];
+        if (!view || !fits || !info.budget) return false;
+        var pad = view.padding().right || 0, refit = false;
+        self._legendRows(view).forEach(function(row) {
+            var fit = fits[row.key];
+            if (!fit || fit.fixed) return;
+            var gap = row.gap !== null ? row.gap : fit.gap;
+            if (gap === undefined) return;
+            Object.assign(fit, {n: row.n, sum: row.sum, widest: row.widest, gap: gap, left: row.left, pad: pad});
+            if (self._legendColumns(fit, info.budget) === row.cols) {
+                fit.misses = 0;
+                return;
+            }
+            if ((fit.misses || 0) >= 2) return;
+            fit.misses = (fit.misses || 0) + 1;
+            fit.refits = (fit.refits || 0) + 1;
+            refit = true;
+        });
+        return refit;
+    },
+
     // Post-embed correction for JS-sized specs. The computed cell width
     // reserves only approximate padding, while real facet chrome (row
     // headers, per-panel axes, spacing, legends) varies per spec — so the
@@ -343,6 +469,12 @@ window.AoV = window.AoV || {
         var el = self._elOf(id);
         var drawing = el && el.querySelector('canvas.marks, svg.marks');
         if (!drawing) return;
+        // A top or bottom legend wider than the budget wraps first; it
+        // would not narrow with the plot (_fitLegends).
+        if (self._fitLegends(id, info)) {
+            reembed(info.budget, true);
+            return;
+        }
         // Layout px (pre-zoom): CSS zoom scales the drawing and the budget's
         // container alike, so the factor cancels in the difference.
         var rendered = drawing.clientWidth;
@@ -450,8 +582,9 @@ window.AoV = window.AoV || {
         view.addResizeListener(function() {
             if (self.views[id] !== view) return;
             if (!applying && self._correctedRegime) delete self._correctedRegime[id];
-            self._fitCorrection(id, function(budget) {
-                var sig = self._widthSignal(id, view);
+            // A legend's columns are compiled into the spec: no signal holds them.
+            self._fitCorrection(id, function(budget, legends) {
+                var sig = !legends && self._widthSignal(id, view);
                 if (!sig) return reembed(budget);
                 self._computedWidths[id].width = self._corrections[id].width;
                 applying = true;
@@ -1475,6 +1608,7 @@ window.AoV = window.AoV || {
         // through doEmbed, not here, and keep it.
         if (self._corrections) delete self._corrections[id];
         if (self._correctedRegime) delete self._correctedRegime[id];
+        delete self._legendFits[id];
         // The element this plot lives in (disposeWithin matches on it) and
         // this embed's ownership token: resize/fit re-embeds scheduled by an
         // earlier embed of the id check it and do nothing once superseded.
@@ -3750,6 +3884,7 @@ window.AoV = window.AoV || {
             // An embed superseded or disposed while compiling still compiles;
             // it must not re-create the plot's state.
             if (self._gens[id] !== gen) return vg;
+            self._legendColumnsPatch(id, vg);
             var zoom = self._mapZooms[id];
             if (zoom) (vg.signals || []).forEach(function(s) { if (s.name === self._AOV_ZOOM) s.value = zoom; });
             var live = self._liveRows[id] || {}, specRows = self._specRows[id] = {};
