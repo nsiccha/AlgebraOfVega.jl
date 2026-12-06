@@ -162,6 +162,10 @@
         const edges = id => area(id).getAttribute('data-aov-continues');
         const mask = a => { const s = getComputedStyle(a); return s.maskImage || s.webkitMaskImage || 'none'; };
         const faded = a => /gradient/.test(mask(a));
+        // A faded frame contains its paint, so the mask changes nothing drawn
+        // after it (snag `fade-mask-change-9f7580c5`: a caption at opacity .85
+        // under a faded map lost its subpixel text smoothing in Chromium).
+        const contains = (a, v) => getComputedStyle(a).contain.split(' ').includes(v);
         const scrollTo = (a, x) => { a.scrollLeft = x; a.dispatchEvent(new Event('scroll')); };
         const fb = area('sf-bare'), over = fb.scrollWidth - fb.clientWidth;
         sync('sf-bare');
@@ -173,7 +177,9 @@
         scrollTo(fb, 0);
         check(edges('sf-bare') === 'right', 'back at the start sf-bare continues past ' + edges('sf-bare'));
         for (const id of Object.keys(fixture.names)) check(edges(id) === 'right' && faded(area(id)), id + ' continues past ' + edges(id) + ' when it scrolls');
+        for (const id of Object.keys(fixture.names)) check(contains(area(id), 'paint'), id + ' fades without paint containment: ' + getComputedStyle(area(id)).contain);
         for (const id of fixture.fits) check(!area(id).hasAttribute('data-aov-continues') && !faded(area(id)), id + ' fades although it fits');
+        for (const id of fixture.fits) check(getComputedStyle(area(id)).contain === 'none', id + ' fits but has containment ' + getComputedStyle(area(id)).contain);
         wrap.style.width = '1400px'; sync('sf-bare');
         check(!fb.hasAttribute('data-aov-continues') && !faded(fb), 'sf-bare fades in a wide container');
         wrap.style.width = width; sync('sf-bare');
@@ -195,6 +201,12 @@
         AoV._frameTables(tableHost);
         const tf = tableHost.querySelector('.aov-table-frame');
         check(tf && tf.getAttribute('data-aov-continues') === 'right' && faded(tf), 'a wide table\'s frame continues past ' + (tf && tf.getAttribute('data-aov-continues')));
+        // Faded, it keeps the inline-size containment that leaves the page its width.
+        check(tf && contains(tf, 'paint') && contains(tf, 'inline-size'), 'a faded table frame contains ' + (tf && getComputedStyle(tf).contain));
+        tableHost.style.cssText = 'display: grid; grid-template-columns: auto 100px; width: 400px';
+        tableHost.append(document.createElement('div'));
+        AoV._syncFrameEdges(tf);
+        check(tf.clientWidth === 300 && tf.getAttribute('data-aov-continues') === 'right', 'in an auto grid column a faded table frame is ' + tf.clientWidth + ' px wide, continuing past ' + tf.getAttribute('data-aov-continues'));
         tableHost.remove();
         // The saved card measures its own scroll position.
         let saved = null;

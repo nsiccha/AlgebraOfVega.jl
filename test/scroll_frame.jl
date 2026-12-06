@@ -26,7 +26,7 @@ using TestItemRunner
     css = read(joinpath(vega_vendor_dir(), "aov.css"), String)
     @test occursin(".aov-plot-area:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }", css)
     # A printout shows the whole frame, unfaded.
-    @test occursin("@media print { :is(.aov-plot-area, .aov-table-frame)[data-aov-continues] { -webkit-mask-image: none; mask-image: none; } }", css)
+    @test occursin("@media print { :is(.aov-plot-area, .aov-table-frame)[data-aov-continues] { -webkit-mask-image: none; mask-image: none; contain: none; } }", css)
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
