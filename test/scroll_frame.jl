@@ -13,8 +13,12 @@ using TestItemRunner
 
     rows = (; x=string.('a':'z'), y=collect(1.0:26.0))
     bars(; kw...) = data(rows) * mapping(:x, :y) * visual(BarPlot) * config(; height=60, kw...)
-    facets = data((; x=repeat(1.0:4.0, 12), y=repeat(1.0:4.0, 12), panel=repeat(string.("p", 1:12), inner=4))) *
-        mapping(:x, :y; col=:panel) * visual(Scatter) * config(height=60)
+    # A grid of facet panels (`col=` with `row=`) keeps its grid and scrolls at
+    # 100 px per panel; a lone `col=` row would reflow instead (decision
+    # `011uy8g`, test/fit_width_reflow.jl).
+    facets = data((; x=repeat(1.0:4.0, 12), y=repeat(1.0:4.0, 12),
+            panel=repeat(string.("p", 1:6), inner=4, outer=2), half=repeat(["a", "b"], inner=24))) *
+        mapping(:x, :y; col=:panel, row=:half) * visual(Scatter) * config(height=60)
     de = plot_texts(:de)
 
     # The accessible name lives in the words the runtime writes.

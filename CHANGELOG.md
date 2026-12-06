@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.118
+
+- In the browser, a row of facet panels whose columns are the author's (`col=`
+  without `row=`, or `layout=` with `wrapped(cols = N)` or `config(columns = N)`)
+  now reflows into fewer columns where it would not fit its frame even with
+  every panel at the 100 px floor (a phone, a narrow column). Before, the
+  frame scrolled sideways. The row becomes the wrap that `layout=` +
+  `wrapped(cols = N)` draws, with as many columns as fit and never more than
+  it had; every panel draws its own x axis. If one column still does not fit,
+  legends move above the plot and long labels break, as since 0.2.114. Authored
+  panel widths stay, and only the columns change. A figure that fits is drawn
+  exactly as before, and a wider frame tries the authored row again. A grid
+  with both `row=` and `col=`, and a row with per-column y scales, keep their
+  columns. `vsave` files and `sdraw` figures keep the authored grid (snag
+  `facet-panels-do-c5e27bab`, decision `011uy8g`).
+
 ## 0.2.117
 
 - Legends that AlgebraOfVega places beside a container-sized plot (the
