@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.120
+
+- The layouts a container-sized figure tries before its frame scrolls
+  sideways (0.2.114, 0.2.119) now also cover a faceted figure's titles. The x
+  title a row of panels shares (`col=` with an empty facet title, drawn once
+  below the panels) and a facet's own column title break at their spaces
+  into as few lines as fit under the panels, each about as long as the
+  others, as an x axis title does. Then a panel's label that is wider than its
+  panel and reaches past the frame breaks onto two lines at the space nearest
+  its middle, as long legend and category labels do. Every word stays. A
+  figure that fits its frame is drawn as before, desktop widths included.
+  Before, a phone scrolled a two-panel figure whose 72-character shared x
+  title kept it 414 px wide in a 336 to 388 px frame after its panels had
+  moved into one column.
+
 ## 0.2.119
 
 - Two more layouts come before the frame of a container-sized figure scrolls
