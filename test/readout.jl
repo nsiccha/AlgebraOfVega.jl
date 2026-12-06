@@ -135,7 +135,7 @@ end
     # observed count is grouped. Before 0.2.121 a width from 100 up kept every
     # digit, `2.237.982 (1.961.148–2.547.167)`, and a lone value had no
     # grouping, `1437000` (snag `interval-tooltip-12d2eef3`).
-    months = Date(2027, 6, 1) .+ Month.(0:2)
+    months = Date(2027, 7, 1) .+ Month.(0:2)
     stays = data((; datum=months, reihe=fill("Prognose", 3), q50=[2.1e6, 2237982.0, 2.0e6],
             q025=[1.9e6, 1961148.0, 1.8e6], q975=[2.4e6, 2547167.0, 2.3e6])) *
         mapping(:datum => "Monat", :q50 => "Übernachtungen"; color=:reihe) *
