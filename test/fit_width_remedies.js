@@ -30,7 +30,7 @@
     function measure() {
         const view = AoV.views.remedy, el = document.getElementById('remedy');
         const drawing = el.querySelector('canvas.marks,svg.marks'), frame = el.closest('.aov-plot-area');
-        const legends = [], broken = [], texts = [], boxes = [], titles = [];
+        const legends = [], broken = [], texts = [], boxes = [], titles = [], heads = [];
         const pad = view.padding(), left = pad.left + view.origin()[0];
         // Where legends and horizontal axis titles stand, in the drawing's px.
         (function walk(item, x) {
@@ -41,6 +41,10 @@
             }
             if (m && (m.role === 'axis-label' || m.role === 'legend-label') && Array.isArray(item.text)) broken.push(item.text);
             if (m && m.marktype === 'text' && item.text != null) texts.push([].concat(item.text).join(' '));
+            // Group titles: a facet's column title (the x title its panels
+            // share) and its panels' labels.
+            if (m && m.role === 'title-text' && item.text != null)
+                heads.push({lines: [].concat(item.text), x1: x + item.bounds.x1, x2: x + item.bounds.x2});
             if (m && m.role === 'axis' && (item.orient === 'bottom' || item.orient === 'top')) {
                 for (const t of item.items || []) if (t.role === 'axis-title' && t.items && t.items[0]) {
                     const ti = t.items[0], ax = x + (item.x || 0);
@@ -54,7 +58,7 @@
         return {drawing: drawing.clientWidth, budget: info.budget, computed: info.computed,
             scrolls: frame.scrollWidth > frame.clientWidth + 1, overhang: frame.scrollWidth - frame.clientWidth,
             plot: signal(view, ['child_width', 'width']), plotH: signal(view, ['child_height', 'height']),
-            plotLeft: left, padLeft: pad.left, boxes, titles,
+            plotLeft: left, padLeft: pad.left, boxes, titles, heads, cols: info.nCols,
             legends, broken, texts, remedies: (AoV._fitRemedies || {}).remedy || {}};
     }
     async function draw(name, renderer, width) {
@@ -79,6 +83,8 @@
         check(m.drawing <= m.budget, tag + ': drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
     };
     const none = (tag, m) => check(Object.keys(m.remedies).length === 0, tag + ': a remedy for a figure that fits ' + JSON.stringify(m.remedies));
+    // The group title reading `text`, on one line or several.
+    const head = (m, text) => m.heads.find(h => h.lines.join(' ') === text) || {lines: [], x1: NaN, x2: NaN};
     // Legends the runtime may move stand beside the plot only while it keeps
     // Vega-Lite's 200 px default width, each panel of a grid included;
     // otherwise they stand above it (decision 172xv1x).
@@ -253,6 +259,40 @@
                     check(m.remedies.titleBreak && !m.remedies.legendLeft, tag('titlelegend', w) + ': remedies ' + JSON.stringify(m.remedies));
                     const box = m.boxes.find(b => b.orient === 'bottom');
                     check(box && Math.abs(box.x1 - m.plotLeft) <= 2, tag('titlelegend', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                }
+                // The x title a row of panels shares, drawn once below them,
+                // breaks like an axis title once the panels have reflowed to
+                // one column, into lines no wider than the panel; at 311 px
+                // the second panel's label, wider than its panel, then breaks
+                // at its middle (it fits from about 324 px in this font).
+                // Wider frames draw both on one line.
+                for (const w of [311, 336, 366, 388]) {
+                    m = await draw('shared', renderer, w);
+                    fits(tag('shared', w), m);
+                    const t = head(m, words.sharedtitle), l = head(m, words.measures[1]);
+                    check(t.lines.length === 2 && t.x1 >= 0 && t.x2 <= m.drawing && t.x2 - t.x1 <= m.plot,
+                        tag('shared', w) + ': title ' + JSON.stringify(t) + ' under a ' + m.plot + ' px plot');
+                    check(m.cols === 1 && m.plot === m.computed, tag('shared', w) + ': ' + m.cols + ' columns of ' + m.plot + ' px, not ' + m.computed);
+                    check(m.remedies.reflow && m.remedies.titleBreak, tag('shared', w) + ': remedies ' + JSON.stringify(m.remedies));
+                    check(l.lines.length === (w === 311 ? 2 : 1) && !!m.remedies.breakAt === (w === 311),
+                        tag('shared', w) + ': panel label ' + JSON.stringify(l) + ', remedies ' + JSON.stringify(m.remedies));
+                    check(head(m, words.measures[0]).lines.length === 1, tag('shared', w) + ': ' + JSON.stringify(m.heads));
+                    check(embeds <= 12, tag('shared', w) + ': ' + embeds + ' embeds');
+                }
+                m = await draw('shared', renderer, 980);
+                fits(tag('shared', 980), m);
+                none(tag('shared', 980), m);
+                check(m.cols === 2 && head(m, words.sharedtitle).lines.length === 1 && head(m, words.measures[1]).lines.length === 1,
+                    tag('shared', 980) + ': ' + m.cols + ' columns, ' + JSON.stringify(m.heads));
+                // Reflowed into two columns, panels keep the width the
+                // frame gives them and the title spans both: two lines.
+                m = await draw('shared3', renderer, 600);
+                fits(tag('shared3', 600), m);
+                {
+                    const t = head(m, words.sharedtitle3);
+                    check(m.cols === 2 && m.plot === m.computed, tag('shared3', 600) + ': ' + m.cols + ' columns of ' + m.plot + ' px, not ' + m.computed);
+                    check(t.lines.length === 2 && t.x2 - t.x1 > m.plot, tag('shared3', 600) + ': title ' + JSON.stringify(t) + ' over ' + m.plot + ' px panels');
+                    check(m.remedies.titleBreak && !m.remedies.breakAt, tag('shared3', 600) + ': remedies ' + JSON.stringify(m.remedies));
                 }
                 // A figure that fits is drawn as before.
                 for (const w of [281, 311, 423, 980]) {
