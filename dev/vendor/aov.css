@@ -18,6 +18,27 @@
        _syncScrollFrame). The ring stays inside the frame, where a clipping
        ancestor cannot cut it off, and follows the text colour in both themes. */
     .aov-plot-area:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+    /* A plot or data table that scrolls sideways in its frame fades out at
+       each edge it continues past (`data-aov-continues`, kept current by the
+       runtime's _syncFrameEdges as the reader scrolls). A touch screen or an
+       overlay scrollbar draws no scrollbar until the reader scrolls, so a cut
+       figure would otherwise look complete. A mask needs no colour, so it
+       reads on any page background. The focused frame drops it, so its focus
+       ring stays whole; a printout shows everything. */
+    :is(.aov-plot-area, .aov-table-frame)[data-aov-continues="right"] {
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+        mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    }
+    :is(.aov-plot-area, .aov-table-frame)[data-aov-continues="left"] {
+        -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+        mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+    }
+    :is(.aov-plot-area, .aov-table-frame)[data-aov-continues="left right"] {
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+        mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+    }
+    :is(.aov-plot-area, .aov-table-frame)[data-aov-continues]:focus-visible { -webkit-mask-image: none; mask-image: none; }
+    @media print { :is(.aov-plot-area, .aov-table-frame)[data-aov-continues] { -webkit-mask-image: none; mask-image: none; } }
     /* cell_charts: a table cell's total and its small chart stay on one line.
        The total sits in a slot as wide as its column's widest total (set by
        the runtime, `_cellAlign`), right-aligned with equal-width digits, so
@@ -145,6 +166,29 @@
         background-color: color-mix(in srgb, currentColor 12%, transparent);
     }
     .aov-download-menu > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+    /* A finger needs a larger target than a mouse. Where the primary pointer
+       is coarse (a phone or a tablet, in its mobile or its desktop view),
+       every control AoV adds to a figure is at least 44 px high, the size
+       Apple's guidelines and WCAG 2.5.5 name: the Ribbons | Intervals and
+       "Show intervals" switches, the frame player's ▶ and slider (its track
+       keeps its look; the slider's height is where a finger lands), the rows
+       of a caption's download menu, a map's reset button and a data table's
+       pager. The text a tap opens (Vega's tooltip) is set at 14 px, its title
+       at 16 px, beside the 11 px and 13 px a mouse gets. A mouse keeps the
+       compact look. The caption row's own buttons ("⬇ Export ▾") take
+       HTMXObjects' caption look and size. */
+    @media (pointer: coarse) {
+        div.aov-ribbon-view[role="group"] > button,
+        div.aov-intervals > button,
+        button.aov-frame-play,
+        .aov-download-menu > button,
+        button.aov-zoom-reset,
+        .aov-table-pager > button { min-height: 44px; }
+        button.aov-frame-play { min-width: 44px; }
+        input.aov-frame-slider { height: 44px; }
+        #vg-tooltip-element { font-size: 14px; }
+        #vg-tooltip-element h2 { font-size: 16px; }
+    }
     .aov-grid-page { width: 100vw; padding: 0.5rem; font-size: 0.5em; }
     /* Dense compact grid (16 cols) and gallery static grid (4 cols).
        Both compose with upstream `.htmxo-grid`, supplying only the
