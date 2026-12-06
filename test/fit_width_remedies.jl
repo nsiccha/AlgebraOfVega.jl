@@ -15,6 +15,10 @@ using TestItemRunner
 # than its plot breaks into lines, before the frame scrolls (snag
 # bottom-legend-an-fd567a78: a legend under a column of row names and a
 # 93-character x title kept Portfolio's figures 49 and 190 px wider than a phone).
+# The x title a row of facet panels shares, and a panel's label wider than its
+# panel, break the same ways (snag on-a-phone-one-c-1e3eb131: a 72-character
+# shared title and a 49-character panel label kept one of Portfolio's figures
+# 414 px wide in a 336 px frame).
 #
 # Legends beside the plot also move above it before the plot would get
 # narrower than Vega-Lite's 200 px default plot width for them, although the
@@ -74,7 +78,22 @@ using TestItemRunner
             dose=repeat(doses, inner=5, outer=2))) *
         mapping(:t => "Days after the dose", :c => "Concentration"; color=:dose => "Dose", col=:method => "") *
         visual(Lines) * config(height=120)
+    # A row of panels sharing one long x title, drawn once below them, with a
+    # panel label wider than a phone's panel (snag on-a-phone-one-c-1e3eb131,
+    # Portfolio's mtd-probability): after the panels reflowed to one column,
+    # the title and then the label kept the figure wider than the frame.
+    sharedtitle = "Largest accepted probability that the dose's DLT rate is 33% or more (%)"
+    measures = ["Overall success (%)", "Trials recommending a dose above the true MTD (%)"]
+    shared = data((; p=repeat(Float64.(5:10:95), 2), v=Float64.(1:20), measure=repeat(measures, inner=10))) *
+        mapping(:p => sharedtitle, :v => "Percent"; col=:measure => sorter(measures) => "") *
+        visual(Lines) * config(height=140)
+    # Three panels under a longer shared title: they reflow to two columns
+    # at 600 px, and the title then spans both.
+    sharedtitle3 = "Share of the simulated trials whose recommended dose lies above the true maximum tolerated dose, in percent"
+    shared3 = data((; p=repeat(Float64.(5:10:95), 3), v=Float64.(1:30), arm=repeat(["A", "B", "C"], inner=10))) *
+        mapping(:p => sharedtitle3, :v => "Percent"; col=:arm => "") * visual(Lines) * config(height=120)
     specs = Dict(k => AlgebraOfVega._embed_spec(v) for (k, v) in [
+        "shared" => shared, "shared3" => shared3,
         "square" => square, "facetlegend" => facetlegend,
         "side" => side, "legends3" => legends3, "toplong" => toplong, "categories" => categories,
         "unbreakable" => unbreakable, "legendbelow" => legendbelow, "longtitle" => longtitle,
@@ -92,6 +111,6 @@ using TestItemRunner
         "<div id='remedy-column' style='width:281px'><figure style='margin:0'>" *
         html(vdraw(side; id="remedy")) * "</figure></div><div>other pane</div></div>" *
         "<script>window.AOV_REMEDY_SPECS=" * fixture * ";window.AOV_REMEDY_TEXTS=" *
-        JSON.json((; losstitle, regimes)) * ";</script>"
+        JSON.json((; losstitle, regimes, sharedtitle, sharedtitle3, measures)) * ";</script>"
     browser_checks(body, joinpath(@__DIR__, "fit_width_remedies.js"), "aov-fit-width-remedies-results"; min_checks=300)
 end
