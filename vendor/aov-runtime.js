@@ -85,6 +85,10 @@ window.AoV = window.AoV || {
     // A `DataAspect()` plot's ratio of its x span to its y span, as last
     // drawn (see _fitAspect).
     _dataAspects: {},
+    // The readable plot (panel) width a fitted plot's texts in the
+    // categories of its horizontal band scales need, once measured wider
+    // than their categories (see _fitBandTexts).
+    _bandFloors: {},
 
     // Every map keyed by plot id; dispose() clears each. A new per-plot
     // map belongs in this list.
@@ -94,7 +98,7 @@ window.AoV = window.AoV || {
         '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_frames',
         '_highlights', '_hovers', '_touches', '_unmeasured', '_ribbonViews', '_scrollFrames',
         '_mapZooms', '_mapPinches', '_readouts', '_refPending', '_adopting', '_legendZooms', '_intervalsHidden',
-        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects'],
+        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects', '_bandFloors'],
 
     // Whether the runtime sizes this spec to its container: Julia's
     // `_embed_spec` marks a responsive layered/faceted/per-column spec with
@@ -314,7 +318,10 @@ window.AoV = window.AoV || {
             return this._withAspect(spec, ratio);
         }
         var padding = 30; // approximate VL padding
-        var minCell = 100; // readable-minimum panel width; narrower viewports scroll in-frame (see .aov-plot-area)
+        // Readable-minimum panel width; narrower viewports scroll in-frame
+        // (see .aov-plot-area). Texts wider than their categories raise it
+        // for their plot (_readableMin).
+        var minCell = this._readableMin(id);
 
         // An auto-wrapped facet first takes as many columns as fit; with
         // authored panel widths that is all the runtime changes.
@@ -417,7 +424,8 @@ window.AoV = window.AoV || {
         if (movable && this._remedyFor(id, 'legendTop', containerWidth)) spec = this._withTopLegends(spec);
         self._computedWidths = self._computedWidths || {};
         self._computedWidths[id] = {kind: kind, width: width, computed: computed, nCols: nCols,
-            budget: containerWidth, regime: regime, wrapRegime: wrap ? wrapRegime : null, movable: movable};
+            budget: containerWidth, regime: regime, wrapRegime: wrap ? wrapRegime : null, movable: movable,
+            floor: minCell};
         return spec;
     },
 
@@ -573,7 +581,9 @@ window.AoV = window.AoV || {
     // narrower than _PLOT_WIDTH_DEFAULT per panel. A shrink that no longer
     // narrows the drawing (a title or a legend entry wider than the frame is
     // what overflows) gives the plot back its width instead of dropping it
-    // to the minimum.
+    // to the minimum. Before any of this, category texts that overlap each
+    // other turn upright or raise that minimum, whether or not the figure
+    // fits its frame (_fitBandTexts).
     _fitCorrection: function(id, reembed) {
         var self = window.AoV || {};
         var info = (self._computedWidths || {})[id];
@@ -595,13 +605,16 @@ window.AoV = window.AoV || {
             reembed(info.budget, true);
             return;
         }
+        // Category labels and texts that overlap each other turn upright or
+        // widen the plot, whether or not the figure fits (_fitBandTexts).
+        if (self._fitBandTexts(id, info, reembed)) return;
         // Layout px (pre-zoom): CSS zoom scales the drawing and the budget's
         // container alike, so the factor cancels in the difference.
         var rendered = drawing.clientWidth;
         var over = rendered - info.budget;
         self._correctedRegime = self._correctedRegime || {};
         self._corrections = self._corrections || {};
-        var minCell = 100;
+        var minCell = self._readableMin(id);
         var perCell = (info.kind === 'facet' || info.kind === 'encfacet' || info.kind === 'hconcat' ||
             info.kind === 'concat') && info.nCols > 0;
         // A relayout can also need less room than the correction made: a mark
@@ -847,6 +860,171 @@ window.AoV = window.AoV || {
         return r && budget <= r.budget ? r : null;
     },
 
+    // The readable minimum of a fitted plot's width (of each panel's, in a
+    // facet or a concatenation): 100 px, or the width its texts in the
+    // categories of a horizontal band scale need, once measured
+    // (_fitBandTexts).
+    _readableMin: function(id) {
+        return Math.max(100, this._bandFloors[id] || 0);
+    },
+
+    // The texts `view` draws in the categories of its horizontal band and
+    // point scales, in the drawing's layout px:
+    // - `labels`, one entry per top or bottom axis on such a scale: its
+    //   scale and orient, the scale's step, its widest label, whether every
+    //   label is horizontal (`flat`) or every one upright, and whether two
+    //   neighbours overlap. A label Vega hid (`labelOverlap`) does not count;
+    // - `cells`, keyed by scale, for the text marks such a scale places
+    //   (`x: {scale, band}`: a heat map's values, labels on bars): the
+    //   scale's step and the widest text.
+    _bandTexts: function(id, view) {
+        var vg = (this._results[id] || {}).vgSpec, placed = {}, steps = {};
+        (function walk(g) {
+            (g.marks || []).forEach(function(m) {
+                var x = m.type === 'text' && m.encode && m.encode.update && m.encode.update.x;
+                if (x && !Array.isArray(x) && typeof x.scale === 'string' && m.name) placed[m.name] = x.scale;
+                if (m.type === 'group') walk(m);
+            });
+        })(vg || {});
+        var stepOf = function(name) {
+            if (!(name in steps)) {
+                var s = null;
+                try { s = name ? view.scale(name) : null; } catch (e) { s = null; }
+                steps[name] = s && typeof s.step === 'function' && s.step() > 0 ? s.step() : null;
+            }
+            return steps[name];
+        };
+        var shown = function(item) {
+            return item.bounds && item.opacity !== 0 && item.text != null &&
+                [].concat(item.text).join('').trim() !== '';
+        };
+        var labels = [], cells = {};
+        (function walk(node) {
+            var mark = node.mark, role = mark && mark.role;
+            if (role === 'axis') {
+                var scale = node.datum && node.datum.scale, step = stepOf(scale);
+                if (!step || (node.orient !== 'top' && node.orient !== 'bottom')) return;
+                var items = [];
+                (function collect(n) {
+                    if (n.mark && n.mark.role === 'axis-label') {
+                        if (shown(n)) items.push(n);
+                        return;
+                    }
+                    (n.items || []).forEach(collect);
+                })(node);
+                if (!items.length) return;
+                items.sort(function(a, b) { return a.bounds.x1 - b.bounds.x1; });
+                var entry = {scale: scale, orient: node.orient, step: step, widest: 0,
+                    flat: true, upright: true, overlap: false};
+                items.forEach(function(l, i) {
+                    var angle = (((l.angle || 0) % 180) + 180) % 180;
+                    if (angle !== 0) entry.flat = false;
+                    if (angle !== 90) entry.upright = false;
+                    entry.widest = Math.max(entry.widest, l.bounds.x2 - l.bounds.x1);
+                    if (i > 0 && items[i - 1].bounds.x2 > l.bounds.x1 + 0.5) entry.overlap = true;
+                });
+                labels.push(entry);
+                return;
+            }
+            if (mark && mark.marktype === 'text' && role === 'mark' && placed[mark.name]) {
+                var name = placed[mark.name], st = stepOf(name);
+                if (st && shown(node)) {
+                    var c = cells[name] || (cells[name] = {step: st, widest: 0});
+                    c.widest = Math.max(c.widest, node.bounds.x2 - node.bounds.x1);
+                }
+                return;
+            }
+            (node.items || []).forEach(walk);
+        })(view.scenegraph().root);
+        return {labels: labels, cells: cells};
+    },
+
+    // Texts in the categories of a fitted plot's horizontal band scales
+    // that run into each other, whether or not the figure fits its frame:
+    // ten "0–10%" labels set horizontal under a 265 px plot, a heat map's
+    // values in 18 px columns (snag plot-narrowed-to-fa563390, decision
+    // 1uuwtcu). After a paint:
+    // 1. an axis whose labels the author set horizontal, two of which
+    //    overlap, draws them upright (_labelsUprightPatch): Vega-Lite's own
+    //    angle for a category axis whose author sets none. It is kept for
+    //    its budget and every narrower one; a wider frame tries the labels
+    //    horizontal again;
+    // 2. texts still wider than their categories (a heat map's values, or
+    //    upright labels in categories narrower than a line) raise the
+    //    plot's readable minimum (_readableMin) to the width at which the
+    //    widest fits its category with 4 px to spare. The plot is drawn at
+    //    least that wide; a figure that then overflows its frame tries the
+    //    layouts of _applyFitRemedy as at the fixed minimum, and its frame
+    //    scrolls by what remains.
+    // A figure whose texts fit their categories is drawn as before. Authored
+    // panel widths and automatic wraps keep their widths. Returns whether it
+    // re-embedded.
+    _fitBandTexts: function(id, info, reembed) {
+        var self = this, view = self.views[id];
+        if (!view || !info.width || info.kind === 'wrap' || info.kind === 'row') return false;
+        var texts = self._bandTexts(id, view), budget = info.budget;
+        var flat = texts.labels.filter(function(a) { return a.flat && a.overlap; });
+        if (flat.length && !self._remedyFor(id, 'labelsUpright', budget)) {
+            var axes = {};
+            flat.forEach(function(a) { axes[a.scale + '|' + a.orient] = true; });
+            var rem = self._fitRemedies[id] = self._fitRemedies[id] || {};
+            rem.labelsUpright = {budget: budget, axes: axes};
+            // As a layout of _applyFitRemedy: sized afresh, compiled in.
+            if (self._corrections) delete self._corrections[id];
+            if (self._correctedRegime) delete self._correctedRegime[id];
+            reembed(budget, true);
+            return true;
+        }
+        var ratio = 1;
+        texts.labels.forEach(function(a) {
+            if (a.upright && a.overlap) ratio = Math.max(ratio, (a.widest + 4) / a.step);
+        });
+        Object.keys(texts.cells).forEach(function(k) {
+            var c = texts.cells[k];
+            if (c.widest > c.step + 0.5) ratio = Math.max(ratio, (c.widest + 4) / c.step);
+        });
+        if (ratio <= 1) return false;
+        // A plot its aspect keeps narrower than the minimum (_withAspect)
+        // cannot reach a higher one: it is not raised again.
+        var floor = Math.ceil(info.width * ratio);
+        if (floor <= self._readableMin(id) + 1) return false;
+        self._bandFloors[id] = floor;
+        // The plot is sized afresh against the new minimum.
+        if (self._corrections) delete self._corrections[id];
+        if (self._correctedRegime) delete self._correctedRegime[id];
+        reembed(budget, true);
+        return true;
+    },
+
+    // The compile patch for the upright labels of _fitBandTexts: each top
+    // or bottom axis it names draws its labels at 270°, aligned to their
+    // tick as Vega-Lite aligns its own upright labels (`right` under the
+    // plot, `left` above it, baseline `middle`), in place of any angle,
+    // align or baseline of the author's.
+    _labelsUprightPatch: function(id, vg) {
+        var info = (this._computedWidths || {})[id];
+        var r = info && this._remedyFor(id, 'labelsUpright', info.budget);
+        if (!r) return;
+        (function walk(g) {
+            (g.axes || []).forEach(function(a, i) {
+                if (!r.axes[a.scale + '|' + a.orient]) return;
+                var up = Object.assign({}, a, {labelAngle: 270,
+                    labelAlign: a.orient === 'top' ? 'left' : 'right', labelBaseline: 'middle'});
+                var lu = a.encode && a.encode.labels && a.encode.labels.update;
+                if (lu && (lu.angle || lu.align || lu.baseline)) {
+                    var update = Object.assign({}, lu);
+                    delete update.angle;
+                    delete update.align;
+                    delete update.baseline;
+                    up.encode = Object.assign({}, a.encode,
+                        {labels: Object.assign({}, a.encode.labels, {update: update})});
+                }
+                g.axes[i] = up;
+            });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg);
+    },
+
     // Whether the legends of a spec stand beside the plot by default: no
     // `orient` in its legend config or on any channel's legend.
     _sideLegendsMovable: function(spec) {
@@ -1079,7 +1257,7 @@ window.AoV = window.AoV || {
     // panels reflowed to one column (snag on-a-phone-one-c-1e3eb131).
     _titleBreakAt: function(view, info) {
         var self = this, pad = view.padding(), origin = view.origin(), left = pad.left || 0, need = 0;
-        var right = info.budget - (pad.right || 0), minCell = 100, titles = [], chrome = Infinity;
+        var right = info.budget - (pad.right || 0), minCell = info.floor || 100, titles = [], chrome = Infinity;
         var sides = {'row-header': 1, 'row-title': 1, 'row-footer': 1};
         var heads = [], span = {x1: Infinity, x2: -Infinity};
         (function walk(node, x) {
@@ -2261,6 +2439,7 @@ window.AoV = window.AoV || {
         delete self._legendFits[id];
         delete self._fitRemedies[id];
         delete self._dataAspects[id];
+        delete self._bandFloors[id];
         // The element this plot lives in (disposeWithin matches on it) and
         // this embed's ownership token: resize/fit re-embeds scheduled by an
         // earlier embed of the id check it and do nothing once superseded.
@@ -4586,6 +4765,7 @@ window.AoV = window.AoV || {
             // it must not re-create the plot's state.
             if (self._gens[id] !== gen) return vg;
             self._legendColumnsPatch(id, vg);
+            self._labelsUprightPatch(id, vg);
             self._labelBreaksPatch(id, vg);
             self._legendFramePatch(id, vg);
             self._titleBreaksPatch(id, vg);
