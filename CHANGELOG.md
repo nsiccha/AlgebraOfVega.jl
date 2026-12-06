@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.117
+
+- Legends that AlgebraOfVega places beside a container-sized plot (the
+  default, when the figure sets no legend `orient`) now move above it as soon
+  as the plot, or each panel of a facet grid, would get narrower than 200 px
+  beside them, Vega-Lite's default plot width. Before, they moved only when
+  the figure would not fit even with a 100 px plot, so a frame just wide
+  enough kept them beside a plot squeezed to between 100 and 200 px. A square
+  map (`config(axis=(; aspect=1))`) with a 231 px key was drawn 121 px wide in
+  a 423 px frame, while a narrower 383 px frame drew it 330 px wide with the
+  key above (snag `legend-beside-sq-8c1be884`). A plot that keeps 200 px
+  beside its legends is drawn as before, a legend whose `orient` the figure
+  sets stays where it is, an automatic `layout=` wrap still narrows and drops
+  columns first, and a frame that widens again tries the legends beside the
+  plot again.
+
 ## 0.2.116
 
 - A container-sized figure is corrected until it fits its frame exactly.

@@ -11,6 +11,12 @@ using TestItemRunner
 # shrink that gains nothing gives the plot its width back. An axis aspect sizes
 # the plot's height from its width. Figures that fit are drawn as before
 # (design decision `00dn89i`).
+#
+# Legends beside the plot also move above it before the plot would get
+# narrower than Vega-Lite's 200 px default plot width for them, although the
+# figure would fit with a narrower plot: a square map with a wide key drew
+# 121 px wide in a 423 px frame and 330 px wide in a 383 px one (snag
+# legend-beside-sq-8c1be884, decision `172xv1x`).
 @testitem "a figure too wide for its frame moves its legend and breaks its labels before it scrolls" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
     import Makie
     pts(n) = (; x=Float64.(1:n), y=Float64.([(i * 7) % 11 for i in 1:n]))
@@ -36,7 +42,17 @@ using TestItemRunner
         mapping(:t => "Days after the dose", :c => "Concentration"; col=:method => "") * visual(Lines) * config(height=120)
     aspect = data(pts(10)) * mapping(:x => "East", :y => "North") * visual(Scatter) * config(axis=(; aspect=1))
     half = data((; x=[0.0, 4.0, 10.0], y=[0.0, 5.0, 2.0])) * mapping(:x, :y) * visual(Scatter)
+    bodies = ["Orbits of Saturn, Uranus and Neptune", "The unseen planet: posterior draws", "Sun", "Uranus",
+        "Neptune, where Galle found it"]
+    square = data((; x=[-30.0, 26.0, 0.0, 19.0, 25.0], y=[0.0, -17.0, 0.0, 5.0, -15.0], body=bodies)) *
+        mapping(:x => "AU", :y => "AU"; color=:body => "") * visual(Scatter) * config(height=360, axis=(; aspect=1))
+    doses = ["Low dose group", "High dose group"]
+    facetlegend = data((; t=repeat(Float64.(0:4), 4), c=Float64.(1:20), method=repeat(method[1:2], inner=10),
+            dose=repeat(doses, inner=5, outer=2))) *
+        mapping(:t => "Days after the dose", :c => "Concentration"; color=:dose => "Dose", col=:method => "") *
+        visual(Lines) * config(height=120)
     specs = Dict(k => AlgebraOfVega._embed_spec(v) for (k, v) in [
+        "square" => square, "facetlegend" => facetlegend,
         "side" => side, "legends3" => legends3, "toplong" => toplong, "categories" => categories,
         "unbreakable" => unbreakable,
         "authored" => side * config(config=(; legend=(; orient="right"))),

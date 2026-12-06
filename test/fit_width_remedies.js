@@ -66,6 +66,16 @@
         check(m.drawing <= m.budget, tag + ': drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
     };
     const none = (tag, m) => check(Object.keys(m.remedies).length === 0, tag + ': a remedy for a figure that fits ' + JSON.stringify(m.remedies));
+    // Legends the runtime may move stand beside the plot only while it keeps
+    // Vega-Lite's 200 px default width, each panel of a grid included;
+    // otherwise they stand above it (decision 172xv1x).
+    const besideOnlyWide = (tag, m) => {
+        if (m.legends.some(o => o === 'left' || o === 'right'))
+            check(m.plot >= 200, tag + ': a ' + m.plot + ' px plot beside its legends');
+        else
+            check(m.legends.length > 0 && m.legends.every(o => o === 'top') && m.remedies.legendTop,
+                tag + ': legends at ' + m.legends + ', layouts ' + JSON.stringify(m.remedies));
+    };
     try {
         for (const theme of ['light', 'dark']) {
             document.documentElement.dataset.theme = theme;
@@ -85,19 +95,56 @@
                     check(m.remedies.legendTop && !m.remedies.breakAt, tag('side', w) + ': remedies ' + JSON.stringify(m.remedies));
                     check(embeds <= 5, tag('side', w) + ': ' + embeds + ' embeds');
                 }
-                // Where it fits, it stays beside the plot: desktop unchanged.
-                for (const w of [423, 980]) {
+                // Where its plot keeps 200 px beside it, it stays: desktop
+                // unchanged. Narrower, it moves above although it would fit.
+                for (const w of [423, 600, 980]) {
                     m = await draw('side', renderer, w);
                     fits(tag('side', w), m);
-                    check(m.legends[0] === 'right', tag('side', w) + ': legend at ' + m.legends);
-                    none(tag('side', w), m);
-                    check(embeds <= 2, tag('side', w) + ': ' + embeds + ' embeds');
+                    besideOnlyWide(tag('side', w), m);
+                    check(embeds <= 3, tag('side', w) + ': ' + embeds + ' embeds');
                 }
-                // Three narrow legends fit beside a narrower plot: nothing moves.
+                m = await draw('side', renderer, 980);
+                check(m.legends[0] === 'right', tag('side', 980) + ': legend at ' + m.legends);
+                none(tag('side', 980), m);
+                check(embeds <= 2, tag('side', 980) + ': ' + embeds + ' embeds');
+                // Three narrow legends would fit beside a plot narrower than
+                // 200 px: they move above; with room for 200 px they stay.
+                for (const w of [281, 423, 980]) {
+                    m = await draw('legends3', renderer, w);
+                    fits(tag('legends3', w), m);
+                    check(m.legends.length === 3, tag('legends3', w) + ': legends at ' + m.legends);
+                    besideOnlyWide(tag('legends3', w), m);
+                }
                 m = await draw('legends3', renderer, 281);
-                fits(tag('legends3', 281), m);
-                check(m.legends.length === 3 && m.legends.every(o => o === 'right'), tag('legends3', 281) + ': legends at ' + m.legends);
-                none(tag('legends3', 281), m);
+                check(m.legends.every(o => o === 'top') && m.plot >= 221, tag('legends3', 281) + ': legends at ' + m.legends + ', plot ' + m.plot);
+                m = await draw('legends3', renderer, 980);
+                check(m.legends.every(o => o === 'right'), tag('legends3', 980) + ': legends at ' + m.legends);
+                none(tag('legends3', 980), m);
+                // A square plot beside a wide key (Portfolio's Neptune map):
+                // it was drawn 121 px wide in a 423 px frame, beside the
+                // key, and 330 px wide below it in a 383 px frame.
+                for (const w of [383, 423, 483, 533, 633, 980]) {
+                    m = await draw('square', renderer, w);
+                    fits(tag('square', w), m);
+                    besideOnlyWide(tag('square', w), m);
+                    check(Math.abs(m.plotH - m.plot) <= 1 && m.plot <= 360, tag('square', w) + ': plot ' + m.plot + 'x' + m.plotH);
+                    check(embeds <= 4, tag('square', w) + ': ' + embeds + ' embeds');
+                }
+                m = await draw('square', renderer, 423);
+                check(m.legends[0] === 'top' && m.plot >= 340, tag('square', 423) + ': legend at ' + m.legends + ', plot ' + m.plot);
+                m = await draw('square', renderer, 980);
+                check(m.legends[0] === 'right' && m.plot === 360, tag('square', 980) + ': legend at ' + m.legends + ', plot ' + m.plot);
+                none(tag('square', 980), m);
+                // A column grid: each panel keeps 200 px beside the legend.
+                for (const w of [423, 633, 980]) {
+                    m = await draw('facetlegend', renderer, w);
+                    fits(tag('facetlegend', w), m);
+                    besideOnlyWide(tag('facetlegend', w), m);
+                }
+                m = await draw('facetlegend', renderer, 423);
+                check(m.legends[0] === 'top', tag('facetlegend', 423) + ': legend at ' + m.legends);
+                m = await draw('facetlegend', renderer, 980);
+                check(m.legends[0] === 'right', tag('facetlegend', 980) + ': legend at ' + m.legends);
                 // A top legend entry wider than the frame breaks its label;
                 // before, the plot shrank to 100 px for nothing.
                 for (const w of [281, 311]) {
@@ -178,6 +225,14 @@
         check(embeds === 2, 'resized 281: ' + embeds + ' embeds; the layout kept for its budget');
         m = await resize(311);
         check(m.legends[0] === 'top' && !m.scrolls, 'resized 311: legend at ' + m.legends);
+        // The same for a key moved above a plot that still fit beside it.
+        m = await draw('square', 'canvas', 423);
+        check(m.legends[0] === 'top', 'square resize start: legend at ' + m.legends);
+        m = await resize(980);
+        check(m.legends[0] === 'right' && m.plot === 360, 'square resized 980: legend at ' + m.legends + ', plot ' + m.plot);
+        m = await resize(423);
+        check(m.legends[0] === 'top' && m.plot >= 340 && !m.scrolls, 'square resized 423: legend at ' + m.legends + ', plot ' + m.plot);
+        check(embeds <= 2, 'square resized 423: ' + embeds + ' embeds; the layout kept for its budget');
         // A drawing that grew while its plot narrowed (rows a data change
         // brought in between, as update_spec.jl's plain plot does) is
         // corrected afresh: by its overflow, with no layout change and no

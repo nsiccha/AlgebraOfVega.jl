@@ -141,6 +141,12 @@ window.AoV = window.AoV || {
         return Object.keys(seen).length;
     },
 
+    // Vega-Lite's default plot width (`config.view.continuousWidth`): what an
+    // automatic facet wrap counts per container-sized panel (_wrapColumns),
+    // and the narrowest a plot is drawn beside legends that could move above
+    // it (_fitCorrection).
+    _PLOT_WIDTH_DEFAULT: 200,
+
     // Panels per row for an auto-wrapped facet in `budget` px: each panel at its
     // authored width, or Vega-Lite's 200px default for a container-sized plot
     // (whose cells then stretch to fill the row), plus the facet spacing, ~40px
@@ -155,7 +161,7 @@ window.AoV = window.AoV || {
         var n = wrap ? spec.concat.length : this._distinctCount(spec.data && spec.data.values, this._wrapField(spec));
         if (!n) return spec.columns;
         var panel = wrap ? spec.concat[0] : (spec.spec || spec);
-        var cell = (!fit && typeof panel.width === 'number') ? panel.width : 200;
+        var cell = (!fit && typeof panel.width === 'number') ? panel.width : this._PLOT_WIDTH_DEFAULT;
         var cfg = (spec.config && (wrap ? spec.config.concat : spec.config.facet)) || {};
         var sp = wrap && spec.spacing && typeof spec.spacing === 'object' ? spec.spacing.column : spec.spacing;
         var gap = typeof sp === 'number' ? sp : (typeof cfg.spacing === 'number' ? cfg.spacing : 20);
@@ -484,9 +490,12 @@ window.AoV = window.AoV || {
     // already sit at the readable minimum and no further wrapping is possible,
     // the frame's in-frame scroll takes over. Before it does, and before the
     // plot is squeezed to that minimum for nothing, the figure tries the
-    // layouts of _applyFitRemedy. A shrink that no longer narrows the drawing
-    // (a title or a legend entry wider than the frame is what overflows) gives
-    // the plot back its width instead of dropping it to the minimum.
+    // layouts of _applyFitRemedy. Legends beside the plot move above it
+    // earlier still, before a shrink would leave a grid of fixed columns
+    // narrower than _PLOT_WIDTH_DEFAULT per panel. A shrink that no longer
+    // narrows the drawing (a title or a legend entry wider than the frame is
+    // what overflows) gives the plot back its width instead of dropping it
+    // to the minimum.
     _fitCorrection: function(id, reembed) {
         var self = window.AoV || {};
         var info = (self._computedWidths || {})[id];
@@ -605,6 +614,11 @@ window.AoV = window.AoV || {
             if (fixedColumns) self._applyFitRemedy(id, info, reembed);
             return;
         }
+        // Legends beside the plot would leave it narrower than a plot's
+        // default width: they move above it instead, and the plot keeps the
+        // frame (snag legend-beside-sq-8c1be884, decision 172xv1x).
+        if (fixedColumns && newWidth < self._PLOT_WIDTH_DEFAULT &&
+                self._applyFitRemedy(id, info, reembed, true)) return;
         self._correctedRegime[id] = info.regime;
         self._corrections[id] = {regime: info.regime, width: newWidth,
             wrapRegime: info.wrapRegime, cols: info.nCols,
@@ -682,14 +696,21 @@ window.AoV = window.AoV || {
     //    one line.
     // Each is tried once and kept for its budget and every narrower one, so
     // a narrower resize draws it at once and a wider one tries without it.
-    // A figure that fits its frame never gets either. Returns whether it
-    // re-embedded for one.
-    _applyFitRemedy: function(id, info, reembed) {
+    // The legends also move, alone (`legendsOnly`), before the plot would be
+    // narrowed below _PLOT_WIDTH_DEFAULT to make room for them (snag
+    // legend-beside-sq-8c1be884, decision 172xv1x): with only the floor as
+    // the trigger, a 423 px frame drew a square map 121 px wide beside its
+    // legends while a 383 px frame drew it 330 px wide below them. A figure
+    // whose plot keeps that width beside its legends and fits its frame gets
+    // neither layout. Returns whether it re-embedded for one.
+    _applyFitRemedy: function(id, info, reembed, legendsOnly) {
         var self = this, view = self.views[id];
         if (!view || info.kind === 'wrap') return false;
         var budget = info.budget, rem = self._fitRemedies[id] = self._fitRemedies[id] || {};
         if (!self._remedyFor(id, 'legendTop', budget) && info.movable && self._sideLegends(view)) {
             rem.legendTop = {budget: budget};
+        } else if (legendsOnly) {
+            return false;
         } else if (!self._remedyFor(id, 'breakAt', budget)) {
             var at = self._labelBreakAt(view, budget);
             if (!at) return false;
