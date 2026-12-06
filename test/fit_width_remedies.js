@@ -3,7 +3,7 @@
     let checks = 0, embeds = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
     const pause = () => new Promise(resolve => setTimeout(resolve, 10));
-    const specs = window.AOV_REMEDY_SPECS;
+    const specs = window.AOV_REMEDY_SPECS, words = window.AOV_REMEDY_TEXTS;
     const column = document.getElementById('remedy-column');
     const originalEmbed = window.vegaEmbed;
     window.vegaEmbed = function (...args) {
@@ -30,18 +30,31 @@
     function measure() {
         const view = AoV.views.remedy, el = document.getElementById('remedy');
         const drawing = el.querySelector('canvas.marks,svg.marks'), frame = el.closest('.aov-plot-area');
-        const legends = [], broken = [], texts = [];
-        (function walk(item) {
+        const legends = [], broken = [], texts = [], boxes = [], titles = [];
+        const pad = view.padding(), left = pad.left + view.origin()[0];
+        // Where legends and horizontal axis titles stand, in the drawing's px.
+        (function walk(item, x) {
             const m = item.mark;
-            if (m && m.role === 'legend') legends.push(item.orient);
+            if (m && m.role === 'legend') {
+                legends.push(item.orient);
+                boxes.push({orient: item.orient, x1: x + item.bounds.x1, x2: x + item.bounds.x2});
+            }
             if (m && (m.role === 'axis-label' || m.role === 'legend-label') && Array.isArray(item.text)) broken.push(item.text);
             if (m && m.marktype === 'text' && item.text != null) texts.push([].concat(item.text).join(' '));
-            (item.items || []).forEach(walk);
-        })(view.scenegraph().root);
+            if (m && m.role === 'axis' && (item.orient === 'bottom' || item.orient === 'top')) {
+                for (const t of item.items || []) if (t.role === 'axis-title' && t.items && t.items[0]) {
+                    const ti = t.items[0], ax = x + (item.x || 0);
+                    titles.push({lines: [].concat(ti.text), x1: ax + ti.bounds.x1, x2: ax + ti.bounds.x2});
+                }
+            }
+            const group = m && m.marktype === 'group';
+            (item.items || []).forEach(child => walk(child, x + (group ? item.x || 0 : 0)));
+        })(view.scenegraph().root, left);
         const info = AoV._computedWidths.remedy || {};
         return {drawing: drawing.clientWidth, budget: info.budget, computed: info.computed,
             scrolls: frame.scrollWidth > frame.clientWidth + 1, overhang: frame.scrollWidth - frame.clientWidth,
             plot: signal(view, ['child_width', 'width']), plotH: signal(view, ['child_height', 'height']),
+            plotLeft: left, padLeft: pad.left, boxes, titles,
             legends, broken, texts, remedies: (AoV._fitRemedies || {}).remedy || {}};
     }
     async function draw(name, renderer, width) {
@@ -178,14 +191,69 @@
                 check(m.broken.length >= 2, tag('authored', 281) + ': broken ' + JSON.stringify(m.broken));
                 // Nothing helps: the plot keeps the width it had instead of
                 // its 100 px floor, and the frame scrolls by the overhang.
+                // Its legend still starts at the figure's left edge, so the
+                // frame scrolls by less.
                 m = await draw('unbreakable', renderer, 281);
                 check(m.scrolls, tag('unbreakable', 281) + ': no overhang to scroll');
                 check(m.plot === m.computed, tag('unbreakable', 281) + ': plot ' + m.plot + ' px, not ' + m.computed);
                 check(m.overhang > 0 && m.overhang < 150, tag('unbreakable', 281) + ': overhang ' + m.overhang);
                 check((AoV._corrections || {}).remedy && AoV._corrections.remedy.stuck, tag('unbreakable', 281) + ': not held');
-                check(embeds <= 4, tag('unbreakable', 281) + ': ' + embeds + ' embeds');
+                check(m.remedies.legendLeft && m.boxes[0].x1 < m.plotLeft - 10, tag('unbreakable', 281) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                check(embeds <= 6, tag('unbreakable', 281) + ': ' + embeds + ' embeds');
                 m = await draw('unbreakable', renderer, 423);
                 fits(tag('unbreakable', 423), m);
+                // A legend below the plot that runs past the frame from the
+                // plot's left edge starts at the figure's instead, under the
+                // row names; its labels break only if it still overflows.
+                // At 281 px the row names (35 and 36 characters) stay on one
+                // line, since labels break only past half the longest
+                // breakable label, here a 70-character legend entry: the
+                // legend then fits the frame and the row names stick out.
+                for (const w of [281, 336, 366]) {
+                    m = await draw('legendbelow', renderer, w);
+                    if (w > 281) fits(tag('legendbelow', w), m);
+                    const box = m.boxes.find(b => b.orient === 'bottom');
+                    check(box && box.x1 <= m.padLeft + 4 && box.x1 >= 0 && box.x2 <= Math.min(m.drawing, m.budget + 2),
+                        tag('legendbelow', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft +
+                        ', drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
+                    check(m.remedies.legendLeft && !m.remedies.legendTop,
+                        tag('legendbelow', w) + ': remedies ' + JSON.stringify(m.remedies));
+                    check(words.regimes.every(r => m.texts.includes(r)), tag('legendbelow', w) + ': entries ' + JSON.stringify(m.texts));
+                    check(m.plot >= 100, tag('legendbelow', w) + ': plot ' + m.plot + ' px');
+                    check(embeds <= 10, tag('legendbelow', w) + ': ' + embeds + ' embeds');
+                }
+                m = await draw('legendbelow', renderer, 980);
+                fits(tag('legendbelow', 980), m);
+                none(tag('legendbelow', 980), m);
+                check(Math.abs(m.boxes[0].x1 - m.plotLeft) <= 2, tag('legendbelow', 980) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                // A horizontal axis title wider than the frame breaks at its
+                // spaces into the fewest lines that fit under the plot, which
+                // keeps its width; wider frames keep it on one line.
+                for (const w of [281, 336, 366]) {
+                    m = await draw('longtitle', renderer, w);
+                    fits(tag('longtitle', w), m);
+                    const t = m.titles[0] || {lines: []};
+                    check(t.lines.length >= 2 && t.lines.length <= 4 && t.lines.join(' ') === words.losstitle,
+                        tag('longtitle', w) + ': title ' + JSON.stringify(t.lines));
+                    check(t.x1 >= 0 && t.x2 <= m.drawing, tag('longtitle', w) + ': title at ' + t.x1 + '..' + t.x2);
+                    check(m.plot >= w - 110, tag('longtitle', w) + ': plot ' + m.plot + ' px');
+                    check(m.remedies.titleBreak && !m.remedies.breakAt, tag('longtitle', w) + ': remedies ' + JSON.stringify(m.remedies));
+                    check(embeds <= 10, tag('longtitle', w) + ': ' + embeds + ' embeds');
+                }
+                m = await draw('longtitle', renderer, 980);
+                fits(tag('longtitle', 980), m);
+                none(tag('longtitle', 980), m);
+                check(m.titles[0].lines.length === 1, tag('longtitle', 980) + ': title ' + JSON.stringify(m.titles[0].lines));
+                // The same title over a short legend below: the legend ran past
+                // the frame only because the title pushed the plot right, so
+                // it stays at the plot's edge once the title breaks.
+                for (const w of [336, 366]) {
+                    m = await draw('titlelegend', renderer, w);
+                    fits(tag('titlelegend', w), m);
+                    check(m.remedies.titleBreak && !m.remedies.legendLeft, tag('titlelegend', w) + ': remedies ' + JSON.stringify(m.remedies));
+                    const box = m.boxes.find(b => b.orient === 'bottom');
+                    check(box && Math.abs(box.x1 - m.plotLeft) <= 2, tag('titlelegend', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                }
                 // A figure that fits is drawn as before.
                 for (const w of [281, 311, 423, 980]) {
                     m = await draw('fits', renderer, w);
