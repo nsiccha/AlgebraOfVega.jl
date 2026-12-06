@@ -156,6 +156,8 @@ window.AoV = window.AoV || {
     // paint that still overshoots drops columns until it fits or reaches
     // one column (_fitCorrection). A per-panel-Y wrap (`concat`) counts its
     // panels, and every panel draws its own y axis, so each takes the ~40px.
+    // A reflowed panel row (_reflowed) never takes more columns than its
+    // author gave it (`_aov.maxColumns`).
     _wrapColumns: function(spec, budget, fit) {
         var wrap = this._isPanelWrap(spec);
         var n = wrap ? spec.concat.length : this._distinctCount(spec.data && spec.data.values, this._wrapField(spec));
@@ -167,7 +169,64 @@ window.AoV = window.AoV || {
         var gap = typeof sp === 'number' ? sp : (typeof cfg.spacing === 'number' ? cfg.spacing : 20);
         var k = wrap ? Math.floor((budget + gap) / (cell + 40 + gap + 6)) :
             Math.floor((budget - 40 + gap) / (cell + gap + 6));
-        return Math.max(1, Math.min(n, k));
+        var most = spec._aov && spec._aov.maxColumns;
+        return Math.max(1, Math.min(n, most || n, k));
+    },
+
+    // A row of facet panels that keeps the columns its author gave it while
+    // they fit its frame, and otherwise reflows into fewer (snag
+    // facet-panels-do-c5e27bab, decision 011uy8g): a `col=` facet without
+    // `row=` (an operator's `facet.column`, or a unit's `encoding.column`),
+    // and a `layout=` wrap whose count the author fixed (`wrapped(cols=N)`,
+    // `config(columns=N)`; operator, encoding or per-panel-Y `concat`).
+    // Returns the most columns it keeps (`n`) and, for a `col=` row, its
+    // column channel; null for any other spec. An automatic wrap re-wraps
+    // anyway (_autoColumns); a grid with rows cannot give up columns without
+    // scrambling them, and neither can a per-column-Y `hconcat` (its rows
+    // align across the children). Without inline rows the panels cannot be
+    // counted, and the row stays as written.
+    _reflowRow: function(spec) {
+        if (!spec || typeof spec !== 'object' || this._autoColumns(spec)) return null;
+        var f = spec.facet, enc = spec.encoding, col = null;
+        if (this._isPanelWrap(spec)) {
+            return spec.columns > 1 && spec.concat.length > 1 ? {n: spec.columns} : null;
+        } else if (f && spec.spec) {
+            if (f.column && !f.row && !f.field) col = f.column;
+            else if (!f.field) return null;
+        } else if (enc && !f && !spec.spec && !spec.layer) {
+            if (enc.column && !enc.row && !enc.facet) col = enc.column;
+            else if (!enc.facet) return null;
+        } else {
+            return null;
+        }
+        var n = this._distinctCount(spec.data && spec.data.values, col ? col.field : this._wrapField(spec));
+        if (n < 2) return null;
+        if (col) return {n: n, column: col};
+        return typeof spec.columns === 'number' && spec.columns > 1 ? {n: spec.columns} : null;
+    },
+
+    // A reflowing panel row (_reflowRow) as the wrap facet `layout=` +
+    // `wrapped(cols=N)` lowers to, with the count left to the browser like an
+    // automatic wrap's (_wrapColumns) but never above N. A `col=` row's
+    // column channel, header and all, becomes the wrap channel, and every
+    // panel draws its own x axis as a `layout=` facet's do
+    // (`_apply_wrap_default!`): the panels above a short last row have none
+    // otherwise. An authored panel width stays.
+    _reflowed: function(spec, row) {
+        var out = Object.assign({}, spec);
+        if (row.column) {
+            if (spec.facet) {
+                out.facet = row.column;
+            } else {
+                out.encoding = Object.assign({}, spec.encoding, {facet: row.column});
+                delete out.encoding.column;
+            }
+            out.columns = row.n;
+            out.resolve = Object.assign({}, spec.resolve);
+            out.resolve.axis = Object.assign({x: 'independent'}, out.resolve.axis);
+        }
+        out._aov = Object.assign({}, spec._aov, {autoColumns: true, maxColumns: row.n});
+        return out;
     },
 
     // The width a JS-sized plot is laid out in: what its container offers,
@@ -226,19 +285,33 @@ window.AoV = window.AoV || {
             if (self._computedWidths) delete self._computedWidths[id];
             return spec;
         };
-        var fit = this._fitSized(spec), wrap = this._autoColumns(spec);
+        var fit = this._fitSized(spec), row = this._reflowRow(spec);
         var ratio = this._aspectRatio(id, spec);
-        if (!fit && !wrap) return this._withAspect(unsized(), ratio);
+        // A plot drawn at its authored width as written: no sizing record.
+        var asWritten = !fit && !this._autoColumns(spec);
+        if (asWritten && !row) return this._withAspect(unsized(), ratio);
         var el = this._elOf(id);
-        if (!el) return unsized();
+        if (!el) return asWritten ? this._withAspect(unsized(), ratio) : unsized();
         var containerWidth = budget;
         if (containerWidth === undefined) {
             containerWidth = this._sizingBudget(el, spec);
             if (containerWidth === null) {
                 self._unmeasured[id] = true;
-                return unsized();
+                return asWritten ? this._withAspect(unsized(), ratio) : unsized();
             }
             delete self._unmeasured[id];
+        }
+        // A panel row that did not fit this budget, or a wider one, even with
+        // its panels at the readable minimum reflows (_applyFitRemedy).
+        if (row && this._remedyFor(id, 'reflow', containerWidth)) spec = this._reflowed(spec, row);
+        var wrap = this._autoColumns(spec);
+        if (!fit && !wrap) {
+            // Authored panel widths in their authored row: drawn as written,
+            // and measured once drawn, so a row wider than its frame can
+            // reflow (_fitCorrection).
+            self._computedWidths = self._computedWidths || {};
+            self._computedWidths[id] = {kind: 'row', budget: containerWidth, regime: containerWidth + '|row'};
+            return this._withAspect(spec, ratio);
         }
         var padding = 30; // approximate VL padding
         var minCell = 100; // readable-minimum panel width; narrower viewports scroll in-frame (see .aov-plot-area)
@@ -509,6 +582,13 @@ window.AoV = window.AoV || {
         var el = self._elOf(id);
         var drawing = el && el.querySelector('canvas.marks, svg.marks');
         if (!drawing) return;
+        // Authored panel widths keep their row while it fits the frame; a
+        // row that runs past it reflows (_applyFitRemedy). Nothing else of
+        // such a plot is ours to change.
+        if (info.kind === 'row') {
+            if (drawing.clientWidth - info.budget > 2) self._applyFitRemedy(id, info, reembed);
+            return;
+        }
         // A top or bottom legend wider than the budget wraps first; it
         // would not narrow with the plot (_fitLegends).
         if (self._fitLegends(id, info)) {
@@ -691,6 +771,11 @@ window.AoV = window.AoV || {
     // readable minimum, or whose overflow shrinking the plot no longer
     // reduces, tries these layouts in turn before its frame scrolls (snag
     // viewed-portfolio-6a804061, decision 00dn89i):
+    // 0. a row of facet panels whose columns are the author's (_reflowRow)
+    //    reflows into as many as fit, never more than it had (_reflowed;
+    //    snag facet-panels-do-c5e27bab, decision 011uy8g). Its columns then
+    //    drop to one before the next layouts are tried (_fitCorrection). A
+    //    row of authored panel widths gets this layout alone;
     // 1. its legends beside the plot, when none has an authored `orient`,
     //    move above it (_withTopLegends), where their entries wrap into as
     //    many columns as fit (_legendColumnsPatch) and several legends stack;
@@ -707,12 +792,17 @@ window.AoV = window.AoV || {
     // the trigger, a 423 px frame drew a square map 121 px wide beside its
     // legends while a 383 px frame drew it 330 px wide below them. A figure
     // whose plot keeps that width beside its legends and fits its frame gets
-    // neither layout. Returns whether it re-embedded for one.
+    // neither layout. A panel row never reflows for that: only one that would
+    // not fit even at the minimum does. Returns whether it re-embedded for one.
     _applyFitRemedy: function(id, info, reembed, legendsOnly) {
         var self = this, view = self.views[id];
-        if (!view || info.kind === 'wrap') return false;
+        if (!view) return false;
         var budget = info.budget, rem = self._fitRemedies[id] = self._fitRemedies[id] || {};
-        if (!self._remedyFor(id, 'legendTop', budget) && info.movable && self._sideLegends(view)) {
+        if (!legendsOnly && !self._remedyFor(id, 'reflow', budget) && self._reflowRow((self._cur[id] || {}).spec)) {
+            rem.reflow = {budget: budget};
+        } else if (info.kind === 'wrap' || info.kind === 'row') {
+            return false;
+        } else if (!self._remedyFor(id, 'legendTop', budget) && info.movable && self._sideLegends(view)) {
             rem.legendTop = {budget: budget};
         } else if (legendsOnly) {
             return false;
@@ -724,9 +814,10 @@ window.AoV = window.AoV || {
             return false;
         }
         // The new layout is sized afresh, and compiled into the spec: a
-        // relayout's in-place width signal cannot draw it.
-        delete self._corrections[id];
-        delete self._correctedRegime[id];
+        // relayout's in-place width signal cannot draw it. A row of authored
+        // widths had no correction to drop.
+        if (self._corrections) delete self._corrections[id];
+        if (self._correctedRegime) delete self._correctedRegime[id];
         reembed(budget, true);
         return true;
     },
@@ -2118,7 +2209,7 @@ window.AoV = window.AoV || {
     // coalesced.
     _observeResize: function(id, spec) {
         var self = this;
-        if (spec._aov || self._fitSized(spec)) {
+        if (spec._aov || self._fitSized(spec) || self._reflowRow(spec)) {
             var el = self._elOf(id);
             if (el && el.parentElement && window.ResizeObserver) {
                 var timer = null;
@@ -2260,16 +2351,36 @@ window.AoV = window.AoV || {
     // A plot's container changed width: re-embed it at the new width when it is
     // container-sized. A fixed-width plot is left alone — a re-embed would only
     // replace its view and drop its legend selection — unless it is an
-    // auto-wrapped facet whose row now fits a different number of panels.
+    // auto-wrapped facet whose row now fits a different number of panels, or
+    // a panel row that reflows differently at the new width (_rowChanged).
     // Reads the current spec, so a remap can turn a plot responsive or back.
     // Returns whether it re-embedded.
     _resizeReembed: function(id) {
         var cur = this._cur[id], again = this._reembeds[id];
         if (!cur || !again) return false;
         if (!this._fitSized(cur.spec) &&
-            !(this._autoColumns(cur.spec) && this._wrapChanged(id, cur.spec))) return false;
+            !(this._autoColumns(cur.spec) && this._wrapChanged(id, cur.spec)) &&
+            !this._rowChanged(id, cur.spec)) return false;
         again();
         return true;
+    },
+
+    // Whether a panel row of authored widths (_reflowRow) must be drawn
+    // again at its container's width: it reflows there and did not, or into
+    // another count; it reflowed and need not there (a wider frame tries
+    // the authored row again); or its authored row now runs past the frame.
+    // Not while the container offers no width.
+    _rowChanged: function(id, spec) {
+        var row = this._reflowRow(spec), el = this._elOf(id);
+        var budget = row && el ? this._sizingBudget(el, spec) : null;
+        if (budget === null) return false;
+        var info = (this._computedWidths || {})[id];
+        var reflowed = !!info && info.kind === 'wrap';
+        if (this._remedyFor(id, 'reflow', budget))
+            return !reflowed || this._wrapColumns(this._reflowed(spec, row), budget, false) !== info.estimate;
+        if (reflowed) return true;
+        var drawing = el.querySelector('canvas.marks, svg.marks');
+        return !!drawing && drawing.clientWidth > budget + 2;
     },
 
     // Whether an auto-wrapped facet with authored panel widths would now wrap
