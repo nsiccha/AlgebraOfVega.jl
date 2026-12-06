@@ -40,7 +40,7 @@
         })(view.scenegraph().root, view.origin()[0] + view.padding().left, view.origin()[1] + view.padding().top);
         check(labels.every(g => texts.some(t => t.text === g)), label + ': legend entries missing ' + JSON.stringify(texts.map(t => t.text)));
         check(texts.every(t => t.x1 >= -0.5 && t.x2 <= drawing.clientWidth + 0.5), label + ': legend label outside the drawing');
-        check(drawing.clientWidth <= budget + 2, label + ': drawing ' + drawing.clientWidth + ' px in a ' + budget + ' px column');
+        check(drawing.clientWidth <= budget, label + ': drawing ' + drawing.clientWidth + ' px in a ' + budget + ' px column');
         const frame = el.closest('.aov-plot-area');
         check(frame.scrollWidth <= frame.clientWidth + 1, label + ': the frame scrolls sideways');
         check(document.documentElement.scrollWidth <= window.innerWidth, label + ': chart widens the page');

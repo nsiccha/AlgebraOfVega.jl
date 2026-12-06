@@ -102,8 +102,10 @@ end
 
 # A fitted plot in a container that grows with its content: SQKM's master/detail
 # row, where a lazily swapped-in `<td colspan>` holds a two-plot grid and a
-# full-width plot (snag rendered-layered-13357461), and a 600px auto-layout table
-# whose plot overshoots within the correction tolerance.
+# full-width plot (snag rendered-layered-13357461), and two 600px auto-layout
+# tables: one whose plot's first paint is 2px too wide, which the correction
+# removes (snag fitted-figure-2p-068e80f3), and one whose plot is too wide even
+# at its 100px floor, so it widens its table.
 @testitem "fitted plots settle in content-sized containers" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
     unlabelled = data(rows) * mapping(:x, :y) * (visual(Lines) + visual(Scatter))
     single = data(rows) * mapping(:x, :y) * visual(Scatter)
@@ -111,20 +113,23 @@ end
         html(vdraw(layered; id="sw-half-a", height=120)) * html(vdraw(single; id="sw-half-b", height=120)) *
         "</div>" * html(vdraw(unlabelled; id="sw-full", height=120))
     # Without axes, 16px padding on each side is 32px of chrome against the 30px
-    # the runtime reserves: a 2px overshoot that `_fitCorrection` leaves alone.
+    # the runtime reserves: a first paint 2px past its budget. With 300px on
+    # each side the plot is 700px wide even at its 100px floor.
     points = [Dict("x" => "Q$i", "y" => i) for i in 1:8]
     unit(mark) = Dict("data" => Dict("values" => points), "mark" => mark,
         "encoding" => Dict("x" => Dict("field" => "x", "type" => "nominal", "axis" => nothing),
             "y" => Dict("field" => "y", "type" => "quantitative", "axis" => nothing)))
-    tolerance = Dict("height" => 60, "padding" => 16, "layer" => [unit("line"), unit("point")])
+    padded(padding) = Dict("height" => 60, "padding" => padding, "layer" => [unit("line"), unit("point")])
+    table(cell) = "<table style='width:600px;border-collapse:collapse'><tr><td id='$cell' style='padding:0'></td></tr></table>"
     cells = join("<td>row $i</td>" for i in 1:5)
     body = "<div style='width:900px'><table id='sw-table' style='width:100%;border-collapse:collapse'>" *
         "<thead><tr>" * join("<th>column $i</th>" for i in 1:5) * "</tr></thead><tbody><tr>" * cells *
         "</tr><tr><td id='sw-cell' colspan='5' style='padding:8px 16px'></td></tr></tbody></table></div>" *
-        "<table style='width:600px;border-collapse:collapse'><tr><td id='sw-tol-cell' style='padding:0'></td></tr></table>" *
+        table("sw-near-cell") * table("sw-over-cell") *
         "<template id='sw-detail'>" * detail * "</template>" *
-        "<template id='sw-tol-plot'>" * html(vdraw(tolerance; id="sw-tol")) * "</template>"
-    browser_checks(body, joinpath(@__DIR__, "fit_width_shrinkwrap.js"), "aov-fit-width-shrinkwrap-results"; min_checks=20)
+        "<template id='sw-near-plot'>" * html(vdraw(padded(16); id="sw-near")) * "</template>" *
+        "<template id='sw-over-plot'>" * html(vdraw(padded(300); id="sw-over")) * "</template>"
+    browser_checks(body, joinpath(@__DIR__, "fit_width_shrinkwrap.js"), "aov-fit-width-shrinkwrap-results"; min_checks=30)
 end
 
 # Two plots side by side in an auto-fit grid or a wrapping flex row, each

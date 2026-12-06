@@ -52,7 +52,7 @@
             // The precondition: each first plot was corrected, in the regime
             // its replacement is sized in.
             check(!!(AoV._corrections || {})[id], id + ': the first plot was not corrected');
-            check(canvasWidth(id) <= frame(id).clientWidth + 2,
+            check(canvasWidth(id) <= frame(id).clientWidth,
                 id + ' (before): canvas ' + canvasWidth(id) + 'px in a ' + frame(id).clientWidth + 'px frame');
         }
         check(legends(AoV.views['sp-ribbon']).length === 0, 'sp-ribbon (before): an uncoloured ribbon draws a legend');
@@ -68,9 +68,9 @@
 
         for (const id of ids) {
             const view = AoV.views[id], width = canvasWidth(id), room = frame(id).clientWidth;
-            check(width <= room + 2, id + ': canvas ' + width + 'px overflows its ' + room + 'px frame');
+            check(width <= room, id + ': canvas ' + width + 'px overflows its ' + room + 'px frame');
             check(width > room - 60, id + ': canvas ' + width + 'px does not fill its ' + room + 'px frame');
-            check(frame(id).scrollWidth <= room + 2, id + ': the frame scrolls by ' + (frame(id).scrollWidth - room) + 'px');
+            check(frame(id).scrollWidth <= room, id + ': the frame scrolls by ' + (frame(id).scrollWidth - room) + 'px');
             const edges = legends(view);
             check(edges.length > 0, id + ': no colour legend drawn');
             check(edges.every(x => x <= room), id + ': legend ends at ' + edges.join(', ') + 'px, past the ' + room + 'px frame');

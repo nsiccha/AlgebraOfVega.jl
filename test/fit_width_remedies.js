@@ -63,7 +63,7 @@
     }
     const fits = (tag, m) => {
         check(!m.scrolls, tag + ': the frame scrolls by ' + m.overhang + ' px');
-        check(m.drawing <= m.budget + 2, tag + ': drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
+        check(m.drawing <= m.budget, tag + ': drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
     };
     const none = (tag, m) => check(Object.keys(m.remedies).length === 0, tag + ': a remedy for a figure that fits ' + JSON.stringify(m.remedies));
     try {

@@ -46,7 +46,7 @@
             // single-line x title is what overflows), the plot keeps the
             // width it had, inside the frame, instead of dropping to 100 px.
             const held = win.AoV._corrections?.guide?.stuck === true && view.width() < budget;
-            check(drawing.clientWidth <= budget + 2 || view.width() === 100 || held,
+            check(drawing.clientWidth <= budget || view.width() === 100 || held,
                 label + ': overflow before plot floor, drawing=' + drawing.clientWidth + ', budget=' + budget +
                 ', plot=' + view.width());
             const frame = el.closest('.aov-plot-area');
