@@ -924,18 +924,19 @@ window.AoV = window.AoV || {
         ['top', 'bottom'].forEach(function(o) { layout[o] = Object.assign({frame: 'bounds'}, layout[o]); });
     },
 
-    // The length above which labels break (_breakLabel), or 0 when no label
-    // that widens the figure can: the longer line of the longest one. Counted
-    // are the category labels of a left or right axis, which widen the
-    // figure beside the plot, and the labels of a legend beside the plot or
-    // of one whose entries reach past the budget. A label breaks only at a
-    // space, and one shorter than 12 characters or a number never does.
     // Whether a label or title may break onto lines: only at a space, and
     // never one shorter than 12 characters or a number.
     _breakable: function(t) {
         return typeof t === 'string' && t.length >= 12 && t.indexOf(' ') > 0 &&
             isNaN(Number(t.replace(/[\s,.  ']/g, '')));
     },
+
+    // The length above which labels break (_breakLabel), or 0 when no label
+    // that widens the figure can: the longer line of the longest one. Counted
+    // are the category labels of a left or right axis, which widen the
+    // figure beside the plot, and the labels of a legend beside the plot or
+    // of one whose entries reach past the budget. A label breaks only where
+    // _breakable allows.
     _labelBreakAt: function(view, budget) {
         var pad = view.padding(), origin = view.origin(), longest = '', breakable = this._breakable;
         var categories = function(guide) {
