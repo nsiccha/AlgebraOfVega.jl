@@ -13,9 +13,9 @@
     function fitted(label) {
         const id = 'ft-cached', el = document.getElementById(id), frame = el.parentElement;
         const width = el.querySelector('canvas.marks').clientWidth, room = frame.clientWidth;
-        check(width <= room + 2, label + ': canvas ' + width + 'px exceeds ' + room + 'px');
+        check(width <= room, label + ': canvas ' + width + 'px exceeds ' + room + 'px');
         check(width >= room - 30, label + ': only ' + width + 'px of ' + room + 'px filled');
-        check(frame.scrollWidth <= room + 2, label + ': frame scrolls by ' + (frame.scrollWidth - room) + 'px');
+        check(frame.scrollWidth <= room, label + ': frame scrolls by ' + (frame.scrollWidth - room) + 'px');
         check(AoV._computedWidths[id].nCols === 4, label + ': lost the four-plus-one wrap');
         const view = AoV.views[id], labels = [], right = [];
         (function walk(group, x) {

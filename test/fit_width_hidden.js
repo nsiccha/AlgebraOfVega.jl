@@ -47,7 +47,7 @@
             'the ?tab=hidden panel is not shown');
         for (const id of ['hp-layered', 'hp-single']) {
             const w = canvasWidth(id), budget = offered(id);
-            check(w > budget - 40 && w <= budget + 2, id + ' is ' + w + 'px wide in a ' + budget + 'px panel');
+            check(w > budget - 40 && w <= budget, id + ' is ' + w + 'px wide in a ' + budget + 'px panel');
         }
         for (const id of ['hp-layered', 'hp-single']) check(!AoV._unmeasured[id], id + ' still waits for a width');
 
@@ -62,7 +62,7 @@
         await revealed.done;
         {
             const w = canvasWidth('hp-shown'), budget = offered('hp-shown');
-            check(w > budget - 40 && w <= budget + 2, 'hp-shown is ' + w + 'px wide in a ' + budget + 'px panel once shown');
+            check(w > budget - 40 && w <= budget, 'hp-shown is ' + w + 'px wide in a ' + budget + 'px panel once shown');
         }
         check(!AoV._unmeasured['hp-shown'], 'hp-shown still waits for a width once shown');
 
@@ -84,7 +84,7 @@
             check(o.resized, id + ' did not re-size when its panel was shown');
             await o.done;
             const w = canvasWidth(id), budget = offered(id);
-            check(w > budget - 40 && w <= budget + 2, id + ' is ' + w + 'px wide in a ' + budget + 'px panel after showing again');
+            check(w > budget - 40 && w <= budget, id + ' is ' + w + 'px wide in a ' + budget + 'px panel after showing again');
             check(!AoV._unmeasured[id], id + ' still waits for a width after showing again');
             check(!(await observed(id)), id + ' re-sizes again with no change');
         }

@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.116
+
+- A container-sized figure is corrected until it fits its frame exactly.
+  The correction after the first paint left a figure up to 2 px wider than
+  its frame, so the frame scrolled sideways by those 2 px and showed a
+  scrollbar under the figure on a desktop with classic scrollbars (a map
+  405 px wide in a 403 px column at 980 px, charts 368 px wide in 366 px
+  frames on a phone). Such a figure now takes one more correction, about
+  2 px off its plot. A figure that already fitted is drawn as before.
+
 ## 0.2.115
 
 - On a touch screen the "Show data" bar under a captioned figure (and its
