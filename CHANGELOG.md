@@ -30,6 +30,10 @@ failing at run time with a `MethodError`.
   sets stays where it is, an automatic `layout=` wrap still narrows and drops
   columns first, and a frame that widens again tries the legends beside the
   plot again.
+- A size legend above or below a fitted plot now wraps its entries into as
+  many columns as fit the frame, as the plot's other symbol legends have since
+  0.2.111. Its symbols of different sizes stand at different heights in their
+  row, so the runtime did not see the row and left it running past the frame.
 
 ## 0.2.116
 
