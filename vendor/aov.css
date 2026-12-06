@@ -180,18 +180,23 @@
        Apple's guidelines and WCAG 2.5.5 name: the Ribbons | Intervals and
        "Show intervals" switches, the frame player's ▶ and slider (its track
        keeps its look; the slider's height is where a finger lands), the rows
-       of a caption's download menu, a map's reset button and a data table's
-       pager. The text a tap opens (Vega's tooltip) is set at 14 px, its title
-       at 16 px, beside the 11 px and 13 px a mouse gets. A mouse keeps the
-       compact look. The caption row's own buttons ("⬇ Export ▾") take
-       HTMXObjects' caption look and size. */
+       of a caption's download menu, a map's reset button, a data table's
+       pager and the "Show data" bar under the figure. That bar is a flex box,
+       so its chevron and label stay centred in the taller bar: the page's
+       disclosure look (HTMXObjects pads it .6rem around a 24 px line, 43.2 px)
+       is otherwise kept. The text a tap opens (Vega's tooltip) is set at
+       14 px, its title at 16 px, beside the 11 px and 13 px a mouse gets. A
+       mouse keeps the compact look. The caption row's own buttons
+       ("⬇ Export ▾") take HTMXObjects' caption look and size. */
     @media (pointer: coarse) {
         div.aov-ribbon-view[role="group"] > button,
         div.aov-intervals > button,
         button.aov-frame-play,
         .aov-download-menu > button,
         button.aov-zoom-reset,
-        .aov-table-pager > button { min-height: 44px; }
+        .aov-table-pager > button,
+        details.aov-data-preview > summary { min-height: 44px; }
+        details.aov-data-preview > summary { display: flex; align-items: center; }
         button.aov-frame-play { min-width: 44px; }
         input.aov-frame-slider { height: 44px; }
         #vg-tooltip-element { font-size: 14px; }

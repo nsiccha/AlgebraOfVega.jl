@@ -62,6 +62,31 @@
         rows.forEach((b, i) => sized(b, 'download row ' + i));
         menu.hidePopover();
 
+        // The "Show data" bar under the captioned figure. On a touch screen it
+        // is 44 px high with its label on the bar's middle. A mouse keeps the
+        // page's disclosure look (HTMXObjects' bar is 43.2 px, so the compact
+        // bound above does not apply): AoV's rule leaves it alone.
+        const summary = document.getElementById('tt-menu').closest('figure').querySelector('details.aov-data-preview > summary');
+        check(!!summary, 'no "Show data" bar under the captioned figure');
+        if (summary) {
+            const r = box(summary), c = getComputedStyle(summary);
+            sizes['the "Show data" bar'] = Math.round(r.width) + 'x' + (Math.round(r.height * 100) / 100);
+            if (coarse) {
+                check(r.height >= 44, 'the "Show data" bar is ' + r.height + ' px high on a touch screen');
+                const text = [...summary.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+                check(!!text, 'the "Show data" bar has no label');
+                if (text) {
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    const t = range.getBoundingClientRect(), off = (t.top + t.bottom) / 2 - (r.top + r.bottom) / 2;
+                    check(Math.abs(off) <= 1, 'the "Show data" label sits ' + off + ' px off the bar\'s middle');
+                }
+            } else {
+                check(r.height > 0 && (c.minHeight === 'auto' || c.minHeight === '0px') && c.display !== 'flex',
+                    'with a fine pointer the "Show data" bar is ' + r.height + ' px high, min-height ' + c.minHeight + ', display ' + c.display);
+            }
+        }
+
         // A map's reset button, shown as a zoom shows it.
         const reset = document.querySelector('#tt-map .aov-zoom-reset');
         check(!!reset, 'the map has no reset button');
