@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.115
+
+- On a touch screen the "Show data" bar under a captioned figure (and its
+  "Show summary" form) is at least 44 px high too, with its chevron and label
+  centred in it, as the figure's other controls have been since 0.2.112. On an
+  HTMXObjects page, whose disclosure look pads a 24 px line by 0.6 rem, it was
+  43.2 px. With a mouse it keeps the page's disclosure look.
+
 ## 0.2.114
 
 - A container-sized figure that would not fit its frame even with its plot at

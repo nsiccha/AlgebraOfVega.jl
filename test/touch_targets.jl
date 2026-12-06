@@ -7,7 +7,10 @@ using TestItemRunner
 # primary pointer is coarse, every control AoV adds to a figure is at least 44 px
 # high and Vega's tooltip is set at 14 px; a mouse keeps the compact look.
 # Chrome's Blink settings make the primary pointer coarse, as a phone's is: the
-# same page loads once with them and once without.
+# same page loads once with them and once without. The "Show data" bar under a
+# captioned figure is one of those controls (snag `show-data-summar-598fd6ea`,
+# same reporter: HTMXObjects' disclosure look made it 43.19 px on a phone), so
+# the page carries HTMXObjects' `pico_bridge()` beside Pico, as an app's does.
 @testitem "touch targets: a coarse pointer gets 44 px controls and 14 px tooltips, a mouse the compact look" tags=[:regression, :browser, :touch, :caption] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
@@ -39,7 +42,8 @@ using TestItemRunner
                 vdraw(regions; id="tt-map"),
             )
             copy_vendorfiles(dir; packages=(:pico,), runtime=false)
-            page = replace(to_html(cards; source=:inline), "<head>" => "<head><link rel='stylesheet' href='pico.min.css'>"; count=1)
+            page = replace(to_html(cards; source=:inline), "<head>" => "<head><link rel='stylesheet' href='pico.min.css'>" *
+                sprint(show, MIME"text/html"(), pico_bridge()); count=1)
             driver = read(joinpath(@__DIR__, "touch_targets.js"), String)
             cut = first(findlast("</body>", page))
             # Blink's pointer and hover types: 2 is coarse, 1 is none (a phone's touch screen).
