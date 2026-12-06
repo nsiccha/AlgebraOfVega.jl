@@ -259,8 +259,8 @@
             'one y title, two columns: ' + JSON.stringify(got3));
         // A line with a point overlay is read, and an area titled only by
         // `axis.title` is that line's interval: 241.1 (−1,208.7 – 698.3), a
-        // width of 1,907, at its hundreds (before 0.2.121, every digit of a
-        // width from 100 up: `241 (−1,209 – 698)`).
+        // width of 1,907, at its hundreds (before snag `interval-tooltip-12d2eef3`,
+        // every digit of a width from 100 up: `241 (−1,209 – 698)`).
         got3 = await readLine('ro-overlay', 'x', 3, -3);
         check(same(got3, ['Iteration: 3', 'Log density (nats): 200 (−1,200 – 700)']),
             'line with points over an area: ' + JSON.stringify(got3));

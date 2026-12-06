@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.121
+
+- Interval and ribbon tooltips (the `__aov_estimate` row) and the readout now
+  round an estimate and its interval at the second significant digit of the
+  interval's width at every magnitude, as documented and as HTMXObjects'
+  `IntervalEstimate` and `format_interval` round them: an interval 586,019
+  wide reads `2,240,000 (1,960,000–2,550,000)`, German
+  `2.240.000 (1.960.000–2.550.000)`. Halves round away from zero, and a width
+  of exactly 1,000 rounds at the hundreds. A value shown without an interval
+  (a line in the readout, an estimate whose bounds are missing) keeps its four
+  significant digits and is now grouped like the interval's numbers:
+  `1,437,000`, German `1.437.000`. Before, an interval 100 or wider kept every
+  digit, `2,237,982 (1,961,148–2,547,167)`, and a lone value had no grouping,
+  `1437000` (snag `interval-tooltip-12d2eef3`).
+
 ## 0.2.120
 
 - The layouts a container-sized figure tries before its frame scrolls
