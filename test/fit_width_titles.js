@@ -38,11 +38,18 @@
         check(initial.length >= 3 && initial.length <= 6, 'cached: expected a measured correction after the first, got ' + initial);
         check(initial.every((w, i) => !i || w < initial[i - 1]), 'cached: corrections did not strictly shrink: ' + initial);
         const floor = AoV._computedWidths['ft-floor'], el = document.getElementById('ft-floor');
-        check(floor.width === 100, 'oversized headers: stopped before the readable minimum: ' + floor.width);
+        // Narrowing the one column no longer narrows a figure whose header
+        // alone is wider than the frame: its plot keeps the width it had,
+        // inside the frame, instead of dropping to the readable minimum.
+        const room = el.parentElement.clientWidth, held = AoV._corrections['ft-floor']?.stuck === true;
+        check(floor.width === 100 || (held && floor.width >= 100 && floor.width <= room),
+            'oversized headers: stopped before the readable minimum: ' + floor.width);
         check(el.parentElement.scrollWidth > el.parentElement.clientWidth, 'oversized headers: no in-frame scroll');
         check(el.parentElement.tabIndex === 0, 'oversized headers: scrolling frame is not keyboard reachable');
         check(floor.nCols === 1, 'oversized headers: stopped before trying one column');
-        check(fitTitleEmbeds['ft-floor'].length <= 6, 'oversized headers: too many attempts: ' + fitTitleEmbeds['ft-floor']);
+        // Moving its legend above the plot (one try, _applyFitRemedy) fits the
+        // one column once more: at most three more attempts.
+        check(fitTitleEmbeds['ft-floor'].length <= 9, 'oversized headers: too many attempts: ' + fitTitleEmbeds['ft-floor']);
 
         for (const theme of ['dark', 'light']) {
             document.documentElement.dataset.theme = theme;

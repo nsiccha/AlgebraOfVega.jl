@@ -21,6 +21,11 @@ AlgebraOfVega.histogram(T::Type{<:Makie.Plot}; options...) = AlgebraOfVega.histo
 AlgebraOfVega._selector(::Makie.Automatic) = AlgebraOfVega.automatic
 AlgebraOfVega._selector(f::Makie.ReversibleScale) = f === Makie.pseudolog10 ? AlgebraOfVega.symlog : f
 
+# Makie's axis aspects in `config(axis=(; aspect=…))`: `AxisAspect(r)` is the
+# ratio `r`, `DataAspect()` one data unit as long on both axes.
+AlgebraOfVega._axis_aspect(a::Makie.AxisAspect) = AlgebraOfVega._axis_aspect(Float64(a.aspect))
+AlgebraOfVega._axis_aspect(::Makie.DataAspect) = "data"
+
 # `scale=Makie.pseudolog10` anywhere a Vega-Lite scale function is read (also a
 # per-panel `Dict` value) is `symlog`, which it was before AoV owned the name.
 AlgebraOfVega._aog_scale_fn_to_vl(f::Makie.ReversibleScale) = f === Makie.pseudolog10 ?

@@ -26,7 +26,8 @@
         (function walk(item, x, y) {
             if (item.mark?.marktype === 'text' && /^(axis|legend)-(title|label)$/.test(item.mark.role) && item.opacity !== 0) {
                 const b = item.bounds;
-                texts.push({text: String(item.text), role: item.mark.role,
+                // A label broken onto two lines (_labelBreaksPatch) keeps every word.
+                texts.push({text: Array.isArray(item.text) ? item.text.join(' ') : String(item.text), role: item.mark.role,
                     x1: x + b.x1, x2: x + b.x2, y1: y + b.y1, y2: y + b.y2});
             }
             const group = item.mark?.marktype === 'group';
@@ -41,8 +42,13 @@
         check(view.width() >= 100, label + ': plot width ' + view.width());
         if (!fixed) {
             const budget = win.AoV._computedWidths.guide?.budget;
-            check(drawing.clientWidth <= budget + 2 || view.width() === 100,
-                label + ': overflow before plot floor, drawing=' + drawing.clientWidth + ', budget=' + budget);
+            // When narrowing the plot no longer narrows the figure (its
+            // single-line x title is what overflows), the plot keeps the
+            // width it had, inside the frame, instead of dropping to 100 px.
+            const held = win.AoV._corrections?.guide?.stuck === true && view.width() < budget;
+            check(drawing.clientWidth <= budget + 2 || view.width() === 100 || held,
+                label + ': overflow before plot floor, drawing=' + drawing.clientWidth + ', budget=' + budget +
+                ', plot=' + view.width());
             const frame = el.closest('.aov-plot-area');
             check(win.getComputedStyle(frame).overflowX === 'auto', label + ': no scrolling frame');
             check(win.document.documentElement.scrollWidth <= win.innerWidth,

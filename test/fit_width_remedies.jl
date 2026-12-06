@@ -1,0 +1,56 @@
+using TestItemRunner
+
+# A fitted figure in a frame too narrow for it, a phone's or a narrow desktop
+# column's, used to squeeze its plot to the 100 px floor and then scroll
+# sideways: a legend beside the plot kept its width and ended up off-screen,
+# long category or legend labels did the same, and a shrink that narrowed
+# nothing (a legend entry wider than the frame) still dropped the plot to the
+# floor (snag viewed-portfolio-6a804061, Portfolio's figures in a 311 px and a
+# 281 px phone frame). Only when the figure would otherwise overflow, a side
+# legend now moves above the plot and long labels break onto two lines; a
+# shrink that gains nothing gives the plot its width back. An axis aspect sizes
+# the plot's height from its width. Figures that fit are drawn as before
+# (design decision `00dn89i`).
+@testitem "a figure too wide for its frame moves its legend and breaks its labels before it scrolls" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+    import Makie
+    pts(n) = (; x=Float64.(1:n), y=Float64.([(i * 7) % 11 for i in 1:n]))
+    schemes = ["Learned once, then fixed", "Fixed at the true value", "Partially centred", "Non-centred", "Centred"]
+    side = data(merge(pts(10), (; scheme=[schemes[1 + i % 5] for i in 1:10]))) *
+        mapping(:x => "Draw", :y => "Effect"; color=:scheme => "Parametrisation") * visual(Scatter) * config(height=160)
+    legends3 = data(merge(pts(12), (; planet=["Planet $(1 + i % 4)" for i in 1:12],
+            orbit=["Orbit kind $(1 + i % 3)" for i in 1:12], mass=Float64.(1:12)))) *
+        mapping(:x => "Time", :y => "Drift"; color=:planet => "Planet", marker=:orbit => "Orbit", markersize=:mass => "Mass") *
+        visual(Scatter) * config(height=160)
+    top = config(config=(; legend=(; orient="top", columns=1)))
+    long = "Learned once from the pilot data, then fixed (as in the post)"
+    toplong = data(merge(pts(8), (; how=[isodd(i) ? long : "Refitted" for i in 1:8]))) *
+        mapping(:x => "Basis function", :y => "Weight"; color=:how => "") * visual(Lines) * config(height=140) * top
+    cats = ["Lignite, other units included", "Hard coal and coal products", "Natural gas from all sources",
+        "Wind onshore", "Solar", "Hydro power and pumped storage"]
+    categories = data((; source=cats, twh=[78.0, 36.0, 41.0, 99.0, 54.0, 21.0])) *
+        mapping(:source => "", :twh => "Net generation (TWh)") * visual(BarPlot; direction=:x) * config(height=160)
+    unbreakable = data(merge(pts(6), (; how=fill("Supercalifragilisticexpialidocious_learned_parameterisation", 6)))) *
+        mapping(:x => "Draw", :y => "Weight"; color=:how => "") * visual(Lines) * config(height=120) * top
+    method = ["M1: drop", "M3: censored", "M5: LLOQ/2"]
+    colfacet = data((; t=repeat(Float64.(0:4), 3), c=Float64.(1:15), method=repeat(method, inner=5))) *
+        mapping(:t => "Days after the dose", :c => "Concentration"; col=:method => "") * visual(Lines) * config(height=120)
+    aspect = data(pts(10)) * mapping(:x => "East", :y => "North") * visual(Scatter) * config(axis=(; aspect=1))
+    half = data((; x=[0.0, 4.0, 10.0], y=[0.0, 5.0, 2.0])) * mapping(:x, :y) * visual(Scatter)
+    specs = Dict(k => AlgebraOfVega._embed_spec(v) for (k, v) in [
+        "side" => side, "legends3" => legends3, "toplong" => toplong, "categories" => categories,
+        "unbreakable" => unbreakable,
+        "authored" => side * config(config=(; legend=(; orient="right"))),
+        "fits" => data(pts(10)) * mapping(:x => "Draw", :y => "Effect") * visual(Scatter) * config(height=120),
+        "colfacet" => colfacet, "aspect" => aspect, "aspectcap" => aspect * config(height=200),
+        "dataaspect" => half * config(axis=(; aspect=Makie.DataAspect())),
+        "fixedaspect" => half * config(width=240, axis=(; aspect=Makie.AxisAspect(2)))])
+    @test specs["dataaspect"]["_aov"]["aspect"] == "data"
+    @test specs["fixedaspect"]["_aov"]["aspect"] == 2.0
+    fixture = replace(JSON.json(specs), "</" => "<\\/")
+    body = "<style>body{margin:0;font:16px sans-serif}</style>" *
+        "<div style='display:grid;grid-template-columns:auto 1fr'>" *
+        "<div id='remedy-column' style='width:281px'><figure style='margin:0'>" *
+        html(vdraw(side; id="remedy")) * "</figure></div><div>other pane</div></div>" *
+        "<script>window.AOV_REMEDY_SPECS=" * fixture * ";</script>"
+    browser_checks(body, joinpath(@__DIR__, "fit_width_remedies.js"), "aov-fit-width-remedies-results"; min_checks=300)
+end

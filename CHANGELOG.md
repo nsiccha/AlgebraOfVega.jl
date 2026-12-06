@@ -15,6 +15,45 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.114
+
+- A container-sized figure that would not fit its frame even with its plot at
+  the 100 px floor (a phone's frame, or a narrow desktop column) now changes
+  its layout before the frame scrolls sideways. First, legends beside the
+  plot move above it, stacked one under another, and their entries wrap into
+  as many columns as fit (0.2.111). Then long labels break onto two lines at
+  the space nearest their middle: the category labels of a left or right axis,
+  and legend labels, every word kept. A legend whose `orient` the figure sets
+  stays where it is (its labels may still break). Axis titles, tick numbers
+  and labels under 12 characters stay on one line. A figure that fits its
+  frame is drawn as before, desktop widths included, and a figure whose
+  frame widens again tries without these layouts.
+- When narrowing the plot no longer narrows the figure (a legend entry or a
+  title wider than the frame is what sticks out), the plot keeps the width it
+  had instead of dropping to the 100 px floor, and the frame scrolls by what
+  sticks out. Before, a phone drew such plots 100 px wide. A drawing that
+  grew while its plot narrowed (rows that arrived in between) is no longer
+  read as such a shrink: its overflow is corrected afresh, where before the
+  plot dropped to 100 px for a moment.
+- Faceted panels share one axis title, as AlgebraOfGraphics draws them
+  (`config(facet=(; singlexlabel, singleylabel))`, `automatic` by default):
+  a `col=` grid or a `layout=` wrap draws its x title once below the panels,
+  and a `row=` grid its y title once beside them, when every panel has the
+  same title and the facet's own header title is hidden (`col=:method => ""`).
+  Before, every column repeated the x title, and narrow panels' titles ran
+  into each other. `singlexlabel=false` (or `singleylabel=false`) keeps one
+  title per panel, as in AoG. A visible facet title (the field's name or
+  label), per-panel titles (`xlabels=`, `ylabels=`) and a wrap's y titles
+  stay as they were; `sdraw` is unchanged.
+- `config(axis=(; aspect=…))` now works on `vdraw` and `vsave`, as it already
+  did on `sdraw`: a number `r` or Makie's `AxisAspect(r)` gives the plot area
+  height = width / r, and `DataAspect()` makes one data unit as long on both
+  axes. In the browser the height follows the plot's fitted width; an
+  authored `height` caps it, and the plot narrows instead. `vsave` uses the
+  authored or default width, and for `DataAspect()` the ratio of
+  `axis=(; limits=…)` on both axes. Before, the Vega-Lite path dropped
+  `aspect` without a word. Any other value is an `ArgumentError`.
+
 ## 0.2.113
 
 - A faded frame (a plot or data table that scrolls sideways, 0.2.112) changes

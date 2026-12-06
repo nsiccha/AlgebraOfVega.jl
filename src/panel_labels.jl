@@ -308,3 +308,133 @@ function _panel_labels_stack!(vl::Dict, opts, tables, row_sets)
     isempty(meta) || (get!(Dict{String,Any}, vl, "_aov")["panelLabels"] = meta)
     vl
 end
+
+# One axis title for all panels: `config(facet=(; singlexlabel, singleylabel))`.
+#
+# AlgebraOfGraphics draws one x label under a faceted grid, and one y label beside
+# it, when every panel's axis has the same label (`singlexlabel`/`singleylabel =
+# automatic`, its default), and `sdraw` draws it so. Vega-Lite titles each panel's
+# axis instead: a `col=` grid or a `layout=` wrap repeated its x title under every
+# column, and the titles of narrow panels ran into each other (snag
+# viewed-portfolio-6a804061). The Vega-Lite figure draws AoG's single title as the
+# title of the facet header on that side, styled as an axis title: the column (or
+# wrap) header's below the grid for x, the row header's left of it for y; the
+# panels' axes then go untitled. That header title is free when the facet's own
+# title is hidden (`col=:panel => ""`, as AoG draws no facet title); Vega-Lite
+# otherwise shows the facet field's name or label there, which stays, and so do
+# the panels' titles. Panels also keep their own titles with `header=nothing`,
+# when their layers title the axis differently or not at all, with per-panel titles
+# (`config(facet=(; xlabels=…))`), with `singlexlabel=false`/`singleylabel=false`
+# (AoG's spelling), and for a single panel. A wrap keeps a y title beside each
+# row, since Vega-Lite gives a wrap facet the one header its x title takes, and a
+# composition of one view per panel (per-panel Y scales, unlinked axes) keeps
+# each panel's.
+const _SINGLE_LABEL_KEYS = ("x" => :singlexlabel, "y" => :singleylabel)
+
+# The channels whose panels keep their own axis titles.
+function _single_label_off(v::VegaSpec)
+    off = Set{String}(keys(_panel_label_opts(v)))
+    nt = isnothing(v.config) ? nothing : _as_nt(get(v.config.properties, :facet, nothing))
+    isnothing(nt) && return off
+    for (ch, key) in _SINGLE_LABEL_KEYS
+        get(nt, key, automatic) === false && push!(off, ch)
+    end
+    off
+end
+
+_apply_single_axis_titles!(vl, _) = vl
+function _apply_single_axis_titles!(vl::Dict, v::VegaSpec)
+    slots = _single_label_slots(vl)
+    isnothing(slots) && return vl
+    view, defs = slots
+    off = _single_label_off(v)
+    for (ch, orient) in (("x", "bottom"), ("y", "left"))
+        def = get(defs, ch, nothing)
+        def isa Dict && !(ch in off) && _span_axis_title!(vl, view, ch, def, orient)
+    end
+    vl
+end
+
+# The view whose encodings every panel draws, and the facet field defs whose
+# headers can carry a channel's single title: a facet operator's inner spec, or an
+# encoding-faceted view itself.
+function _single_label_slots(vl::Dict)
+    facet = get(vl, "facet", nothing)
+    inner = get(vl, "spec", nothing)
+    if facet isa Dict && inner isa Dict
+        haskey(facet, "field") && return (inner, Dict{String,Any}("x" => facet))
+        return (inner, Dict{String,Any}("x" => get(facet, "column", nothing), "y" => get(facet, "row", nothing)))
+    end
+    enc = get(vl, "encoding", nothing)
+    enc isa Dict || return nothing
+    wrap = get(enc, "facet", nothing)
+    wrap isa Dict && return (vl, Dict{String,Any}("x" => wrap))
+    haskey(enc, "column") || haskey(enc, "row") || return nothing
+    (vl, Dict{String,Any}("x" => get(enc, "column", nothing), "y" => get(enc, "row", nothing)))
+end
+
+function _span_axis_title!(vl::Dict, view::Dict, ch::String, def::Dict, orient::String)
+    haskey(def, "field") || return
+    title = get(def, "title", :absent)
+    (title === nothing || title == "") || return
+    header = get(def, "header", Dict{String,Any}())
+    header isa Dict && !haskey(header, "title") && !haskey(header, "titleOrient") || return
+    _facet_levels(vl, def["field"]) == 1 && return
+    text = _shared_axis_title(view, ch)
+    isnothing(text) && return
+    _foreach_encoding(view, ch, _reads_scale) do enc
+        axis = get(enc, "axis", nothing)
+        # The readout names a panel's y series by its axis title, then its
+        # encoding's: an axis-only title stays with the encoding.
+        axis isa Dict && haskey(axis, "title") && !haskey(enc, "title") && (enc["title"] = text)
+        axis isa Dict || (axis = enc["axis"] = Dict{String,Any}())
+        axis["title"] = nothing
+    end
+    def["title"] = text
+    cfg = something(_as_dict(get(vl, "config", nothing)), Dict{String,Any}())
+    for key in ("titleFontSize", "titleFontWeight", "titleFont", "titleColor")
+        val = _axis_title_config(cfg, ch, key)
+        isnothing(val) || get!(header, key, val)
+    end
+    header["titleOrient"] = orient
+    get!(header, "titlePadding", 4)
+    def["header"] = header
+    return
+end
+
+# The axis title style the figure's config gives the channel's axes, with AoV's
+# type defaults (`_TYPE_DEFAULTS`) for size and weight.
+function _axis_title_config(cfg::Dict, ch::String, key::String)
+    for guide in ("axis" * uppercase(ch), "axis")
+        g = _as_dict(get(cfg, guide, nothing))
+        !isnothing(g) && haskey(g, key) && return g[key]
+    end
+    key in ("titleFontSize", "titleFontWeight") ? _type_default("axis", key) : nothing
+end
+
+# The one title every layer gives the channel's axis, or `nothing` when they
+# differ, one hides it, or Vega-Lite would derive one that is not a plain field
+# name (an aggregate, a bin, a time unit). A layer positioned by a `datum` alone
+# (a reference line) adds no title, as in Vega-Lite; an untitled field on the
+# second channel (`x2`) would join its name to the title.
+function _shared_axis_title(view::Dict, ch::String)
+    titles = Set{String}()
+    ok = true
+    _foreach_encoding(view, ch, _reads_scale) do enc
+        axis = get(enc, "axis", :absent)
+        axis === nothing && (ok = false; return)
+        t = axis isa Dict && haskey(axis, "title") ? axis["title"] : get(enc, "title", :absent)
+        if t === :absent
+            haskey(enc, "field") || return
+            any(k -> haskey(enc, k), ("aggregate", "bin", "timeUnit")) && (ok = false; return)
+            t = _vl_field_name(enc["field"])
+        end
+        t isa AbstractString && !isempty(t) ? push!(titles, String(t)) : (ok = false)
+    end
+    _foreach_encoding(view, ch * "2", enc -> haskey(enc, "field")) do enc
+        t = get(enc, "title", :absent)
+        t === nothing && return
+        t isa AbstractString ? push!(titles, String(t)) : (ok = false)
+    end
+    ok && length(titles) == 1 ? only(titles) : nothing
+end
