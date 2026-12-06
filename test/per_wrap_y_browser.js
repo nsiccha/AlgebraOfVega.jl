@@ -161,8 +161,9 @@
             check(!!lines && lines.filter(l => /^(5th|50th|95th): /.test(l)).length === 3, 'readout series ' + JSON.stringify(lines));
             check(!!lines && !lines.some(l => PANELS.includes(l) || l === 'Exposure'),
                 'readout names a panel heading ' + JSON.stringify(lines));
-            // The AUC₂₄ panel's own median (20 × 40 × 0.6² = 288), not Cmax's (144).
-            check(!!lines && lines.some(l => l.startsWith('50th: 288 ')), 'readout reads another panel ' + JSON.stringify(lines));
+            // The AUC₂₄ panel's own median (20 × 40 × 0.6² = 288, `290` at the tens
+            // its 144–576 interval sets), not Cmax's (144, `140`).
+            check(!!lines && lines.some(l => l.startsWith('50th: 290 ')), 'readout reads another panel ' + JSON.stringify(lines));
             const linked = box('pw-bare');
             samples['linked readout'] = linked;
             check(!!linked && linked[0] === 'Dose (mg): 40' && linked.filter(l => /^(5th|50th|95th): /.test(l)).length === 3,

@@ -6973,14 +6973,21 @@ window.AoV = window.AoV || {
         });
     },
     // A value and its interval at the precision the interval supports: the
-    // second significant digit of its width; a lone value to four
-    // significant digits. In the plot's locale (`locale_config`).
+    // second significant digit of its width, at any magnitude (a width of
+    // 586,019 rounds to ten thousands, `2,240,000 (1,960,000–2,550,000)`),
+    // halves away from zero; a lone value to four significant digits. Both
+    // grouped, in the plot's locale (`locale_config`). The place is 10^e, e
+    // the width's decade less one; `+ 1e-12` keeps an exact power of ten in
+    // its own decade. LOCKSTEP: `_estimate_expr` in src/analysis_to_vl.jl
+    // (the tooltip row; the same arithmetic, so both show the same numbers).
     _readoutText: function(view, s) {
         var loc = view.locale ? view.locale() : null;
         var fmt = function(spec) { return loc && loc.format ? loc.format(spec) : function(v) { return String(v); }; };
-        if (s.lo === null) return fmt('.4~r')(s.median);
-        var w = s.hi - s.lo, digits = w > 0 ? Math.min(10, Math.max(0, 1 - Math.floor(Math.log10(w)))) : 2;
-        var f = fmt(',.' + digits + 'f'), sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
+        if (s.lo === null) return fmt(',.4~r')(s.median);
+        var w = s.hi - s.lo, e = w > 0 && isFinite(w) ? Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1 : -2;
+        var place = Math.pow(10, e), fixed = fmt(',.' + Math.min(10, Math.max(0, -e)) + 'f');
+        var f = function(v) { return fixed(e > 0 ? (v < 0 ? -1 : 1) * Math.round(Math.abs(v) / place) * place : v); };
+        var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
         var range = f(s.lo) + sep + f(s.hi);
         return s.median === null ? range : f(s.median) + ' (' + range + ')';
     },

@@ -130,6 +130,19 @@ end
          mapping(:x => "Start", :m => "Change") * visual(Scatter) +
          mapping(:x => "Start", :fit => "Change") * visual(Stairs))
 
+    # Overnight stays per month in German, as UebernachtungsPrognose draws
+    # them: an interval 586,019 wide reads at its ten thousands and the
+    # observed count is grouped. Before 0.2.121 a width from 100 up kept every
+    # digit, `2.237.982 (1.961.148–2.547.167)`, and a lone value had no
+    # grouping, `1437000` (snag `interval-tooltip-12d2eef3`).
+    months = Date(2027, 6, 1) .+ Month.(0:2)
+    stays = data((; datum=months, reihe=fill("Prognose", 3), q50=[2.1e6, 2237982.0, 2.0e6],
+            q025=[1.9e6, 1961148.0, 1.8e6], q975=[2.4e6, 2547167.0, 2.3e6])) *
+        mapping(:datum => "Monat", :q50 => "Übernachtungen"; color=:reihe) *
+        lineribbon(bands=[:q025 => :q975], probs=[0.95], point=:median) +
+        data((; datum=months, n=fill(1437000.0, 3))) * mapping(:datum => "Monat", :n => "Übernachtungen") *
+        visual(Lines; color=:ink, label="amtliche Statistik")
+
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -157,7 +170,8 @@ end
                     id="ro-scatterlines"),
                 vdraw(shared * size; id="ro-shared"),
                 vdraw(data(hours) * mapping(:hour => "Hour", :added => "Added dose rate"; color=direct("Model")) *
-                    visual(Lines) * size; id="ro-direct")]
+                    visual(Lines) * size; id="ro-direct"),
+                vdraw(stays * size * locale_config(:de); id="ro-counts")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "readout.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *

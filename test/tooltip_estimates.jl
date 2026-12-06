@@ -86,8 +86,15 @@ end
         @test_skip "headless Chrome is not installed"
     else
         mktempdir(prefix="kb-tooltip-estimates-") do dir
-            summ = (; site=["wide", "neg", "flat", "small"], q50=[139.2, -0.2, 2.0, 0.0512],
-                q025=[134.8, -0.9, 2.0, 0.0301], q975=[144.4, 0.4, 2.0, 0.0789])
+            # `count`: an interval 586,019 wide rounds to ten thousands, as
+            # HTMXObjects' `format_interval` writes it (snag `interval-tooltip-12d2eef3`;
+            # before, a width from 100 up kept every digit). `decade`: a width of
+            # exactly 1,000 rounds to hundreds. `half`: halves away from zero.
+            # `lone`: no bounds, four significant digits, grouped.
+            summ = (; site=["wide", "neg", "flat", "small", "count", "decade", "half", "lone"],
+                q50=[139.2, -0.2, 2.0, 0.0512, 2237982.0, 1234.0, -2250.0, 1437000.0],
+                q025=[134.8, -0.9, 2.0, 0.0301, 1961148.0, 1000.0, -2500.0, NaN],
+                q975=[144.4, 0.4, 2.0, 0.0789, 2547167.0, 2000.0, -1500.0, NaN])
             spec = data(summ) * mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) *
                 config(width=300, height=160)
             dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5],
@@ -136,6 +143,12 @@ end
                 @test r["te-en"]["flat"] == "2.00 (2.00–2.00)"
                 @test r["te-en"]["small"] == "0.051 (0.030–0.079)"
                 @test r["te-de"]["wide"] == "139,2 (134,8–144,4)"
+                @test r["te-en"]["count"] == "2,240,000 (1,960,000–2,550,000)"
+                @test r["te-de"]["count"] == "2.240.000 (1.960.000–2.550.000)"
+                @test r["te-en"]["decade"] == "1,200 (1,000–2,000)"
+                @test r["te-en"]["half"] == "−2,300 (−2,500 – −1,500)"
+                @test r["te-en"]["lone"] == "1,437,000"
+                @test r["te-de"]["lone"] == "1.437.000"
                 @test r["te-rib"]["A@1"] == "1.0 (0.5–1.5)" || r["te-rib"]["A@1.0"] == "1.0 (0.5–1.5)"
                 @test any(==("2.5 (2.0–3.0)"), values(r["te-rib-other"]))
             end
