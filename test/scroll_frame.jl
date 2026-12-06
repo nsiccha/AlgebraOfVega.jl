@@ -3,6 +3,9 @@ using TestItemRunner
 # A plot wider than its frame scrolls in place.
 # A canvas holds nothing that takes the focus, so the frame
 # is itself a named tab stop while it scrolls, and only then.
+# Its edges fade where it continues, so a cut plot never looks complete on a
+# screen that draws no scrollbar until the reader scrolls (snag
+# `used-the-control-4dbb92a0`, reporter Portfolio:mobile).
 @testitem "a plot that scrolls in its frame is a named tab stop, and only then" tags=[:regression, :browser, :caption, :texts] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
@@ -20,8 +23,10 @@ using TestItemRunner
     # The runtime sets the tab stop's attributes; the node's bytes stay plain.
     @test !occursin("tabindex", html(vdraw(bars(width=900); id="sf-bytes")))
     # The focus ring is drawn inside the frame.
-    @test occursin(".aov-plot-area:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }",
-        read(joinpath(vega_vendor_dir(), "aov.css"), String))
+    css = read(joinpath(vega_vendor_dir(), "aov.css"), String)
+    @test occursin(".aov-plot-area:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }", css)
+    # A printout shows the whole frame, unfaded.
+    @test occursin("@media print { :is(.aov-plot-area, .aov-table-frame)[data-aov-continues] { -webkit-mask-image: none; mask-image: none; } }", css)
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -33,6 +38,7 @@ using TestItemRunner
                 with_plot_caption(bars(width=900), "Laufzeiten"; plot_id="sf-de", texts=de),
                 vdraw(bars(width=900, title="Doses"); id="sf-titled"),
                 vdraw(bars(width=900); id="sf-bare"),
+                h.div(; dir="rtl")(vdraw(bars(width=900); id="sf-rtl")),
                 vdraw(facets; id="sf-facets"),
                 vdraw(bars(width=100); id="sf-narrow"),
                 vdraw(bars(); id="sf-fit"),
@@ -61,7 +67,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 80
+                @test report["checks"] >= 110
                 @test isempty(report["failures"])
                 @info "scroll frame browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))

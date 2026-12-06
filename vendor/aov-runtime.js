@@ -1851,6 +1851,31 @@ window.AoV = window.AoV || {
             frame.removeAttribute('role');
             frame.removeAttribute('aria-label');
         }
+        this._syncFrameEdges(frame);
+    },
+    // The edges a sideways-scrolling frame continues past, as its
+    // `data-aov-continues` ("left", "right" or "left right"; none while it
+    // fits), which aov.css fades: a touch screen or an overlay scrollbar shows
+    // no scrollbar until the reader scrolls. The frame's own scroll listener
+    // keeps it current; it holds the frame, never a view.
+    _syncFrameEdges: function(frame) {
+        var self = this;
+        if (!frame._aovEdges) {
+            frame._aovEdges = true;
+            frame.addEventListener('scroll', function() { self._syncFrameEdges(frame); }, {passive: true});
+        }
+        var style = getComputedStyle(frame), over = frame.scrollWidth - frame.clientWidth, edges = [];
+        if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && over > 2) {
+            // scrollLeft runs from 0 at the start to `over` left to right, and
+            // to -`over` right to left; within 1 px is the edge itself.
+            var rtl = style.direction === 'rtl', s = Math.abs(frame.scrollLeft);
+            var before = s > 1, after = s < over - 1;
+            if (rtl ? after : before) edges.push('left');
+            if (rtl ? before : after) edges.push('right');
+        }
+        var value = edges.join(' ');
+        if (!value) frame.removeAttribute('data-aov-continues');
+        else if (frame.getAttribute('data-aov-continues') !== value) frame.setAttribute('data-aov-continues', value);
     },
     // A plot in a captioned figure is named by the figure's text alternative
     // (`data-aov-description`, written by `with_plot_caption`: its `alt`, or
@@ -6757,6 +6782,9 @@ window.AoV = window.AoV || {
         clone.querySelectorAll('[data-aov-frame-for], [data-aov-ribbon-view-for], .aov-ribbon-view, [data-aov-intervals-for], .aov-intervals, .aov-zoom-reset').forEach(function(c) { c.remove(); });
         // A download menu's place is set whenever it opens.
         clone.querySelectorAll('.aov-download-menu').forEach(function(m) { m.removeAttribute('style'); });
+        // A frame's faded edges follow the saved page's own scroll position,
+        // which its embed measures.
+        clone.querySelectorAll('[data-aov-continues]').forEach(function(f) { f.removeAttribute('data-aov-continues'); });
         // Lazy data shells: drop rendered bodies; the fresh page re-renders lazily.
         clone.querySelectorAll('.aov-data-raw-body[data-aov-plot-id], .aov-data-pretty-body[data-aov-plot-id]').forEach(function(b) {
             b.innerHTML = '';
