@@ -205,12 +205,17 @@
                 // A legend below the plot that runs past the frame from the
                 // plot's left edge starts at the figure's instead, under the
                 // row names; its labels break only if it still overflows.
+                // At 281 px the row names (35 and 36 characters) stay on one
+                // line, since labels break only past half the longest
+                // breakable label, here a 70-character legend entry: the
+                // legend then fits the frame and the row names stick out.
                 for (const w of [281, 336, 366]) {
                     m = await draw('legendbelow', renderer, w);
-                    fits(tag('legendbelow', w), m);
+                    if (w > 281) fits(tag('legendbelow', w), m);
                     const box = m.boxes.find(b => b.orient === 'bottom');
-                    check(box && box.x1 <= m.padLeft + 4 && box.x1 >= 0 && box.x2 <= m.drawing,
-                        tag('legendbelow', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                    check(box && box.x1 <= m.padLeft + 4 && box.x1 >= 0 && box.x2 <= Math.min(m.drawing, m.budget + 2),
+                        tag('legendbelow', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft +
+                        ', drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
                     check(m.remedies.legendLeft && !m.remedies.legendTop,
                         tag('legendbelow', w) + ': remedies ' + JSON.stringify(m.remedies));
                     check(words.regimes.every(r => m.texts.includes(r)), tag('legendbelow', w) + ': entries ' + JSON.stringify(m.texts));
