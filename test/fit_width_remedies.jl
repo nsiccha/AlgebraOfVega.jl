@@ -10,7 +10,11 @@ using TestItemRunner
 # legend now moves above the plot and long labels break onto two lines; a
 # shrink that gains nothing gives the plot its width back. An axis aspect sizes
 # the plot's height from its width. Figures that fit are drawn as before
-# (design decision `00dn89i`).
+# (design decision `00dn89i`). A legend above or below the plot that reaches past
+# the frame starts at the figure's left edge, and a horizontal axis title wider
+# than its plot breaks into lines, before the frame scrolls (snag
+# bottom-legend-an-fd567a78: a legend under a column of row names and a
+# 93-character x title kept Portfolio's figures 49 and 190 px wider than a phone).
 #
 # Legends beside the plot also move above it before the plot would get
 # narrower than Vega-Lite's 200 px default plot width for them, although the
@@ -40,6 +44,25 @@ using TestItemRunner
     method = ["M1: drop", "M3: censored", "M5: LLOQ/2"]
     colfacet = data((; t=repeat(Float64.(0:4), 3), c=Float64.(1:15), method=repeat(method, inner=5))) *
         mapping(:t => "Days after the dose", :c => "Concentration"; col=:method => "") * visual(Lines) * config(height=120)
+    # A legend below a plot with a wide column of row names, and a horizontal
+    # axis title wider than a phone's frame (snag bottom-legend-an-fd567a78,
+    # Portfolio's wren-regimes and wren-loss).
+    below = config(config=(; legend=(; orient="bottom", direction="vertical")))
+    rownames = ["Length scale of the first latent field", "Amplitude of the seasonal component",
+        "Observation noise standard deviation", "Correlation between the two outcomes"]
+    regimes = ["Converged run, chains started from the moving coordinates of round one",
+        "Stopped fit on the model as written, with its stored posterior draws",
+        "Converged run, chains started with the scale values fitted before"]
+    legendbelow = data((; name=repeat(rownames, 3), value=Float64.(1:12), regime=repeat(regimes, inner=4))) *
+        mapping(:value => "Length scale over its bound", :name => ""; color=:regime => "") *
+        visual(Scatter) * config(height=160) * below
+    losstitle = "Loss of a latent value (log axis): 0 when it is standard normal and independent of the others"
+    longtitle = data(pts(10)) * mapping(:x => losstitle, :y => "Share of the latent values") *
+        visual(Scatter) * config(height=160)
+    titlelegend = data(merge(pts(9), (; how=repeat(["The best diagonal rescaling", "The best dense fixed rescaling",
+            "The moving coordinates"], 3)))) *
+        mapping(:x => losstitle, :y => "Share of the latent values"; color=:how => "") *
+        visual(Scatter) * config(height=160) * below
     aspect = data(pts(10)) * mapping(:x => "East", :y => "North") * visual(Scatter) * config(axis=(; aspect=1))
     half = data((; x=[0.0, 4.0, 10.0], y=[0.0, 5.0, 2.0])) * mapping(:x, :y) * visual(Scatter)
     bodies = ["Orbits of Saturn, Uranus and Neptune", "The unseen planet: posterior draws", "Sun", "Uranus",
@@ -54,7 +77,8 @@ using TestItemRunner
     specs = Dict(k => AlgebraOfVega._embed_spec(v) for (k, v) in [
         "square" => square, "facetlegend" => facetlegend,
         "side" => side, "legends3" => legends3, "toplong" => toplong, "categories" => categories,
-        "unbreakable" => unbreakable,
+        "unbreakable" => unbreakable, "legendbelow" => legendbelow, "longtitle" => longtitle,
+        "titlelegend" => titlelegend,
         "authored" => side * config(config=(; legend=(; orient="right"))),
         "fits" => data(pts(10)) * mapping(:x => "Draw", :y => "Effect") * visual(Scatter) * config(height=120),
         "colfacet" => colfacet, "aspect" => aspect, "aspectcap" => aspect * config(height=200),
@@ -67,6 +91,7 @@ using TestItemRunner
         "<div style='display:grid;grid-template-columns:auto 1fr'>" *
         "<div id='remedy-column' style='width:281px'><figure style='margin:0'>" *
         html(vdraw(side; id="remedy")) * "</figure></div><div>other pane</div></div>" *
-        "<script>window.AOV_REMEDY_SPECS=" * fixture * ";</script>"
+        "<script>window.AOV_REMEDY_SPECS=" * fixture * ";window.AOV_REMEDY_TEXTS=" *
+        JSON.json((; losstitle, regimes)) * ";</script>"
     browser_checks(body, joinpath(@__DIR__, "fit_width_remedies.js"), "aov-fit-width-remedies-results"; min_checks=300)
 end

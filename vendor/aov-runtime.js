@@ -779,25 +779,39 @@ window.AoV = window.AoV || {
     // 1. its legends beside the plot, when none has an authored `orient`,
     //    move above it (_withTopLegends), where their entries wrap into as
     //    many columns as fit (_legendColumnsPatch) and several legends stack;
-    // 2. long labels break onto two lines at the space nearest their middle
+    // 2. a horizontal axis title wider than its plot that reaches past the
+    //    frame breaks at its spaces into the fewest lines no wider than the
+    //    room the plot has (_titleBreakAt, _titleBreaksPatch; snag
+    //    bottom-legend-an-fd567a78). A narrower frame that still needs it
+    //    breaks it into more lines. It comes before the legends below: a
+    //    title reaching left of the axes pushes the plot, and every legend
+    //    laid out from its edge, to the right;
+    // 3. legends above or below the plot, when one reaches past the frame,
+    //    start at the figure's left edge instead of the plot's, so the room
+    //    under a column of row names is theirs too (_bandLegendsPast,
+    //    _legendFramePatch). An authored `orient` stays: only where the
+    //    legend starts changes;
+    // 4. long labels break onto two lines at the space nearest their middle
     //    (_labelBreakAt, _labelBreaksPatch): the category labels of a left or
     //    right axis, and the labels of a legend beside the plot or one whose
-    //    entries reach past the frame. Every word stays; axis titles stay on
-    //    one line.
-    // Each is tried once and kept for its budget and every narrower one, so
-    // a narrower resize draws it at once and a wider one tries without it.
-    // The legends also move, alone (`legendsOnly`), before the plot would be
-    // narrowed below _PLOT_WIDTH_DEFAULT to make room for them (snag
-    // legend-beside-sq-8c1be884, decision 172xv1x): with only the floor as
-    // the trigger, a 423 px frame drew a square map 121 px wide beside its
-    // legends while a 383 px frame drew it 330 px wide below them. A figure
-    // whose plot keeps that width beside its legends and fits its frame gets
-    // neither layout. A panel row never reflows for that: only one that would
-    // not fit even at the minimum does. Returns whether it re-embedded for one.
+    //    entries reach past the frame.
+    // Every word stays. Each is tried once and kept for its budget and every
+    // narrower one, so a narrower resize draws it at once and a wider one
+    // tries without it.
+    // The legends beside the plot also move, alone (`legendsOnly`), before
+    // the plot would be narrowed below _PLOT_WIDTH_DEFAULT to make room for
+    // them (snag legend-beside-sq-8c1be884, decision 172xv1x): with only the
+    // floor as the trigger, a 423 px frame drew a square map 121 px wide
+    // beside its legends while a 383 px frame drew it 330 px wide below
+    // them. A figure whose plot keeps that width beside its legends and fits
+    // its frame gets none of these layouts. A panel row never reflows for
+    // that: only one that would not fit even at the minimum does. Returns
+    // whether it re-embedded for one.
     _applyFitRemedy: function(id, info, reembed, legendsOnly) {
         var self = this, view = self.views[id];
         if (!view) return false;
         var budget = info.budget, rem = self._fitRemedies[id] = self._fitRemedies[id] || {};
+        var titles = self._remedyFor(id, 'titleBreak', budget), titleAt;
         if (!legendsOnly && !self._remedyFor(id, 'reflow', budget) && self._reflowRow((self._cur[id] || {}).spec)) {
             rem.reflow = {budget: budget};
         } else if (info.kind === 'wrap' || info.kind === 'row') {
@@ -806,6 +820,10 @@ window.AoV = window.AoV || {
             rem.legendTop = {budget: budget};
         } else if (legendsOnly) {
             return false;
+        } else if ((titleAt = self._titleBreakAt(view, info)) && !(titles && titleAt >= titles.at)) {
+            rem.titleBreak = {budget: titles ? titles.budget : budget, at: titleAt};
+        } else if (!self._remedyFor(id, 'legendLeft', budget) && self._bandLegendsPast(view, budget)) {
+            rem.legendLeft = {budget: budget};
         } else if (!self._remedyFor(id, 'breakAt', budget)) {
             var at = self._labelBreakAt(view, budget);
             if (!at) return false;
@@ -872,18 +890,54 @@ window.AoV = window.AoV || {
         return n;
     },
 
+    // Whether a legend above or below the plot of `view` reaches past the
+    // budget while it starts right of the figure's left edge: Vega lays such
+    // a legend out from the plot's left edge, so a column of row names beside
+    // the plot pushed it out of a frame it would fit (snag
+    // bottom-legend-an-fd567a78). In the drawing's layout px.
+    _bandLegendsPast: function(view, budget) {
+        var pad = view.padding(), origin = view.origin(), left = pad.left || 0, past = false;
+        (function walk(node, x) {
+            var mark = node.mark;
+            if (mark && mark.role === 'legend') {
+                var b = node.bounds;
+                if ((node.orient === 'top' || node.orient === 'bottom') && b &&
+                        x + b.x2 > budget + 1 && x + b.x1 > left + 2) past = true;
+                return;
+            }
+            var group = mark && mark.marktype === 'group';
+            (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
+        })(view.scenegraph().root, left + origin[0]);
+        return past;
+    },
+
+    // The compile patch for the legendLeft remedy: Vega anchors a top or
+    // bottom legend to the figure's bounds (its axes included) instead of
+    // the plot's group, so it starts at the figure's left edge. A frame the
+    // author gave the layout stays.
+    _legendFramePatch: function(id, vg) {
+        var info = (this._computedWidths || {})[id];
+        if (!info || !this._remedyFor(id, 'legendLeft', info.budget)) return;
+        var cfg = vg.config = Object.assign({}, vg.config);
+        var legend = cfg.legend = Object.assign({}, cfg.legend);
+        var layout = legend.layout = Object.assign({}, legend.layout);
+        ['top', 'bottom'].forEach(function(o) { layout[o] = Object.assign({frame: 'bounds'}, layout[o]); });
+    },
+
     // The length above which labels break (_breakLabel), or 0 when no label
     // that widens the figure can: the longer line of the longest one. Counted
     // are the category labels of a left or right axis, which widen the
     // figure beside the plot, and the labels of a legend beside the plot or
     // of one whose entries reach past the budget. A label breaks only at a
     // space, and one shorter than 12 characters or a number never does.
+    // Whether a label or title may break onto lines: only at a space, and
+    // never one shorter than 12 characters or a number.
+    _breakable: function(t) {
+        return typeof t === 'string' && t.length >= 12 && t.indexOf(' ') > 0 &&
+            isNaN(Number(t.replace(/[\s,.  ']/g, '')));
+    },
     _labelBreakAt: function(view, budget) {
-        var pad = view.padding(), origin = view.origin(), longest = '';
-        var breakable = function(t) {
-            return typeof t === 'string' && t.length >= 12 && t.indexOf(' ') > 0 &&
-                isNaN(Number(t.replace(/[\s,.  ']/g, '')));
-        };
+        var pad = view.padding(), origin = view.origin(), longest = '', breakable = this._breakable;
         var categories = function(guide) {
             var name = guide.datum && guide.datum.scale, scale = null;
             try { scale = name ? view.scale(name) : null; } catch (e) { scale = null; }
@@ -964,6 +1018,94 @@ window.AoV = window.AoV || {
                 if ((a.orient === 'left' || a.orient === 'right') && (types[a.scale] === 'band' || types[a.scale] === 'point')) breaks(a);
             });
             (g.legends || []).forEach(function(L) { if (L.type !== 'gradient') breaks(L); });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg);
+    },
+
+    // The most characters a line of a horizontal axis title may keep so
+    // the title fits under its plot, or 0 when no such title overflows. A
+    // title counts when it is wider than its plot and reaches past the frame
+    // on the right, or is what the figure starts with on the left (it then
+    // widens the figure there): a 93-character x title kept a phone's figure
+    // 515 px wide (snag bottom-legend-an-fd567a78). Its lines may be as wide
+    // as the plot can be once the title no longer pushes it: from where the
+    // chrome left of the plot (its y axes, a legend or row headers on the
+    // left) puts its left edge to the frame's right edge, within one facet
+    // cell's computed width and never below the readable minimum, measured
+    // in the title's own px per character. A title breaks as a label does
+    // (_breakable); one already broken counts by its widest line.
+    _titleBreakAt: function(view, info) {
+        var self = this, pad = view.padding(), origin = view.origin(), left = pad.left || 0, need = 0;
+        var right = info.budget - (pad.right || 0), minCell = 100, titles = [], chrome = Infinity;
+        var sides = {'row-header': 1, 'row-title': 1, 'row-footer': 1};
+        (function walk(node, x) {
+            var mark = node.mark, role = mark && mark.role, b = node.bounds;
+            if (role === 'axis' && (node.orient === 'top' || node.orient === 'bottom')) {
+                var title = null;
+                (node.items || []).forEach(function(m) {
+                    if (m.role === 'axis-title' && m.items && m.items[0]) title = m.items[0];
+                });
+                if (title && title.bounds && title.opacity !== 0) titles.push({plot: x + (node.x || 0), range: node.range || 0, item: title});
+                return;
+            }
+            if (role === 'axis' || (role === 'legend' && node.orient === 'left') || (mark && sides[mark.role] && mark.marktype === 'group')) {
+                if (b && !b.empty()) chrome = Math.min(chrome, x + b.x1);
+                if (role) return;
+            }
+            var group = mark && mark.marktype === 'group';
+            (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
+        })(view.scenegraph().root, left + origin[0]);
+        titles.forEach(function(t) {
+            var lines = [].concat(t.item.text), text = lines.join(' ');
+            if (!self._breakable(text)) return;
+            var x1 = t.plot + t.item.bounds.x1, x2 = t.plot + t.item.bounds.x2, w = x2 - x1;
+            if (!(w > t.range + 1) || !(x2 > right + 1 || x1 < left + 1)) return;
+            var chars = Math.max.apply(null, lines.map(function(l) { return String(l).length; }));
+            var from = left + t.plot - Math.min(chrome, t.plot);
+            var room = Math.max(minCell, Math.min(right - from, info.computed || Infinity));
+            var at = Math.max(1, Math.floor(room * chars / w));
+            if (at < chars) need = need ? Math.min(need, at) : at;
+        });
+        return need;
+    },
+
+    // A title longer than `at` characters as the fewest lines of at most
+    // `at` characters that its spaces allow (a word longer than that keeps a
+    // line of its own), as even as they can be; any other title as it is.
+    _wrapTitle: function(title, at) {
+        if (typeof title !== 'string' || title.length <= at || title.indexOf(' ') < 0) return title;
+        var words = title.split(' ');
+        var fill = function(limit) {
+            var out = [];
+            words.forEach(function(word) {
+                var last = out.length - 1;
+                if (last >= 0 && out[last].length + 1 + word.length <= limit) out[last] += ' ' + word;
+                else out.push(word);
+            });
+            return out;
+        };
+        var n = fill(at).length, lo = 1, hi = at;
+        // The narrowest limit that still needs no more lines evens them out.
+        while (lo < hi) {
+            var mid = Math.floor((lo + hi) / 2);
+            if (fill(mid).length <= n) hi = mid; else lo = mid + 1;
+        }
+        var lines = fill(lo);
+        return lines.length > 1 ? lines : title;
+    },
+
+    // The compile patch for the title remedy: every horizontal axis title
+    // that may break (_breakable) and is longer than the remedy's line length
+    // is drawn on lines (_wrapTitle).
+    // A title that is a signal stays as it is.
+    _titleBreaksPatch: function(id, vg) {
+        var self = this, info = (self._computedWidths || {})[id];
+        var r = info && self._remedyFor(id, 'titleBreak', info.budget);
+        if (!r) return;
+        (function walk(g) {
+            (g.axes || []).forEach(function(a) {
+                if ((a.orient === 'top' || a.orient === 'bottom') && self._breakable(a.title)) a.title = self._wrapTitle(a.title, r.at);
+            });
             (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
         })(vg);
     },
@@ -4369,6 +4511,8 @@ window.AoV = window.AoV || {
             if (self._gens[id] !== gen) return vg;
             self._legendColumnsPatch(id, vg);
             self._labelBreaksPatch(id, vg);
+            self._legendFramePatch(id, vg);
+            self._titleBreaksPatch(id, vg);
             var zoom = self._mapZooms[id];
             if (zoom) (vg.signals || []).forEach(function(s) { if (s.name === self._AOV_ZOOM) s.value = zoom; });
             var live = self._liveRows[id] || {}, specRows = self._specRows[id] = {};
