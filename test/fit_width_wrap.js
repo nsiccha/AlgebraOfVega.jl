@@ -74,10 +74,20 @@
             check(h.every((p, i) => !i || p.cols < h[i - 1].cols ||
                 (p.cols === h[i - 1].cols && p.width < h[i - 1].width)), id + ': fit oscillated');
         }
-        inspect('fw-explicit', 'explicit count', false);
+        // Four columns of full headings do not fit 1040px even at 100px per
+        // panel: an authored count then gives up columns, never gaining any,
+        // and an authored panel width stays (decision 011uy8g).
+        inspect('fw-explicit', 'explicit count');
+        const explicit = AoV._computedWidths['fw-explicit'];
+        check(explicit.nCols < 4 && (AoV._fitRemedies['fw-explicit'] || {}).reflow,
+            'explicit count did not reflow: ' + JSON.stringify(explicit));
+        check(wrapFits['fw-explicit'].every(p => p.cols <= 4), 'explicit count gained columns: ' + JSON.stringify(wrapFits['fw-explicit']));
         inspect('fw-fixed', 'authored width and count', false);
-        check(AoV._computedWidths['fw-explicit'].nCols === 4, 'explicit column count changed');
-        check(!AoV._computedWidths['fw-fixed'], 'authored geometry was fitted');
+        const fixed = AoV._computedWidths['fw-fixed'] || {}, fixedEl = document.getElementById('fw-fixed');
+        check(fixed.kind === 'wrap' && fixed.nCols < 4, 'authored width and count did not reflow: ' + JSON.stringify(fixed));
+        check(wrapFits['fw-fixed'].every(p => p.width === 180 && p.cols <= 4), 'authored geometry was fitted: ' + JSON.stringify(wrapFits['fw-fixed']));
+        check(fixedEl.querySelector('.marks').clientWidth <= fixedEl.parentElement.clientWidth + 2,
+            'authored width and count still overflow: ' + fixedEl.querySelector('.marks').clientWidth + 'px');
 
         const id = 'fw-6-true-svg';
         for (const theme of ['dark', 'light']) {

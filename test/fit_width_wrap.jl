@@ -48,7 +48,8 @@ using TestItemRunner
             body *= "<div id='column-$id' style='width:1040px'>" * html(plot) * "</div>"
         end
         # Deliberately incomplete fixed-count grid: its empty cells must remain
-        # empty even if its authored geometry cannot fit the column.
+        # empty. Its authored count does not fit the column even at 100 px per
+        # panel, so it gives up columns (decision `011uy8g`).
         for (id, extra) in ("fw-explicit" => config(columns=4),
                 "fw-fixed" => config(columns=4, width=180))
             body *= "<div style='width:1040px'>" * html(vdraw(figure(6, true) * extra; id)) * "</div>"

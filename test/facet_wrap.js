@@ -1,6 +1,6 @@
 // Auto-wrapped `layout=` facets (17 panels) in 1450px containers: the runtime puts
 // as many panels in a row as fit, the rendered grid stays inside the container,
-// a narrower container re-wraps, and an authored `columns` is left alone.
+// a narrower container re-wraps, and an authored `columns` that fits is left alone.
 (async function () {
     const failures = [];
     let checks = 0;
@@ -55,10 +55,13 @@
         check(fitGrid.cols >= 5 && fitGrid.cols <= 6, 'fwr-fit: ' + fitGrid.cols + ' panels per row (expected 5-6)');
         check(canvasWidth('fwr-fit') <= 1452 && canvasWidth('fwr-fit') > 1250,
             'fwr-fit: rendered ' + canvasWidth('fwr-fit') + 'px, not filling 1450px');
-        // An authored count stays: three columns, never sized by the runtime.
+        // An authored count that fits stays: three columns, never sized by the
+        // runtime. Only a row that would scroll reflows (decision 011uy8g,
+        // test/fit_width_reflow.jl); it is measured once drawn to see that.
         const explicitGrid = grid(AoV.views['fwr-explicit']);
         check(explicitGrid.cols === 3 && explicitGrid.rows === 6, 'fwr-explicit: grid ' + JSON.stringify(explicitGrid));
-        check(!info('fwr-explicit'), 'fwr-explicit: the runtime re-wrapped an authored count');
+        check(info('fwr-explicit') && info('fwr-explicit').kind === 'row' && !(AoV._fitRemedies['fwr-explicit'] || {}).reflow,
+            'fwr-explicit: the runtime re-wrapped an authored count that fits: ' + JSON.stringify(info('fwr-explicit')));
         // Independent y axes give every panel its own axis: the first paint
         // overshoots the estimate and the correction drops columns once.
         const corr = (AoV._corrections || {})['fwr-indep'];
