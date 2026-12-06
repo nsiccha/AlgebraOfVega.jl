@@ -15,6 +15,24 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.119
+
+- Two more layouts come before the frame of a container-sized figure scrolls
+  sideways (0.2.114), in this order after legends beside the plot have moved
+  above it. First, an x axis title (at the bottom or top of the plot) that is
+  wider than its plot and makes the figure wider breaks at its spaces into as
+  few lines as fit the frame, each about as long as the others, every word
+  kept. Then a legend above or below the plot that still reaches past the
+  frame starts at the figure's left edge, under the y axis and its labels,
+  instead of at the plot's; this applies to a legend whose `orient` the
+  figure sets too, which stays above or below. Long labels then break onto
+  two lines as before. A y axis title, a title under 12 characters or
+  without a space, and a faceted figure's shared x title stay on one line. A
+  figure that fits its frame is drawn as before, desktop widths included.
+  Before, a phone scrolled a figure whose legend below the plot started
+  right of a wide column of row names (164 to 380 px in a 336 px frame), and
+  one whose 93-character x title was 515 px wide.
+
 ## 0.2.118
 
 - In the browser, a row of facet panels whose columns are the author's (`col=`
