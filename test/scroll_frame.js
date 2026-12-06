@@ -132,8 +132,13 @@
         await ready('sf-slow');
         expectStop('sf-slow', 'Scrollable plot', 'with data from a URL');
         const slow = area('sf-slow');
+        const slowMask = () => { const s = getComputedStyle(slow); return s.maskImage || s.webkitMaskImage || 'none'; };
+        check(/gradient/.test(slowMask()), 'sf-slow does not fade before it takes the focus: ' + slowMask());
         slow.focus();
         check(document.activeElement === slow, 'the frame takes the focus');
+        // The focused frame drops its fade, so its focus ring is whole.
+        check(slow.matches(':focus-visible'), 'the focused frame is not :focus-visible, so this checks nothing');
+        check(slowMask() === 'none', 'the focused frame keeps its fade: ' + slowMask());
         const before = AoV.views['sf-slow'];
         const again = AoV._reembeds['sf-slow']();
         let duringRender = 0, fitted = 0;
@@ -149,6 +154,57 @@
         check(fitted > 0, 'the frame never fitted during the re-embed, so this exercised nothing');
         check(document.activeElement === slow, 'focus moved to ' + document.activeElement.tagName + ' after a re-embed');
         expectStop('sf-slow', 'Scrollable plot', 'after a re-embed');
+
+        // The edges a frame continues past fade out (aov.css), so a cut plot
+        // never looks complete, whatever the pointer; the attribute follows the
+        // reader's scroll. Headless virtual time fires no `scroll` event, so the
+        // driver dispatches the one the browser would.
+        const edges = id => area(id).getAttribute('data-aov-continues');
+        const mask = a => { const s = getComputedStyle(a); return s.maskImage || s.webkitMaskImage || 'none'; };
+        const faded = a => /gradient/.test(mask(a));
+        const scrollTo = (a, x) => { a.scrollLeft = x; a.dispatchEvent(new Event('scroll')); };
+        const fb = area('sf-bare'), over = fb.scrollWidth - fb.clientWidth;
+        sync('sf-bare');
+        check(edges('sf-bare') === 'right' && faded(fb), 'at the start sf-bare continues past ' + edges('sf-bare') + ', masked ' + mask(fb));
+        scrollTo(fb, over / 2);
+        check(edges('sf-bare') === 'left right' && faded(fb), 'midway sf-bare continues past ' + edges('sf-bare'));
+        scrollTo(fb, over);
+        check(edges('sf-bare') === 'left' && faded(fb), 'at the end sf-bare continues past ' + edges('sf-bare'));
+        scrollTo(fb, 0);
+        check(edges('sf-bare') === 'right', 'back at the start sf-bare continues past ' + edges('sf-bare'));
+        for (const id of Object.keys(fixture.names)) check(edges(id) === 'right' && faded(area(id)), id + ' continues past ' + edges(id) + ' when it scrolls');
+        for (const id of fixture.fits) check(!area(id).hasAttribute('data-aov-continues') && !faded(area(id)), id + ' fades although it fits');
+        wrap.style.width = '1400px'; sync('sf-bare');
+        check(!fb.hasAttribute('data-aov-continues') && !faded(fb), 'sf-bare fades in a wide container');
+        wrap.style.width = width; sync('sf-bare');
+        check(edges('sf-bare') === 'right', 'sf-bare in a narrow container again continues past ' + edges('sf-bare'));
+        fb.style.overflow = 'visible'; sync('sf-bare');
+        check(!fb.hasAttribute('data-aov-continues'), 'a frame that does not scroll fades');
+        fb.style.overflow = ''; sync('sf-bare');
+        // Right to left, a frame starts at its right end and continues past its left.
+        const rtl = area('sf-rtl'), rtlOver = rtl.scrollWidth - rtl.clientWidth;
+        sync('sf-rtl');
+        check(rtlOver > 2 && edges('sf-rtl') === 'left', 'right to left, at the start it continues past ' + edges('sf-rtl'));
+        scrollTo(rtl, -rtlOver);
+        check(edges('sf-rtl') === 'right', 'right to left, at the end it continues past ' + edges('sf-rtl'));
+        // A data table's frame fades the same way.
+        const tableHost = document.createElement('div');
+        tableHost.style.width = '300px';
+        tableHost.innerHTML = '<table><tr><td style="min-width: 900px">wide</td></tr></table>';
+        document.body.append(tableHost);
+        AoV._frameTables(tableHost);
+        const tf = tableHost.querySelector('.aov-table-frame');
+        check(tf && tf.getAttribute('data-aov-continues') === 'right' && faded(tf), 'a wide table\'s frame continues past ' + (tf && tf.getAttribute('data-aov-continues')));
+        tableHost.remove();
+        // The saved card measures its own scroll position.
+        let saved = null;
+        const trigger = AoV._triggerDownload;
+        AoV._triggerDownload = function (text) { saved = text; };
+        try { await AoV.downloadPlotHtml('sf-en', 'saved'); } finally { AoV._triggerDownload = trigger; }
+        const savedDoc = new DOMParser().parseFromString(saved || '', 'text/html');
+        check(!!savedDoc.querySelector('.aov-plot-area'), 'the saved card has no plot frame');
+        check(!savedDoc.querySelector('[data-aov-continues]'), 'the saved card keeps the live frame\'s faded edges');
+        check(edges('sf-en') === 'right', 'saving the card changed the live frame to ' + edges('sf-en'));
 
         // Teardown drops the observer; the frame's words stay with the DOM.
         const ro = AoV._scrollFrames['sf-narrow'];

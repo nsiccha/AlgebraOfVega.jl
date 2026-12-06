@@ -15,6 +15,26 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.112
+
+- On a touch screen (a coarse primary pointer: a phone or a tablet, in its
+  mobile or its desktop view) every control AoV adds to a figure is at least
+  44 px high: the Ribbons | Intervals and "Show intervals" switches, the frame
+  player's ▶ (also 44 px wide) and its slider, the rows of a caption's download
+  menu, a map's reset button and a data table's pager. Before, they were 20 to
+  28 px high on a phone. Vega's tooltip, which a tap opens, is set at 14 px
+  (its title at 16 px) instead of 11 px (13 px). With a mouse every control and
+  the tooltip keep their size. The caption row's own buttons ("⬇ Export ▾")
+  take HTMXObjects' caption look and size.
+- A plot or data table that scrolls sideways in its frame fades out at each
+  edge it continues past, so a cut figure no longer looks complete on a screen
+  that draws no scrollbar until the reader scrolls (a phone, or an overlay
+  scrollbar). The runtime keeps the frame's `data-aov-continues` attribute
+  (`"left"`, `"right"` or `"left right"`) current as the reader scrolls and as
+  the container or the plot changes width; `aov.css` fades those edges. A
+  focused frame and a printout show no fade, and a frame that fits carries no
+  attribute.
+
 ## 0.2.111
 
 - A container-sized plot's top or bottom symbol legend
