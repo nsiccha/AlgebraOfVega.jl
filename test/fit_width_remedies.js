@@ -178,6 +178,24 @@
         check(embeds === 2, 'resized 281: ' + embeds + ' embeds; the layout kept for its budget');
         m = await resize(311);
         check(m.legends[0] === 'top' && !m.scrolls, 'resized 311: legend at ' + m.legends);
+        // A drawing that grew while its plot narrowed (rows a data change
+        // brought in between, as update_spec.jl's plain plot does) is
+        // corrected afresh: by its overflow, with no layout change and no
+        // held or minimum plot.
+        m = await draw('side', 'canvas', 980);
+        {
+            const info = AoV._computedWidths.remedy, w = info.width;
+            info.budget = m.drawing - 20;
+            (AoV._correctedRegime = AoV._correctedRegime || {}).remedy = info.regime;
+            AoV._corrections.remedy = {regime: info.regime, width: w, wrapRegime: null, cols: info.nCols,
+                previousWidth: w + 9, previousRendered: m.drawing - 30};
+            let again = null;
+            AoV._fitCorrection('remedy', budget => { again = budget; });
+            const corr = AoV._corrections.remedy || {};
+            check(again !== null && corr.width === w - 20 && !corr.stuck &&
+                Object.keys(AoV._fitRemedies.remedy || {}).length === 0,
+                'grown drawing: ' + JSON.stringify(corr) + ', layouts ' + JSON.stringify(AoV._fitRemedies.remedy));
+        }
         // A new spec forgets the layout.
         m = await draw('side', 'canvas', 980);
         check(m.legends[0] === 'right' && Object.keys(m.remedies).length === 0, 'new spec: ' + JSON.stringify(m.remedies));

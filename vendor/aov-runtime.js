@@ -574,7 +574,12 @@ window.AoV = window.AoV || {
             if (rendered - span + least > info.budget + 2 && self._applyFitRemedy(id, info, reembed)) return;
         }
         var shrink = perCell ? Math.ceil(over / info.nCols) : Math.ceil(over);
-        if (corrected && previous && previous.previousWidth > info.width) {
+        // A drawing that grew while its plot narrowed changed for another
+        // reason, such as the rows a data change brought in between: that
+        // shrink's gain is unknown, so the overflow is corrected afresh.
+        // Read as a gain, it dropped the plot to the readable minimum.
+        if (corrected && previous && previous.previousWidth > info.width &&
+                rendered <= previous.previousRendered + 2) {
             // Use the observed width reduction when fixed-size titles or
             // labels kept some columns from shrinking with their cells.
             var gain = (previous.previousRendered - rendered) / (previous.previousWidth - info.width);

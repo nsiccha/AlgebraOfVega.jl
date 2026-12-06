@@ -31,7 +31,10 @@ failing at run time with a `MethodError`.
 - When narrowing the plot no longer narrows the figure (a legend entry or a
   title wider than the frame is what sticks out), the plot keeps the width it
   had instead of dropping to the 100 px floor, and the frame scrolls by what
-  sticks out. Before, a phone drew such plots 100 px wide.
+  sticks out. Before, a phone drew such plots 100 px wide. A drawing that
+  grew while its plot narrowed (rows that arrived in between) is no longer
+  read as such a shrink: its overflow is corrected afresh, where before the
+  plot dropped to 100 px for a moment.
 - Faceted panels share one axis title, as AlgebraOfGraphics draws them
   (`config(facet=(; singlexlabel, singleylabel))`, `automatic` by default):
   a `col=` grid or a `layout=` wrap draws its x title once below the panels,
