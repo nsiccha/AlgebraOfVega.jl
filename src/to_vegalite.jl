@@ -3149,7 +3149,28 @@ function _apply_axis_sugar!(spec, nt::NamedTuple)
     for (ch, override) in _axis_nt_to_encoding_override(nt)
         _foreach_encoding(col -> _deep_merge_dict!(col, _owned_copy(override)), spec, ch, _reads_scale)
     end
+    aspect = _axis_aspect(get(nt, :aspect, nothing))
+    isnothing(aspect) || (get!(Dict{String,Any}, spec, "_aov")["aspect"] = aspect)
+    spec
 end
+
+"""The plot-area aspect, width over height, of AoG's `axis=(; aspect=…)`: a positive
+number or `AxisAspect(r)` is `r`; `DataAspect()` is `"data"`, one data unit as long
+on both axes. The Makie extension gives Makie's two types their methods. `sdraw`
+hands the attribute to Makie's `Axis`. In the browser the runtime gives a plot the
+height its width and aspect call for (`_withAspect` in vendor/aov-runtime.js), never
+more than an authored height, which instead narrows the plot; `vsave` sizes its file
+so (`_vsave_aspect`). Before this, the Vega-Lite path dropped the attribute without
+a word (snag viewed-portfolio-6a804061)."""
+_axis_aspect(::Nothing) = nothing
+function _axis_aspect(r::Real)
+    isfinite(r) && r > 0 || throw(ArgumentError(
+        "AlgebraOfVega: `config(axis=(; aspect=…))` is a plot area's width over its height, a positive number; got $(repr(r))."))
+    Float64(r)
+end
+_axis_aspect(a) = throw(ArgumentError(
+    "AlgebraOfVega: `config(axis=(; aspect=…))` takes a positive number (width over height), " *
+    "`AxisAspect(r)` or `DataAspect()` (the last two from Makie), as AlgebraOfGraphics does; got $(repr(a))."))
 
 # Sugar for VL resolve: independent_scales=true, =:x, =(:x,:y)
 _independent_axes(val::Bool) = val === true ? ["x", "y"] : String[]
@@ -3360,7 +3381,7 @@ end
 # default follows every authored count (`config(columns=…)`, a positional
 # `scales(Layout=…)`), so it only fills a count nobody set.
 _finish_vegalite!(spec, ::Dict) = _apply_axis_category_labels!(spec)
-_finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_panel_labels!(s, v),
+_finish_vegalite!(spec, v) = _record_summary!(_each_ribbon_view!(s -> _apply_single_axis_titles!(_apply_panel_labels!(s, v), v),
     _each_ribbon_view!(_apply_axis_defaults!, _finish_ribbon_views!(_each_ribbon_view!(_apply_finish_defaults!, spec)))), v)
 # Log tick values and tick counts, again once a ribbon's interval drawing is
 # built (it gets x encodings of its own); every pass keeps what is set.

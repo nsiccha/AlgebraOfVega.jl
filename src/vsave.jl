@@ -90,12 +90,59 @@ end
 function _vsave_render(vl, path::AbstractString, cmd::Cmd)
     mktempdir() do dir
         input = joinpath(dir, "figure.vl.json")
-        write(input, _vl_json(_vsave_inline_data(_without_ribbon_view(vl))))
+        write(input, _vl_json(_vsave_inline_data(_vsave_aspect(_without_ribbon_view(vl)))))
         err = IOBuffer()
         success(pipeline(`$cmd --input $input --output $path`; stdout=devnull, stderr=err)) ||
             error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err)))
     end
     path
+end
+
+# A file has no runtime to size a plot by its `config(axis=(; aspect=…))` (src/to_vegalite.jl,
+# `_axis_aspect`), so its height is set here: its width over the aspect, from its
+# authored width or else Vega-Lite's default continuous width, never more than an
+# authored height (which narrows the plot instead). `DataAspect()` takes the ratio of
+# the x and y domains when both are set (`axis=(; limits=…)`) on linear scales; a file
+# without them keeps its height, as the measured ratio needs the drawn scales. Writes
+# into copies only: the lowered spec may be the caller's.
+_vsave_aspect(vl) = vl
+function _vsave_aspect(vl::AbstractDict)
+    aov = _as_dict(get(vl, "_aov", nothing))
+    r = isnothing(aov) ? nothing : get(aov, "aspect", nothing)
+    r == "data" && (r = _domain_aspect(vl))
+    r isa Real || return vl
+    out = copy(vl)
+    inner = _as_dict(get(vl, "spec", nothing))
+    node = isnothing(inner) ? out : (out["spec"] = copy(inner))
+    cfg = something(_as_dict(get(vl, "config", nothing)), Dict{String,Any}())
+    view = something(_as_dict(get(cfg, "view", nothing)), Dict{String,Any}())
+    w = something(_as_number(get(node, "width", nothing)), _as_number(get(view, "continuousWidth", nothing)), 300)
+    cap = _as_number(get(node, "height", nothing))
+    if !isnothing(cap) && w / r > cap
+        node["width"] = round(Int, cap * r)
+    else
+        haskey(node, "width") || (node["width"] = round(Int, w))
+        node["height"] = round(Int, w / r)
+    end
+    out
+end
+
+# The ratio of the x domain's span to the y domain's, when every positional
+# encoding of each sets the same two-number domain on a linear scale.
+function _domain_aspect(vl::AbstractDict)
+    span(ch) = begin
+        doms = Set{Any}()
+        ok = true
+        _foreach_encoding(vl, ch, _reads_scale) do enc
+            scale = something(_as_dict(get(enc, "scale", nothing)), Dict{String,Any}())
+            d = get(scale, "domain", nothing)
+            get(scale, "type", "linear") == "linear" && d isa AbstractVector && length(d) == 2 &&
+                all(x -> x isa Real, d) ? push!(doms, (d[1], d[2])) : (ok = false)
+        end
+        ok && length(doms) == 1 ? abs(only(doms)[2] - only(doms)[1]) : nothing
+    end
+    x, y = span("x"), span("y")
+    isnothing(x) || isnothing(y) || x <= 0 || y <= 0 ? nothing : x / y
 end
 
 # vl-convert loads no local file: a `geoshape(...)` URL naming a .geojson on

@@ -79,6 +79,12 @@ window.AoV = window.AoV || {
     // each shows: the entries last drawn, so every embed lays each out in
     // as many columns as fit its budget (see _fitLegends).
     _legendFits: {},
+    // The layouts a fitted plot that overflowed its frame switched to, each
+    // with the widest budget it was needed at (see _applyFitRemedy).
+    _fitRemedies: {},
+    // A `DataAspect()` plot's ratio of its x span to its y span, as last
+    // drawn (see _fitAspect).
+    _dataAspects: {},
 
     // Every map keyed by plot id; dispose() clears each. A new per-plot
     // map belongs in this list.
@@ -88,7 +94,7 @@ window.AoV = window.AoV || {
         '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_frames',
         '_highlights', '_hovers', '_touches', '_unmeasured', '_ribbonViews', '_scrollFrames',
         '_mapZooms', '_mapPinches', '_readouts', '_refPending', '_adopting', '_legendZooms', '_intervalsHidden',
-        '_keyedShown', '_legendFits'],
+        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects'],
 
     // Whether the runtime sizes this spec to its container: Julia's
     // `_embed_spec` marks a responsive layered/faceted/per-column spec with
@@ -215,7 +221,8 @@ window.AoV = window.AoV || {
             return spec;
         };
         var fit = this._fitSized(spec), wrap = this._autoColumns(spec);
-        if (!fit && !wrap) return unsized();
+        var ratio = this._aspectRatio(id, spec);
+        if (!fit && !wrap) return this._withAspect(unsized(), ratio);
         var el = this._elOf(id);
         if (!el) return unsized();
         var containerWidth = budget;
@@ -292,17 +299,28 @@ window.AoV = window.AoV || {
         // fresh regime and recomputes from the container.
         var corr = (self._corrections || {})[id];
         var width = (corr && corr.regime === regime) ? corr.width : computed;
+        // An aspect gives the plot its height from its width; an authored
+        // height caps that, and narrows the plot instead (_withAspect).
+        if (ratio) {
+            var first = kind === 'hconcat' ? (spec.hconcat[0] || {}).spec :
+                (kind === 'vconcat' || kind === 'concat') ? spec[kind][0] :
+                (kind === 'facet' || kind === 'inner') ? spec.spec : spec;
+            var cap = first && typeof first.height === 'number' ? Math.floor(first.height * ratio) : Infinity;
+            computed = Math.min(computed, cap);
+            width = Math.min(width, cap);
+        }
+        var sized = function(node) { return self._sized(node, width, ratio); };
 
         if (kind === 'hconcat') {
             spec.hconcat.forEach(function(child) {
-                if (child && child.spec) child.spec = Object.assign({}, child.spec, {width: width});
+                if (child && child.spec) child.spec = sized(child.spec);
             });
         } else if (kind === 'vconcat' || kind === 'concat') {
             var kids = {};
-            kids[kind] = spec[kind].map(function(child) { return Object.assign({}, child, {width: width}); });
+            kids[kind] = spec[kind].map(sized);
             spec = Object.assign({}, spec, kids);
         } else if (kind === 'facet' || kind === 'inner') {
-            spec.spec = Object.assign({}, spec.spec, {width: width});
+            spec.spec = sized(spec.spec);
         } else {
             // 'top' and 'encfacet' both write top-level width: total span
             // for plain/layered specs, per-cell width for encoding facets.
@@ -310,13 +328,17 @@ window.AoV = window.AoV || {
             // Leaving fit-x here hides clipped titles/legends from the
             // post-paint measurement and can consume the whole plot width.
             var container = spec.width === 'container';
-            spec = Object.assign({}, spec, {width: width});
+            spec = sized(spec);
             if (container) spec.autosize = Object.assign({},
                 typeof spec.autosize === 'object' ? spec.autosize : {}, {type: 'pad'});
         }
+        // A legend beside the plot moves above it while the plot could not
+        // otherwise fit (_applyFitRemedy).
+        var movable = this._sideLegendsMovable(spec);
+        if (movable && this._remedyFor(id, 'legendTop', containerWidth)) spec = this._withTopLegends(spec);
         self._computedWidths = self._computedWidths || {};
         self._computedWidths[id] = {kind: kind, width: width, computed: computed, nCols: nCols,
-            budget: containerWidth, regime: regime, wrapRegime: wrap ? wrapRegime : null};
+            budget: containerWidth, regime: regime, wrapRegime: wrap ? wrapRegime : null, movable: movable};
         return spec;
     },
 
@@ -460,7 +482,11 @@ window.AoV = window.AoV || {
     // paint has already widened it, so a fresh measurement opened a new
     // regime on every pass and the corrections never ended. When cells
     // already sit at the readable minimum and no further wrapping is possible,
-    // the frame's in-frame scroll takes over.
+    // the frame's in-frame scroll takes over. Before it does, and before the
+    // plot is squeezed to that minimum for nothing, the figure tries the
+    // layouts of _applyFitRemedy. A shrink that no longer narrows the drawing
+    // (a title or a legend entry wider than the frame is what overflows) gives
+    // the plot back its width instead of dropping it to the minimum.
     _fitCorrection: function(id, reembed) {
         var self = window.AoV || {};
         var info = (self._computedWidths || {})[id];
@@ -510,10 +536,29 @@ window.AoV = window.AoV || {
         // scroll frame a horizontal scrollbar. Preserve the existing rounding
         // tolerance for shapes whose column count is not ours to change.
         if (over <= (info.wrapRegime ? 0 : 2)) return;
+        var previous = self._corrections[id];
+        // A shrink that gained nothing gave the plot its width back: what
+        // overflows is not the plot, and the frame scrolls by it. Only a
+        // relayout whose chrome overflows further corrects again.
+        if (previous && previous.stuck && previous.regime === info.regime) {
+            if (corrected) {
+                previous.stuckOver = over;
+                return;
+            }
+            if (over <= (previous.stuckOver === undefined ? over : previous.stuckOver) + 2) return;
+            delete self._corrections[id];
+            previous = null;
+        }
+        // Columns this correction cannot change: an authored count, a facet
+        // grid's, or an automatic wrap down to one column.
+        var fixedColumns = !info.wrapRegime || info.nCols <= 1;
         if (info.kind === 'wrap' || (info.wrapRegime && info.width <= minCell)) {
             // Authored widths stay; fitted cells have exhausted their readable
             // width. In either case only an automatic count may be reduced.
-            if (info.nCols <= 1) return;
+            if (info.nCols <= 1) {
+                self._applyFitRemedy(id, info, reembed);
+                return;
+            }
             var cols = Math.max(1, Math.min(info.nCols - 1,
                 Math.floor(info.nCols * info.budget / rendered)));
             self._correctedRegime[id] = info.regime;
@@ -521,21 +566,281 @@ window.AoV = window.AoV || {
             reembed(info.budget);
             return;
         }
+        // Even with the plot at the readable minimum the chrome beside it
+        // would not fit: try another layout before squeezing the plot.
+        if (fixedColumns) {
+            var span = perCell ? info.nCols * info.width : info.width;
+            var least = perCell ? info.nCols * minCell : minCell;
+            if (rendered - span + least > info.budget + 2 && self._applyFitRemedy(id, info, reembed)) return;
+        }
         var shrink = perCell ? Math.ceil(over / info.nCols) : Math.ceil(over);
-        var previous = self._corrections[id];
         if (corrected && previous && previous.previousWidth > info.width) {
             // Use the observed width reduction when fixed-size titles or
             // labels kept some columns from shrinking with their cells.
             var gain = (previous.previousRendered - rendered) / (previous.previousWidth - info.width);
+            if (!(gain > 0.05) && fixedColumns) {
+                // Narrowing the plot no longer narrows the figure. Another
+                // layout may still help; otherwise the plot takes back the
+                // width it had and the frame scrolls by what overflows.
+                if (self._applyFitRemedy(id, info, reembed)) return;
+                self._correctedRegime[id] = info.regime;
+                self._corrections[id] = {regime: info.regime, width: previous.previousWidth,
+                    wrapRegime: info.wrapRegime, cols: info.nCols, stuck: true};
+                reembed(info.budget);
+                return;
+            }
             shrink = gain > 0 ? Math.max(shrink, Math.ceil(over / gain)) : info.width - minCell;
         }
         var newWidth = Math.max(minCell, info.width - shrink);
-        if (newWidth >= info.width) return;
+        if (newWidth >= info.width) {
+            // At the readable minimum and still over.
+            if (fixedColumns) self._applyFitRemedy(id, info, reembed);
+            return;
+        }
         self._correctedRegime[id] = info.regime;
         self._corrections[id] = {regime: info.regime, width: newWidth,
             wrapRegime: info.wrapRegime, cols: info.nCols,
             previousWidth: info.width, previousRendered: rendered};
         reembed(info.budget);
+    },
+
+    // A plot's aspect, its width over its height (`config(axis=(; aspect=…))`,
+    // Julia's `_axis_aspect`): a number, or for `DataAspect()` the ratio of its
+    // drawn x span to its y span once measured (_fitAspect); else null.
+    _aspectRatio: function(id, spec) {
+        var a = spec && spec._aov && spec._aov.aspect;
+        if (typeof a === 'number' && a > 0) return a;
+        var m = a === 'data' && this._dataAspects[id];
+        return m ? m.ratio : null;
+    },
+    // A plot node at `width`, with the height its aspect gives that width.
+    _sized: function(node, width, ratio) {
+        var out = Object.assign({}, node, {width: width});
+        if (ratio) out.height = Math.max(1, Math.round(width / ratio));
+        return out;
+    },
+    // A plot of authored width with an aspect: its height follows that
+    // width, within an authored height, which narrows the plot instead.
+    _withAspect: function(spec, ratio) {
+        if (!ratio || !spec) return spec;
+        var key = spec.spec ? 'spec' : null, node = key ? spec.spec : spec;
+        if (typeof node.width !== 'number') return spec;
+        var width = node.width;
+        if (typeof node.height === 'number') width = Math.min(width, Math.floor(node.height * ratio));
+        var out = this._sized(node, width, ratio);
+        return key ? Object.assign({}, spec, {spec: out}) : out;
+    },
+    // A `DataAspect()` plot draws one data unit as long on both axes: its
+    // height is its width times its y span over its x span. The spans are
+    // the domains of its x and y scales as drawn (on a log scale, in decades),
+    // so the first drawing re-embeds with that height once, and later ones
+    // only when the ratio moves by more than 1% (a nice domain can change
+    // with the height), at most three times per spec. A plot with no linear
+    // or log x and y scale shared by its panels keeps its height. Returns
+    // whether it re-embedded.
+    _fitAspect: function(id, view, reembed) {
+        var spec = (this._cur[id] || {}).spec;
+        if (!view || !spec || !spec._aov || spec._aov.aspect !== 'data') return false;
+        var span = function(name) {
+            var scale;
+            try { scale = view.scale(name); } catch (e) { return null; }
+            if (!scale || typeof scale.domain !== 'function' || (scale.type !== 'linear' && scale.type !== 'log')) return null;
+            var d = scale.domain(), a = +d[0], b = +d[d.length - 1];
+            if (scale.type === 'log') { a = Math.log10(Math.abs(a)); b = Math.log10(Math.abs(b)); }
+            var v = Math.abs(b - a);
+            return isFinite(v) && v > 0 ? v : null;
+        };
+        var x = span('x'), y = span('y');
+        if (!x || !y) return false;
+        var ratio = x / y, prev = this._dataAspects[id];
+        if (prev && (Math.abs(prev.ratio / ratio - 1) < 0.01 || prev.count >= 3)) return false;
+        this._dataAspects[id] = {ratio: ratio, count: (prev ? prev.count : 0) + 1};
+        var info = (this._computedWidths || {})[id];
+        reembed(info ? info.budget : undefined);
+        return true;
+    },
+
+    // A fitted figure that would overflow its frame with its plot at the
+    // readable minimum, or whose overflow shrinking the plot no longer
+    // reduces, tries these layouts in turn before its frame scrolls (snag
+    // viewed-portfolio-6a804061, decision 00dn89i):
+    // 1. its legends beside the plot, when none has an authored `orient`,
+    //    move above it (_withTopLegends), where their entries wrap into as
+    //    many columns as fit (_legendColumnsPatch) and several legends stack;
+    // 2. long labels break onto two lines at the space nearest their middle
+    //    (_labelBreakAt, _labelBreaksPatch): the category labels of a left or
+    //    right axis, and the labels of a legend beside the plot or one whose
+    //    entries reach past the frame. Every word stays; axis titles stay on
+    //    one line.
+    // Each is tried once and kept for its budget and every narrower one, so
+    // a narrower resize draws it at once and a wider one tries without it.
+    // A figure that fits its frame never gets either. Returns whether it
+    // re-embedded for one.
+    _applyFitRemedy: function(id, info, reembed) {
+        var self = this, view = self.views[id];
+        if (!view || info.kind === 'wrap') return false;
+        var budget = info.budget, rem = self._fitRemedies[id] = self._fitRemedies[id] || {};
+        if (!self._remedyFor(id, 'legendTop', budget) && info.movable && self._sideLegends(view)) {
+            rem.legendTop = {budget: budget};
+        } else if (!self._remedyFor(id, 'breakAt', budget)) {
+            var at = self._labelBreakAt(view, budget);
+            if (!at) return false;
+            rem.breakAt = {budget: budget, at: at};
+        } else {
+            return false;
+        }
+        // The new layout is sized afresh, and compiled into the spec: a
+        // relayout's in-place width signal cannot draw it.
+        delete self._corrections[id];
+        delete self._correctedRegime[id];
+        reembed(budget, true);
+        return true;
+    },
+    _remedyFor: function(id, name, budget) {
+        var r = (this._fitRemedies[id] || {})[name];
+        return r && budget <= r.budget ? r : null;
+    },
+
+    // Whether the legends of a spec stand beside the plot by default: no
+    // `orient` in its legend config or on any channel's legend.
+    _sideLegendsMovable: function(spec) {
+        var cfg = spec.config && spec.config.legend;
+        if (cfg && cfg.orient) return false;
+        var authored = false;
+        (function walk(o, key) {
+            if (authored || !o || typeof o !== 'object' || key === 'data' || key === 'datasets' ||
+                key === 'config' || key === '_aov') return;
+            if (Array.isArray(o)) {
+                for (var i = 0; i < o.length && !authored; i++) walk(o[i]);
+                return;
+            }
+            if (o.legend && typeof o.legend === 'object' && o.legend.orient) {
+                authored = true;
+                return;
+            }
+            Object.keys(o).forEach(function(k) { walk(o[k], k); });
+        })(spec);
+        return !authored;
+    },
+
+    // The spec with its legends above the plot, stacked one under another
+    // from its left edge.
+    _withTopLegends: function(spec) {
+        var cfg = Object.assign({}, spec.config);
+        var legend = cfg.legend = Object.assign({}, cfg.legend, {orient: 'top'});
+        var layout = legend.layout = Object.assign({}, legend.layout);
+        layout.top = Object.assign({anchor: 'start', direction: 'vertical'}, layout.top);
+        return Object.assign({}, spec, {config: cfg});
+    },
+
+    // How many legends `view` draws beside its plot.
+    _sideLegends: function(view) {
+        var n = 0;
+        (function walk(node) {
+            var mark = node.mark;
+            if (mark && mark.role === 'legend') {
+                if (node.orient === 'left' || node.orient === 'right') n++;
+                return;
+            }
+            (node.items || []).forEach(walk);
+        })(view.scenegraph().root);
+        return n;
+    },
+
+    // The length above which labels break (_breakLabel), or 0 when no label
+    // that widens the figure can: the longer line of the longest one. Counted
+    // are the category labels of a left or right axis, which widen the
+    // figure beside the plot, and the labels of a legend beside the plot or
+    // of one whose entries reach past the budget. A label breaks only at a
+    // space, and one shorter than 12 characters or a number never does.
+    _labelBreakAt: function(view, budget) {
+        var pad = view.padding(), origin = view.origin(), longest = '';
+        var breakable = function(t) {
+            return typeof t === 'string' && t.length >= 12 && t.indexOf(' ') > 0 &&
+                isNaN(Number(t.replace(/[\s,.  ']/g, '')));
+        };
+        var categories = function(guide) {
+            var name = guide.datum && guide.datum.scale, scale = null;
+            try { scale = name ? view.scale(name) : null; } catch (e) { scale = null; }
+            return !scale || typeof scale.bandwidth === 'function';
+        };
+        var labelsOf = function(guide, x, role) {
+            var out = [];
+            (function walk(node, x) {
+                var mark = node.mark;
+                if (mark && mark.role === role) {
+                    out.push({text: node.text, right: x + (node.bounds ? node.bounds.x2 : 0)});
+                    return;
+                }
+                var group = mark && mark.marktype === 'group';
+                (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
+            })(guide, x);
+            return out;
+        };
+        (function walk(node, x) {
+            var mark = node.mark, role = mark && mark.role;
+            if (role === 'axis' || role === 'legend') {
+                var side = node.orient === 'left' || node.orient === 'right';
+                var labels = labelsOf(node, x, role + '-label');
+                var counts = role === 'axis' ? side && categories(node) :
+                    side || labels.some(function(l) { return l.right > budget + 1; });
+                if (counts) labels.forEach(function(l) {
+                    if (breakable(l.text) && l.text.length > longest.length) longest = l.text;
+                });
+                return;
+            }
+            var group = mark && mark.marktype === 'group';
+            (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
+        })(view.scenegraph().root, (pad.left || 0) + origin[0]);
+        var lines = longest && this._breakLabel(longest, longest.length - 1);
+        return Array.isArray(lines) ? Math.max(lines[0].length, lines[1].length) : 0;
+    },
+
+    // A label longer than `at` characters as its two lines, split at the
+    // space nearest its middle; any other label as it is.
+    _breakLabel: function(label, at) {
+        if (typeof label !== 'string' || label.length <= at) return label;
+        var mid = label.length / 2, best = -1;
+        for (var i = 0; i < label.length; i++) {
+            if (label[i] === ' ' && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+        }
+        return best < 0 ? label : [label.slice(0, best), label.slice(best + 1)];
+    },
+    _registerBreakLabel: function() {
+        if (this._breakLabelRegistered || typeof vega === 'undefined' || !vega.expressionFunction) return;
+        var self = this;
+        vega.expressionFunction('aovBreakLabel', function(label, at) { return self._breakLabel(label, at); });
+        this._breakLabelRegistered = true;
+    },
+
+    // The compile patch for the label remedy: the category axes beside the
+    // plot and every symbol legend draw their labels through _breakLabel,
+    // after any `labelExpr` of their own. A label text that is a field or a
+    // value stays as it is.
+    _labelBreaksPatch: function(id, vg) {
+        var info = (this._computedWidths || {})[id];
+        var r = info && this._remedyFor(id, 'breakAt', info.budget);
+        if (!r) return;
+        this._registerBreakLabel();
+        var types = {};
+        (function scales(g) {
+            (g.scales || []).forEach(function(s) { types[s.name] = s.type; });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') scales(m); });
+        })(vg);
+        var breaks = function(guide) {
+            var encode = guide.encode = Object.assign({}, guide.encode);
+            var labels = encode.labels = Object.assign({}, encode.labels);
+            var update = labels.update = Object.assign({}, labels.update), text = update.text;
+            if (!text) update.text = {signal: 'aovBreakLabel(datum.label, ' + r.at + ')'};
+            else if (text.signal) update.text = {signal: 'aovBreakLabel(' + text.signal + ', ' + r.at + ')'};
+        };
+        (function walk(g) {
+            (g.axes || []).forEach(function(a) {
+                if ((a.orient === 'left' || a.orient === 'right') && (types[a.scale] === 'band' || types[a.scale] === 'point')) breaks(a);
+            });
+            (g.legends || []).forEach(function(L) { if (L.type !== 'gradient') breaks(L); });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg);
     },
 
     // Whether a view draws any data mark item (axes, legends and titles aside).
@@ -600,6 +905,8 @@ window.AoV = window.AoV || {
     _widthSignal: function(id, view) {
         var info = (this._computedWidths || {})[id], corr = (this._corrections || {})[id];
         if (!info || !corr || corr.width === undefined || corr.regime !== info.regime) return null;
+        // A plot with an aspect changes its height with its width.
+        if (this._aspectRatio(id, (this._cur[id] || {}).spec)) return null;
         var sig = {top: 'width', facet: 'child_width', inner: 'child_width', encfacet: 'child_width'}[info.kind];
         if (!sig) return null;
         try { return typeof view.signal(sig) === 'number' ? sig : null; } catch (e) { return null; }
@@ -1609,6 +1916,8 @@ window.AoV = window.AoV || {
         if (self._corrections) delete self._corrections[id];
         if (self._correctedRegime) delete self._correctedRegime[id];
         delete self._legendFits[id];
+        delete self._fitRemedies[id];
+        delete self._dataAspects[id];
         // The element this plot lives in (disposeWithin matches on it) and
         // this embed's ownership token: resize/fit re-embeds scheduled by an
         // earlier embed of the id check it and do nothing once superseded.
@@ -1731,7 +2040,8 @@ window.AoV = window.AoV || {
                 // embed a newer spec has superseded before it resolved: its
                 // correction would describe the old chrome and be read by
                 // the newer spec's first render.
-                if (self._embedTok[id] === tok) self._fitCorrection(id, function(budget) { doEmbed(budget); });
+                if (self._embedTok[id] === tok && !self._fitAspect(id, view, function(budget) { doEmbed(budget); }))
+                    self._fitCorrection(id, function(budget) { doEmbed(budget); });
                 self._refitOnRelayout(id, view, function(budget) { doEmbed(budget); });
                 self._watchScrollFrame(id);
                 self._syncCsvEntries(id);
@@ -3910,6 +4220,7 @@ window.AoV = window.AoV || {
             // it must not re-create the plot's state.
             if (self._gens[id] !== gen) return vg;
             self._legendColumnsPatch(id, vg);
+            self._labelBreaksPatch(id, vg);
             var zoom = self._mapZooms[id];
             if (zoom) (vg.signals || []).forEach(function(s) { if (s.name === self._AOV_ZOOM) s.value = zoom; });
             var live = self._liveRows[id] || {}, specRows = self._specRows[id] = {};

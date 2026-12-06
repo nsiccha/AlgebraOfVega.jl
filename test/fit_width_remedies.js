@@ -1,0 +1,191 @@
+(async function () {
+    const failures = [];
+    let checks = 0, embeds = 0;
+    const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
+    const pause = () => new Promise(resolve => setTimeout(resolve, 10));
+    const specs = window.AOV_REMEDY_SPECS;
+    const column = document.getElementById('remedy-column');
+    const originalEmbed = window.vegaEmbed;
+    window.vegaEmbed = function (...args) {
+        if (++embeds > 20) throw new Error('fitting did not converge');
+        return originalEmbed(...args);
+    };
+    async function ready() {
+        for (let i = 0; i < 800; i++) {
+            if (AoV.views.remedy && !AoV._inFlight.remedy) {
+                // A correction re-embed is scheduled after the paint it measures.
+                await pause(); await pause();
+                if (!AoV._inFlight.remedy) return;
+            }
+            await pause();
+        }
+        throw new Error('plot did not finish embedding');
+    }
+    function signal(view, names) {
+        for (const n of names) { try { const v = view.signal(n); if (typeof v === 'number' && v > 0) return v; } catch (e) {} }
+        return null;
+    }
+    // The figure as drawn: its size against its frame, its plot's, where its
+    // legends stand, and which labels it broke onto two lines.
+    function measure() {
+        const view = AoV.views.remedy, el = document.getElementById('remedy');
+        const drawing = el.querySelector('canvas.marks,svg.marks'), frame = el.closest('.aov-plot-area');
+        const legends = [], broken = [], texts = [];
+        (function walk(item) {
+            const m = item.mark;
+            if (m && m.role === 'legend') legends.push(item.orient);
+            if (m && (m.role === 'axis-label' || m.role === 'legend-label') && Array.isArray(item.text)) broken.push(item.text);
+            if (m && m.marktype === 'text' && item.text != null) texts.push([].concat(item.text).join(' '));
+            (item.items || []).forEach(walk);
+        })(view.scenegraph().root);
+        const info = AoV._computedWidths.remedy || {};
+        return {drawing: drawing.clientWidth, budget: info.budget, computed: info.computed,
+            scrolls: frame.scrollWidth > frame.clientWidth + 1, overhang: frame.scrollWidth - frame.clientWidth,
+            plot: signal(view, ['child_width', 'width']), plotH: signal(view, ['child_height', 'height']),
+            legends, broken, texts, remedies: (AoV._fitRemedies || {}).remedy || {}};
+    }
+    async function draw(name, renderer, width) {
+        embeds = 0;
+        column.style.width = width + 'px';
+        const spec = structuredClone(specs[name]);
+        const before = JSON.stringify(spec);
+        await AoV.embed('remedy', spec, {renderer, actions: false});
+        await ready();
+        check(JSON.stringify(spec) === before, name + ': mutated input');
+        return measure();
+    }
+    async function resize(width) {
+        embeds = 0;
+        column.style.width = width + 'px';
+        check(AoV._resizeReembed('remedy'), 'resize to ' + width + ' not handled');
+        await ready();
+        return measure();
+    }
+    const fits = (tag, m) => {
+        check(!m.scrolls, tag + ': the frame scrolls by ' + m.overhang + ' px');
+        check(m.drawing <= m.budget + 2, tag + ': drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
+    };
+    const none = (tag, m) => check(Object.keys(m.remedies).length === 0, tag + ': a remedy for a figure that fits ' + JSON.stringify(m.remedies));
+    try {
+        for (const theme of ['light', 'dark']) {
+            document.documentElement.dataset.theme = theme;
+            // A host-theme change re-embeds the plot on the page: let it end.
+            await pause();
+            if (AoV.views.remedy) await ready();
+            for (const renderer of (theme === 'light' ? ['canvas', 'svg'] : ['canvas'])) {
+                const tag = (s, w) => s + ' ' + w + '/' + renderer + '/' + theme;
+                let m;
+                // A legend beside the plot moves above it when the figure
+                // would otherwise overflow, and the plot takes the frame.
+                for (const w of [281, 311]) {
+                    m = await draw('side', renderer, w);
+                    fits(tag('side', w), m);
+                    check(m.legends.length === 1 && m.legends[0] === 'top', tag('side', w) + ': legend at ' + m.legends);
+                    check(m.plot >= w - 60, tag('side', w) + ': plot ' + m.plot + ' px');
+                    check(m.remedies.legendTop && !m.remedies.breakAt, tag('side', w) + ': remedies ' + JSON.stringify(m.remedies));
+                    check(embeds <= 5, tag('side', w) + ': ' + embeds + ' embeds');
+                }
+                // Where it fits, it stays beside the plot: desktop unchanged.
+                for (const w of [423, 980]) {
+                    m = await draw('side', renderer, w);
+                    fits(tag('side', w), m);
+                    check(m.legends[0] === 'right', tag('side', w) + ': legend at ' + m.legends);
+                    none(tag('side', w), m);
+                    check(embeds <= 2, tag('side', w) + ': ' + embeds + ' embeds');
+                }
+                // Three narrow legends fit beside a narrower plot: nothing moves.
+                m = await draw('legends3', renderer, 281);
+                fits(tag('legends3', 281), m);
+                check(m.legends.length === 3 && m.legends.every(o => o === 'right'), tag('legends3', 281) + ': legends at ' + m.legends);
+                none(tag('legends3', 281), m);
+                // A top legend entry wider than the frame breaks its label;
+                // before, the plot shrank to 100 px for nothing.
+                for (const w of [281, 311]) {
+                    m = await draw('toplong', renderer, w);
+                    fits(tag('toplong', w), m);
+                    check(m.broken.length === 1 && m.broken[0].join(' ') === 'Learned once from the pilot data, then fixed (as in the post)',
+                        tag('toplong', w) + ': broken ' + JSON.stringify(m.broken));
+                    check(m.plot >= w - 60, tag('toplong', w) + ': plot ' + m.plot + ' px');
+                }
+                m = await draw('toplong', renderer, 423);
+                check(m.broken.length === 0, tag('toplong', 423) + ': broken ' + JSON.stringify(m.broken));
+                none(tag('toplong', 423), m);
+                // Long category labels beside the plot break at the space
+                // nearest their middle; short ones stay on one line.
+                m = await draw('categories', renderer, 281);
+                fits(tag('categories', 281), m);
+                check(m.broken.length === 4 && m.broken.every(l => l.length === 2), tag('categories', 281) + ': broken ' + JSON.stringify(m.broken));
+                check(m.broken.some(l => l[0] === 'Lignite, other' && l[1] === 'units included'), tag('categories', 281) + ': split ' + JSON.stringify(m.broken));
+                check(m.texts.includes('Wind onshore') && m.texts.includes('Solar'), tag('categories', 281) + ': short labels');
+                check(m.plot >= 150, tag('categories', 281) + ': plot ' + m.plot + ' px');
+                for (const w of [311, 980]) {
+                    m = await draw('categories', renderer, w);
+                    fits(tag('categories', w), m);
+                    check(m.broken.length === 0, tag('categories', w) + ': broken ' + JSON.stringify(m.broken));
+                    none(tag('categories', w), m);
+                }
+                // An authored legend orient stays; its labels may still break.
+                m = await draw('authored', renderer, 281);
+                fits(tag('authored', 281), m);
+                check(m.legends[0] === 'right', tag('authored', 281) + ': legend at ' + m.legends);
+                check(m.broken.length >= 2, tag('authored', 281) + ': broken ' + JSON.stringify(m.broken));
+                // Nothing helps: the plot keeps the width it had instead of
+                // its 100 px floor, and the frame scrolls by the overhang.
+                m = await draw('unbreakable', renderer, 281);
+                check(m.scrolls, tag('unbreakable', 281) + ': no overhang to scroll');
+                check(m.plot === m.computed, tag('unbreakable', 281) + ': plot ' + m.plot + ' px, not ' + m.computed);
+                check(m.overhang > 0 && m.overhang < 150, tag('unbreakable', 281) + ': overhang ' + m.overhang);
+                check((AoV._corrections || {}).remedy && AoV._corrections.remedy.stuck, tag('unbreakable', 281) + ': not held');
+                check(embeds <= 4, tag('unbreakable', 281) + ': ' + embeds + ' embeds');
+                m = await draw('unbreakable', renderer, 423);
+                fits(tag('unbreakable', 423), m);
+                // A figure that fits is drawn as before.
+                for (const w of [281, 311, 423, 980]) {
+                    m = await draw('fits', renderer, w);
+                    fits(tag('fits', w), m);
+                    none(tag('fits', w), m);
+                    check(m.broken.length === 0 && m.plot === w - 50, tag('fits', w) + ': plot ' + m.plot);
+                }
+                // One x title under a column grid (src/panel_labels.jl).
+                m = await draw('colfacet', renderer, 423);
+                check(m.texts.filter(t => t === 'Days after the dose').length === 1, tag('colfacet', 423) + ': x titles ' + JSON.stringify(m.texts));
+                check(m.texts.includes('M3: censored'), tag('colfacet', 423) + ': panel labels');
+                // An aspect gives the plot its height from its width, within
+                // an authored height.
+                for (const w of [281, 423, 980]) {
+                    m = await draw('aspect', renderer, w);
+                    fits(tag('aspect', w), m);
+                    check(Math.abs(m.plotH - m.plot) <= 1 && m.plot >= w - 60, tag('aspect', w) + ': plot ' + m.plot + 'x' + m.plotH);
+                    m = await draw('aspectcap', renderer, w);
+                    check(m.plot === 200 && m.plotH === 200, tag('aspectcap', w) + ': plot ' + m.plot + 'x' + m.plotH);
+                    m = await draw('dataaspect', renderer, w);
+                    fits(tag('dataaspect', w), m);
+                    check(Math.abs(m.plotH - m.plot / 2) <= 1, tag('dataaspect', w) + ': plot ' + m.plot + 'x' + m.plotH);
+                    m = await draw('fixedaspect', renderer, w);
+                    check(m.plot === 240 && m.plotH === 120, tag('fixedaspect', w) + ': plot ' + m.plot + 'x' + m.plotH);
+                }
+            }
+        }
+        document.documentElement.dataset.theme = 'light';
+        // A resize keeps a layout for narrower frames and tries without it
+        // for wider ones.
+        let m = await draw('side', 'canvas', 281);
+        check(m.legends[0] === 'top', 'resize start: legend at ' + m.legends);
+        m = await resize(980);
+        check(m.legends[0] === 'right', 'resized 980: legend at ' + m.legends);
+        m = await resize(281);
+        check(m.legends[0] === 'top' && !m.scrolls, 'resized 281: legend at ' + m.legends);
+        check(embeds === 2, 'resized 281: ' + embeds + ' embeds; the layout kept for its budget');
+        m = await resize(311);
+        check(m.legends[0] === 'top' && !m.scrolls, 'resized 311: legend at ' + m.legends);
+        // A new spec forgets the layout.
+        m = await draw('side', 'canvas', 980);
+        check(m.legends[0] === 'right' && Object.keys(m.remedies).length === 0, 'new spec: ' + JSON.stringify(m.remedies));
+    } catch (err) {
+        failures.push(String(err && err.stack || err));
+    }
+    const pre = document.createElement('pre');
+    pre.id = 'aov-fit-width-remedies-results';
+    pre.textContent = JSON.stringify({checks, failures});
+    document.body.appendChild(pre);
+})();
