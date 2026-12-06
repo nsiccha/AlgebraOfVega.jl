@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.113
+
+- A faded frame (a plot or data table that scrolls sideways, 0.2.112) changes
+  nothing drawn outside it. With 0.2.112, Chromium drew a translucent element
+  after a faded frame, such as a figure caption at `opacity: .85`, in a layer
+  of its own, and that element's text lost its subpixel smoothing: lighter
+  strokes on Linux and Windows desktops. `aov.css` now gives a faded frame
+  paint containment (`contain: paint`; a data table's frame keeps its
+  `inline-size` containment beside it, and a printout drops both with the
+  fade). The frame already clips what it holds, so nothing is clipped that was
+  shown before.
+
 ## 0.2.112
 
 - On a touch screen (a coarse primary pointer: a phone or a tablet, in its
