@@ -782,7 +782,9 @@ window.AoV = window.AoV || {
     // 2. a horizontal axis title wider than its plot that reaches past the
     //    frame breaks at its spaces into the fewest lines no wider than the
     //    room the plot has (_titleBreakAt, _titleBreaksPatch; snag
-    //    bottom-legend-an-fd567a78). A narrower frame that still needs it
+    //    bottom-legend-an-fd567a78), and so does a facet's column title
+    //    wider than its panels, the x title they share included (snag
+    //    on-a-phone-one-c-1e3eb131). A narrower frame that still needs it
     //    breaks it into more lines. It comes before the legends below: a
     //    title reaching left of the axes pushes the plot, and every legend
     //    laid out from its edge, to the right;
@@ -793,8 +795,9 @@ window.AoV = window.AoV || {
     //    legend starts changes;
     // 4. long labels break onto two lines at the space nearest their middle
     //    (_labelBreakAt, _labelBreaksPatch): the category labels of a left or
-    //    right axis, and the labels of a legend beside the plot or one whose
-    //    entries reach past the frame.
+    //    right axis, the labels of a legend beside the plot or one whose
+    //    entries reach past the frame, and a facet panel's label wider than
+    //    its panel that reaches past the frame.
     // Every word stays. Each is tried once and kept for its budget and every
     // narrower one, so a narrower resize draws it at once and a wider one
     // tries without it.
@@ -934,11 +937,13 @@ window.AoV = window.AoV || {
     // The length above which labels break (_breakLabel), or 0 when no label
     // that widens the figure can: the longer line of the longest one. Counted
     // are the category labels of a left or right axis, which widen the
-    // figure beside the plot, and the labels of a legend beside the plot or
-    // of one whose entries reach past the budget. A label breaks only where
-    // _breakable allows.
+    // figure beside the plot, the labels of a legend beside the plot or
+    // of one whose entries reach past the budget, and a facet panel's label
+    // (_panelLabels) wider than its panel that reaches past the frame. A
+    // label breaks only where _breakable allows.
     _labelBreakAt: function(view, budget) {
         var pad = view.padding(), origin = view.origin(), longest = '', breakable = this._breakable;
+        var left = pad.left || 0, right = budget - (pad.right || 0);
         var categories = function(guide) {
             var name = guide.datum && guide.datum.scale, scale = null;
             try { scale = name ? view.scale(name) : null; } catch (e) { scale = null; }
@@ -970,8 +975,31 @@ window.AoV = window.AoV || {
                 return;
             }
             var group = mark && mark.marktype === 'group';
+            // Vega's facet grid sizes a column by its panels' labels, so a
+            // label wider than its panel keeps the figure as wide however
+            // narrow the panel gets: Portfolio's 49-character "Trials
+            // recommending a dose above the true MTD (%)" kept a phone's
+            // figure 7 px past its frame (snag on-a-phone-one-c-1e3eb131).
+            if (group && (role === 'column-header' || mark.name === 'cell')) {
+                var px = x + (node.x || 0);
+                (node.items || []).forEach(function(m) {
+                    if (m.role !== 'title') return;
+                    (m.items || []).forEach(function(t) {
+                        (t.items || []).forEach(function(tm) {
+                            if (tm.role !== 'title-text') return;
+                            (tm.items || []).forEach(function(l) {
+                                if (!l.bounds || l.opacity === 0) return;
+                                var x1 = px + (t.x || 0) + l.bounds.x1, x2 = px + (t.x || 0) + l.bounds.x2;
+                                var text = [].concat(l.text).join(' ');
+                                if (x2 - x1 > (node.width || 0) + 1 && (x2 > right + 1 || x1 < left + 1) &&
+                                        breakable(text) && text.length > longest.length) longest = text;
+                            });
+                        });
+                    });
+                });
+            }
             (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
-        })(view.scenegraph().root, (pad.left || 0) + origin[0]);
+        })(view.scenegraph().root, left + origin[0]);
         var lines = longest && this._breakLabel(longest, longest.length - 1);
         return Array.isArray(lines) ? Math.max(lines[0].length, lines[1].length) : 0;
     },
@@ -994,11 +1022,13 @@ window.AoV = window.AoV || {
     },
 
     // The compile patch for the label remedy: the category axes beside the
-    // plot and every symbol legend draw their labels through _breakLabel,
-    // after any `labelExpr` of their own. A label text that is a field or a
-    // value stays as it is.
+    // plot, every symbol legend and every facet panel's label draw their
+    // labels through _breakLabel, after any `labelExpr` of their own. A
+    // label text that is a field or a value stays as it is. Vega-Lite
+    // compiles a panel's label to the `title` of its column header's group
+    // (`column-header`), or of a wrapped facet's cell (`cell`).
     _labelBreaksPatch: function(id, vg) {
-        var info = (this._computedWidths || {})[id];
+        var self = this, info = (this._computedWidths || {})[id];
         var r = info && this._remedyFor(id, 'breakAt', info.budget);
         if (!r) return;
         this._registerBreakLabel();
@@ -1019,7 +1049,13 @@ window.AoV = window.AoV || {
                 if ((a.orient === 'left' || a.orient === 'right') && (types[a.scale] === 'band' || types[a.scale] === 'point')) breaks(a);
             });
             (g.legends || []).forEach(function(L) { if (L.type !== 'gradient') breaks(L); });
-            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+            (g.marks || []).forEach(function(m) {
+                if (m.type !== 'group') return;
+                var text = (m.role === 'column-header' || m.name === 'cell') && m.title && m.title.text;
+                if (text && text.signal) m.title = Object.assign({}, m.title, {text: {signal: 'aovBreakLabel(' + text.signal + ', ' + r.at + ')'}});
+                else if (typeof text === 'string') m.title = Object.assign({}, m.title, {text: self._breakLabel(text, r.at)});
+                walk(m);
+            });
         })(vg);
     },
 
@@ -1035,18 +1071,41 @@ window.AoV = window.AoV || {
     // cell's computed width and never below the readable minimum, measured
     // in the title's own px per character. A title breaks as a label does
     // (_breakable); one already broken counts by its widest line.
+    // A facet's column title counts the same way against the panels it
+    // spans, from the first panel's left edge to the last one's right edge
+    // (their horizontal axes), within their computed widths: the x title
+    // a row of panels shares is drawn once as that title (src/panel_labels.jl),
+    // and a 72-character one kept a phone's figure 414 px wide after its
+    // panels reflowed to one column (snag on-a-phone-one-c-1e3eb131).
     _titleBreakAt: function(view, info) {
         var self = this, pad = view.padding(), origin = view.origin(), left = pad.left || 0, need = 0;
         var right = info.budget - (pad.right || 0), minCell = 100, titles = [], chrome = Infinity;
         var sides = {'row-header': 1, 'row-title': 1, 'row-footer': 1};
+        var heads = [], span = {x1: Infinity, x2: -Infinity};
         (function walk(node, x) {
             var mark = node.mark, role = mark && mark.role, b = node.bounds;
             if (role === 'axis' && (node.orient === 'top' || node.orient === 'bottom')) {
-                var title = null;
+                var title = null, plot = x + (node.x || 0);
                 (node.items || []).forEach(function(m) {
                     if (m.role === 'axis-title' && m.items && m.items[0]) title = m.items[0];
                 });
-                if (title && title.bounds && title.opacity !== 0) titles.push({plot: x + (node.x || 0), range: node.range || 0, item: title});
+                if (title && title.bounds && title.opacity !== 0) titles.push({plot: plot, range: node.range || 0, item: title});
+                if (node.range > 0) {
+                    span.x1 = Math.min(span.x1, plot);
+                    span.x2 = Math.max(span.x2, plot + node.range);
+                }
+                return;
+            }
+            if (role === 'column-title' && mark.marktype === 'group') {
+                (function text(n, x) {
+                    var m = n.mark;
+                    if (m && m.role === 'title-text') {
+                        if (n.bounds && n.opacity !== 0) heads.push({x: x, item: n});
+                        return;
+                    }
+                    var g = m && m.marktype === 'group';
+                    (n.items || []).forEach(function(c) { text(c, x + (g ? n.x || 0 : 0)); });
+                })(node, x);
                 return;
             }
             if (role === 'axis' || (role === 'legend' && node.orient === 'left') || (mark && sides[mark.role] && mark.marktype === 'group')) {
@@ -1056,16 +1115,25 @@ window.AoV = window.AoV || {
             var group = mark && mark.marktype === 'group';
             (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
         })(view.scenegraph().root, left + origin[0]);
-        titles.forEach(function(t) {
-            var lines = [].concat(t.item.text), text = lines.join(' ');
+        var count = function(item, x1, x2, plot, range, most) {
+            var lines = [].concat(item.text), text = lines.join(' '), w = x2 - x1;
             if (!self._breakable(text)) return;
-            var x1 = t.plot + t.item.bounds.x1, x2 = t.plot + t.item.bounds.x2, w = x2 - x1;
-            if (!(w > t.range + 1) || !(x2 > right + 1 || x1 < left + 1)) return;
+            if (!(w > range + 1) || !(x2 > right + 1 || x1 < left + 1)) return;
             var chars = Math.max.apply(null, lines.map(function(l) { return String(l).length; }));
-            var from = left + t.plot - Math.min(chrome, t.plot);
-            var room = Math.max(minCell, Math.min(right - from, info.computed || Infinity));
+            var from = left + plot - Math.min(chrome, plot);
+            var room = Math.max(minCell, Math.min(right - from, most || Infinity));
             var at = Math.max(1, Math.floor(room * chars / w));
             if (at < chars) need = need ? Math.min(need, at) : at;
+        };
+        titles.forEach(function(t) {
+            count(t.item, t.plot + t.item.bounds.x1, t.plot + t.item.bounds.x2, t.plot, t.range, info.computed);
+        });
+        // The panels at their computed width: a correction may have
+        // narrowed each of a row's columns since.
+        var grow = info.nCols > 0 && info.computed > info.width ? info.nCols * (info.computed - info.width) : 0;
+        if (span.x2 > span.x1) heads.forEach(function(h) {
+            var range = span.x2 - span.x1;
+            count(h.item, h.x + h.item.bounds.x1, h.x + h.item.bounds.x2, span.x1, range, range + grow);
         });
         return need;
     },
@@ -1096,8 +1164,10 @@ window.AoV = window.AoV || {
     },
 
     // The compile patch for the title remedy: every horizontal axis title
-    // that may break (_breakable) and is longer than the remedy's line length
-    // is drawn on lines (_wrapTitle).
+    // and facet column title that may break (_breakable) and is longer than
+    // the remedy's line length is drawn on lines (_wrapTitle). Vega-Lite
+    // compiles a column title to a group of role `column-title` whose own
+    // `title` it is.
     // A title that is a signal stays as it is.
     _titleBreaksPatch: function(id, vg) {
         var self = this, info = (self._computedWidths || {})[id];
@@ -1107,7 +1177,12 @@ window.AoV = window.AoV || {
             (g.axes || []).forEach(function(a) {
                 if ((a.orient === 'top' || a.orient === 'bottom') && self._breakable(a.title)) a.title = self._wrapTitle(a.title, r.at);
             });
-            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+            (g.marks || []).forEach(function(m) {
+                if (m.type !== 'group') return;
+                if (m.role === 'column-title' && m.title && self._breakable(m.title.text))
+                    m.title = Object.assign({}, m.title, {text: self._wrapTitle(m.title.text, r.at)});
+                walk(m);
+            });
         })(vg);
     },
 
