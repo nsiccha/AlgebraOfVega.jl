@@ -532,10 +532,13 @@ window.AoV = window.AoV || {
             reembed(info.budget);
             return;
         }
-        // Automatic wraps can fit exactly; even a 1px overshoot gives their
-        // scroll frame a horizontal scrollbar. Preserve the existing rounding
-        // tolerance for shapes whose column count is not ours to change.
-        if (over <= (info.wrapRegime ? 0 : 2)) return;
+        // A fitted figure fits exactly: even a 1px overshoot gives its frame
+        // a horizontal scrollbar. The budget is already floored to whole
+        // layout px (_sizingBudget), so no rounding slack is needed. A shrink
+        // rarely gains 1:1 (a map's plot 86px narrower drew 84px narrower),
+        // and a 2px slack here left such figures 2px past their frame (snag
+        // fitted-figure-2p-068e80f3); the next pass takes the rest.
+        if (over <= 0) return;
         var previous = self._corrections[id];
         // A shrink that gained nothing gave the plot its width back: what
         // overflows is not the plot, and the frame scrolls by it. Only a
@@ -2151,9 +2154,12 @@ window.AoV = window.AoV || {
     },
     // A frame is a named tab stop while it scrolls, and no stop otherwise.
     _syncFrameStop: function(frame, name) {
-        // Within 2 px is no scrolling to speak of (the tolerance of
-        // _fitCorrection). The computed overflow keeps a frame on a page
-        // without aov.css, which does not scroll, out of the tab order.
+        // Within 2 px is no scrolling to speak of: a tab stop or a faded edge
+        // for so little travel would only cut the drawing's edge. (A fitted
+        // figure is corrected until it fits; this is for an authored width or
+        // a figure whose overflow narrowing cannot remove.) The computed
+        // overflow keeps a frame on a page without aov.css, which does not
+        // scroll, out of the tab order.
         var style = getComputedStyle(frame);
         var scrolls = function(overflow, over) { return (overflow === 'auto' || overflow === 'scroll') && over > 2; };
         if (scrolls(style.overflowX, frame.scrollWidth - frame.clientWidth) ||
