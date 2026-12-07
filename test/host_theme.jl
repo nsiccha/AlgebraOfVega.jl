@@ -13,6 +13,7 @@ with a Vega-Lite config for the chrome on a transparent background (theme
 """
 @testitem "host theme lowering and options" tags=[:theme, :regression] begin
     using AlgebraOfVega, JSON
+    import AlgebraOfGraphics   # with Makie, loads the static path (AlgebraOfVegaMakieExt)
     import Makie
     html(x) = sprint(show, MIME"text/html"(), x)
     head(; kw...) = join(html(n) for n in vega_head(; kw...))
@@ -71,6 +72,7 @@ style's `stroke`/`fill` below the colour it gives that side itself.
 """
 @testitem "stroke and fill ink paint one side of the mark" tags=[:theme, :regression] begin
     using AlgebraOfVega
+    import AlgebraOfGraphics   # with Makie, loads the static path (AlgebraOfVegaMakieExt)
     import Makie
     xy = data((; x=[1.0, 2.0], y=[2.0, 3.0])) * mapping(:x, :y)
     vl(spec) = to_vegalite(spec)
