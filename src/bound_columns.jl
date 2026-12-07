@@ -75,7 +75,7 @@ function _find_bound_data!(found, x::AbstractDict, path)
         if k == "data" && v isa AbstractDict
             vals = get(v, "values", nothing)
             rec = _bound_record(vals)
-            isnothing(rec) || push!(found, (; rec..., vals, path=Any[path..., k]))
+            isnothing(rec) || push!(found, (; rec..., vals, name=get(v, "name", nothing), path=Any[path..., k]))
         else
             _find_bound_data!(found, v, Any[path..., k])
         end
@@ -127,12 +127,13 @@ function _bound_dataset(vl::AbstractDict, sources)
     all(_bound_rows_intact, found) && all(b -> any(r -> r.binding === b, found), sources) && !isempty(found) ||
         throw(ArgumentError("This figure draws `bound(…; columns)` rows, which the page computes in the browser, but " *
             _BOUND_LOWERED))
-    # The top-level rows (`source_0`) first: the plot area carries them.
+    # The top-level rows (`source_0`) first: the plot area carries them. A
+    # table the page named (`data(table; name)`) keeps its name.
     sort!(found; by=rec -> rec.path != Any["data"])
     out, bindings, named = vl, Any[], 0
     for rec in found
         top = rec.path == Any["data"]
-        dataset = top ? "source_0" : _bound_dataset_name(named += 1)
+        dataset = rec.name isa AbstractString ? rec.name : top ? "source_0" : _bound_dataset_name(named += 1)
         top || (out = _path_replace(d -> _data_with(d, "name", dataset), out, rec.path))
         push!(bindings, (; rec.binding, dataset))
     end

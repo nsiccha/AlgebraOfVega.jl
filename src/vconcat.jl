@@ -151,7 +151,8 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
     isempty(widths) || foreach(p -> p["width"] = maximum(widths), top["vconcat"])
     # The "Show intervals" switch, when a panel draws interval marks beside
     # others (src/interval_switch.jl): the panels' own `_aov` stays behind.
-    _apply_interval_switch!(top)
+    # Named tables (src/named_tables.jl): one name, one table, in every panel.
+    _name_tables!(_apply_interval_switch!(top))
 end
 
 # A panel the stack cannot hold, said in terms of the figure.

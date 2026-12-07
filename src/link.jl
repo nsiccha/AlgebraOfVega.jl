@@ -215,7 +215,8 @@ function _keyed_by_url!(spec::Dict, layers, opts::SelectGroupOptions)
         if node isa AbstractDict
             url = get(node, "url", nothing)
             if url isa AbstractString && haskey(addressed, url)
-                name = "aov_keyed_$(length(keyed) + 1)"
+                given = get(node, "name", nothing)   # `data(by_url(…); name)` keeps its name
+                name = given isa AbstractString ? given : "aov_keyed_$(length(keyed) + 1)"
                 empty!(node)
                 node["name"] = name
                 node["values"] = deepcopy(rows[url])

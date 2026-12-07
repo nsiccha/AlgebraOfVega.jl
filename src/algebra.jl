@@ -135,14 +135,26 @@ end
 struct Pregrouped end
 
 """
-    data(table)
+    data(table; name=nothing)
 
 Create a [`Layer`](@ref) with its data set to a Tables.jl-compatible `table`;
 multiply with [`mapping`](@ref) to select its columns. `data(Pregrouped())`
 marks pregrouped input (see [`pregrouped`](@ref)).
+
+`name` (AoV only; AlgebraOfGraphics' `data` has no keywords) names the table's
+Vega dataset, so a page replaces exactly its rows in the browser with
+`AoV.updateData(id, rows, name)` or [`update_data`](@ref)`(id, rows; name)`,
+in every layer and panel that draws it. Unnamed, only a figure's top-level
+table has a dataset name a page can know (`"source_0"`). A name starts with a
+letter and holds letters, digits, `_` and `-`; `source_<n>`, `data_<n>` and
+`aov_…` are Vega-Lite's and AoV's own. A table whose drawn rows AoV computes
+in Julia cannot be named, where [`by_url`](@ref) is refused too: interval and
+ribbon analyses, a faceted or ridgeline `density()`, `cell_charts`, the channel
+picker, and a faceted figure that would merge it with other layers' rows.
 """
-data(df) = Layer(data = Columns(Tables.columns(df)))
-data(p::Pregrouped) = Layer(data = p)
+data(df; name=nothing) = Layer(data = Columns(_named_table(Tables.columns(df), name)))
+data(p::Pregrouped; name=nothing) = isnothing(name) ? Layer(data = p) :
+    throw(ArgumentError("data(Pregrouped(); name): pregrouped input has no table to name."))
 
 """
     mapping(positional...; named...)
