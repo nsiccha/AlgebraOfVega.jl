@@ -3,7 +3,7 @@
     let checks = 0, embeds = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
     const pause = () => new Promise(resolve => setTimeout(resolve, 10));
-    const specs = window.AOV_BAND_SPECS;
+    const specs = window.AOV_BAND_SPECS, rows = window.AOV_BAND_ROWS;
     const column = document.getElementById('band-column');
     const originalEmbed = window.vegaEmbed;
     window.vegaEmbed = function (...args) {
@@ -81,6 +81,12 @@
         await AoV.embed('band', spec, {renderer, actions: false});
         await ready();
         check(JSON.stringify(spec) === before, name + ': mutated input');
+        return measure();
+    }
+    async function update(rows, name) {
+        embeds = 0;
+        AoV.updateData('band', structuredClone(rows), name);
+        await pause(); await ready(); await pause(); await ready();
         return measure();
     }
     async function resize(width) {
@@ -192,7 +198,72 @@
             m = await draw('heatupright', renderer, 336);
             readable(tag('heatupright', 336), m);
             angles(tag('heatupright', 336), m, 270);
-            check(!m.remedies.labelsUpright && m.floor > 100, tag('heatupright', 336) + ': layouts ' + JSON.stringify(m.remedies) + ', minimum ' + m.floor);
+            check(!m.remedies.labelsUpright && !m.remedies.labelsLevel && m.floor > 100, tag('heatupright', 336) + ': layouts ' + JSON.stringify(m.remedies) + ', minimum ' + m.floor);
+            // Labels Vega-Lite stands upright that fit their categories level
+            // are drawn level (decision 08nuoo5): groups "1" to "5".
+            for (const w of [281, 336, 900]) {
+                m = await draw('short', renderer, w);
+                readable(tag('short', w), m);
+                angles(tag('short', w), m, 0);
+                fits(tag('short', w), m);
+                check(m.remedies.labelsLevel && !m.remedies.labelsUpright && m.floor === undefined,
+                    tag('short', w) + ': layouts ' + JSON.stringify(m.remedies) + ', minimum ' + m.floor);
+                check(embeds <= 3, tag('short', w) + ': ' + embeds + ' embeds');
+            }
+            // An angle of the author's stays.
+            m = await draw('shortauthored', renderer, 336);
+            angles(tag('shortauthored', 336), m, 270);
+            untouched(tag('shortauthored', 336), m);
+            // A width of the author's: the page does not size the figure, and
+            // measures its labels all the same.
+            m = await draw('shortwidth', renderer, 336);
+            readable(tag('shortwidth', 336), m);
+            angles(tag('shortwidth', 336), m, 0);
+            check(embeds <= 3, tag('shortwidth', 336) + ': ' + embeds + ' embeds');
+            // Longer labels stay upright where they would not fit level and
+            // turn level in a frame with room; a narrower frame stands them
+            // up again, a wider one lays them down.
+            m = await draw('months', renderer, 336);
+            readable(tag('months', 336), m);
+            angles(tag('months', 336), m, 270);
+            check(!m.remedies.labelsLevel, tag('months', 336) + ': layouts ' + JSON.stringify(m.remedies));
+            m = await draw('months', renderer, 900);
+            readable(tag('months', 900), m);
+            angles(tag('months', 900), m, 0);
+            fits(tag('months', 900), m);
+            m = await resize(336);
+            readable(tag('months resized', 336), m);
+            angles(tag('months resized', 336), m, 270);
+            fits(tag('months resized', 336), m);
+            check(embeds <= 3, tag('months resized', 336) + ': ' + embeds + ' embeds');
+            m = await resize(900);
+            readable(tag('months resized', 900), m);
+            angles(tag('months resized', 900), m, 0);
+            fits(tag('months resized', 900), m);
+            // Every panel of a facet.
+            m = await draw('shortpanels', renderer, 336);
+            readable(tag('shortpanels', 336), m);
+            angles(tag('shortpanels', 336), m, 0);
+            check(m.axes.length === 2, tag('shortpanels', 336) + ': ' + m.axes.length + ' x axes');
+            // Rows a page sends later, by name, into tables that start empty
+            // (the reporter's figure) are measured once drawn: rows whose
+            // labels leave no room stand them up again, shorter ones lay them
+            // down again.
+            m = await draw('empty', renderer, 336);
+            check(m.axes.length === 0, tag('empty', 336) + ': ' + m.axes.length + ' x axes with labels');
+            m = await update(rows.fit, 'fit');
+            readable(tag('empty + intervals', 336), m);
+            angles(tag('empty + intervals', 336), m, 0);
+            check(embeds <= 3, tag('empty + intervals', 336) + ': ' + embeds + ' embeds');
+            m = await update(rows.short, 'obs');
+            readable(tag('empty + counts', 336), m);
+            angles(tag('empty + counts', 336), m, 0);
+            m = await update(rows.long, 'obs');
+            readable(tag('empty + long counts', 336), m);
+            angles(tag('empty + long counts', 336), m, 270);
+            m = await update(rows.short, 'obs');
+            readable(tag('empty + counts again', 336), m);
+            angles(tag('empty + counts again', 336), m, 0);
         }
         // A new spec forgets the minimum and the layouts.
         await draw('heat', 'canvas', 336);

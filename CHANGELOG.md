@@ -15,6 +15,26 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.129
+
+- In the browser (`vdraw`), the labels of a categorical x axis that
+  Vega-Lite stands upright by default are now drawn level when each fits its
+  category with 4 px to spare. Groups "1" to "5", short codes and short
+  months now read level, as `sdraw` draws them. Longer labels stay upright.
+  The page measures them after the first paint, so the figure is drawn twice.
+  It measures them again when the frame is resized or rows arrive
+  (`update_data`, `append_data`). Labels that then overlap, or no longer fit
+  their category, stand upright again. This covers every top or bottom axis
+  of a band or point scale, in each facet panel, whether the page sizes the
+  figure or the figure has an authored width. A figure that sets an x label
+  angle of its own keeps it: `config(axis=(; xticklabelrotation))`, a
+  `labelAngle` in `config(config=…)`, or a `labelAngle` on an encoding's
+  axis. Number, date and y axes keep their labels' angles. `vsave` files,
+  `to_vegalite` output and bare `to_html(spec)` pages have no runtime to
+  measure with, so they keep Vega-Lite's upright labels; write
+  `config(axis=(; xticklabelrotation=0))` to draw them level there too (snag
+  `aov-x-label-angl-ade320d5`, design decision `08nuoo5`).
+
 ## 0.2.128
 
 - From 10,000 on, an estimate with its interval is written in the unit of its

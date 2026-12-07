@@ -586,15 +586,22 @@ window.AoV = window.AoV || {
     // what overflows) gives the plot back its width instead of dropping it
     // to the minimum. Before any of this, category texts that overlap each
     // other turn upright or raise that minimum, whether or not the figure
-    // fits its frame (_fitBandTexts).
+    // fits its frame (_fitBandTexts). First of all, and in a figure the
+    // runtime does not size too, category labels Vega-Lite stands upright
+    // that fit level are drawn level, and such labels that stop fitting
+    // stand up again (_fitLabelAngles).
     _fitCorrection: function(id, reembed) {
         var self = window.AoV || {};
         var info = (self._computedWidths || {})[id];
-        if (!info) return;
+        if (!info) {
+            if (self._fitLabelAngles) self._fitLabelAngles(id, function() { reembed(); });
+            return;
+        }
         var corrected = self._correctedRegime && self._correctedRegime[id] === info.regime;
         var el = self._elOf(id);
         var drawing = el && el.querySelector('canvas.marks, svg.marks');
         if (!drawing) return;
+        if (self._fitLabelAngles(id, function() { reembed(info.budget, true); })) return;
         // Authored panel widths keep their row while it fits the frame; a
         // row that runs past it reflows (_applyFitRemedy). Nothing else of
         // such a plot is ours to change.
@@ -879,9 +886,10 @@ window.AoV = window.AoV || {
     // The texts `view` draws in the categories of its horizontal band and
     // point scales, in the drawing's layout px:
     // - `labels`, one entry per top or bottom axis on such a scale: its
-    //   scale and orient, the scale's step, its widest label, whether every
-    //   label is horizontal (`flat`) or every one upright, and whether two
-    //   neighbours overlap. A label Vega hid (`labelOverlap`) does not count;
+    //   scale and orient, the scale's step, its widest label and its tallest
+    //   (an upright label's length), whether every label is horizontal
+    //   (`flat`) or every one upright, and whether two neighbours overlap.
+    //   A label Vega hid (`labelOverlap`) does not count;
     // - `cells`, keyed by scale, for the text marks such a scale places
     //   (`x: {scale, band}`: a heat map's values, labels on bars): the
     //   scale's step and the widest text.
@@ -922,13 +930,14 @@ window.AoV = window.AoV || {
                 })(node);
                 if (!items.length) return;
                 items.sort(function(a, b) { return a.bounds.x1 - b.bounds.x1; });
-                var entry = {scale: scale, orient: node.orient, step: step, widest: 0,
+                var entry = {scale: scale, orient: node.orient, step: step, widest: 0, tall: 0,
                     flat: true, upright: true, overlap: false};
                 items.forEach(function(l, i) {
                     var angle = (((l.angle || 0) % 180) + 180) % 180;
                     if (angle !== 0) entry.flat = false;
                     if (angle !== 90) entry.upright = false;
                     entry.widest = Math.max(entry.widest, l.bounds.x2 - l.bounds.x1);
+                    entry.tall = Math.max(entry.tall, l.bounds.y2 - l.bounds.y1);
                     if (i > 0 && items[i - 1].bounds.x2 > l.bounds.x1 + 0.5) entry.overlap = true;
                 });
                 labels.push(entry);
@@ -965,13 +974,15 @@ window.AoV = window.AoV || {
     //    layouts of _applyFitRemedy as at the fixed minimum, and its frame
     //    scrolls by what remains.
     // A figure whose texts fit their categories is drawn as before. Authored
-    // panel widths and automatic wraps keep their widths. Returns whether it
-    // re-embedded.
+    // panel widths and automatic wraps keep their widths. Labels the runtime
+    // drew level itself are _fitLabelAngles's, not the author's. Returns
+    // whether it re-embedded.
     _fitBandTexts: function(id, info, reembed) {
         var self = this, view = self.views[id];
         if (!view || !info.width || info.kind === 'wrap' || info.kind === 'row') return false;
         var texts = self._bandTexts(id, view), budget = info.budget;
-        var flat = texts.labels.filter(function(a) { return a.flat && a.overlap; });
+        var ours = ((self._fitRemedies[id] || {}).labelsLevel || {}).axes || {};
+        var flat = texts.labels.filter(function(a) { return a.flat && a.overlap && !ours[a.scale + '|' + a.orient]; });
         if (flat.length && !self._remedyFor(id, 'labelsUpright', budget)) {
             var axes = {};
             flat.forEach(function(a) { axes[a.scale + '|' + a.orient] = true; });
@@ -1013,24 +1024,162 @@ window.AoV = window.AoV || {
         var info = (this._computedWidths || {})[id];
         var r = info && this._remedyFor(id, 'labelsUpright', info.budget);
         if (!r) return;
+        this._patchLabelAxes(vg, r.axes, function(a) {
+            return {labelAngle: 270, labelAlign: a.orient === 'top' ? 'left' : 'right', labelBaseline: 'middle'};
+        });
+    },
+
+    // The compile patch for the level labels of _fitLabelAngles: each top or
+    // bottom axis it names draws its labels at 0°, centred on their tick,
+    // hanging under the plot (baseline `top`) or standing on it (`bottom`),
+    // as Vega-Lite draws labels an author sets level.
+    _labelsLevelPatch: function(id, vg) {
+        var r = (this._fitRemedies[id] || {}).labelsLevel;
+        if (!r) return;
+        this._patchLabelAxes(vg, r.axes, function(a) {
+            return {labelAngle: 0, labelAlign: 'center', labelBaseline: a.orient === 'top' ? 'bottom' : 'top'};
+        });
+    },
+
+    // Each axis of a compiled spec, in every panel, that `axes` names
+    // (`scale|orient`) takes the label angle, align and baseline `props(axis)`
+    // gives, in place of those of its own label encode.
+    _patchLabelAxes: function(vg, axes, props) {
         (function walk(g) {
             (g.axes || []).forEach(function(a, i) {
-                if (!r.axes[a.scale + '|' + a.orient]) return;
-                var up = Object.assign({}, a, {labelAngle: 270,
-                    labelAlign: a.orient === 'top' ? 'left' : 'right', labelBaseline: 'middle'});
+                if (!axes[a.scale + '|' + a.orient]) return;
+                var out = Object.assign({}, a, props(a));
                 var lu = a.encode && a.encode.labels && a.encode.labels.update;
                 if (lu && (lu.angle || lu.align || lu.baseline)) {
                     var update = Object.assign({}, lu);
                     delete update.angle;
                     delete update.align;
                     delete update.baseline;
-                    up.encode = Object.assign({}, a.encode,
+                    out.encode = Object.assign({}, a.encode,
                         {labels: Object.assign({}, a.encode.labels, {update: update})});
                 }
-                g.axes[i] = up;
+                g.axes[i] = out;
             });
             (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
         })(vg);
+    },
+
+    // Category labels Vega-Lite stands upright by default although they
+    // would fit level: groups "1" to "5" read sideways under a plot with
+    // room for them, where Makie and `sdraw` draw them level (snag
+    // aov-x-label-angl-ade320d5, design decision 08nuoo5). After a paint,
+    // in any figure the runtime draws, whatever sizes it:
+    // 1. labels it drew level that a narrower frame or new rows leave
+    //    overlapping, or wider than their category, stand upright again.
+    //    That axis is tried level again only once its categories are wider,
+    //    or its longest label shorter, than when it stood up;
+    // 2. otherwise each top or bottom axis of a band or point scale
+    //    (_bandTexts) whose labels stand upright is drawn level
+    //    (_labelsLevelPatch) when its longest label fits each category with
+    //    4 px to spare, in every panel that draws it. Not in a figure that
+    //    sets an x label angle of its own (_xLabelAngleAuthored), nor on an
+    //    axis _fitBandTexts stood upright.
+    // One change per paint; returns whether it re-embedded (`reembed()`).
+    // Labels on number and date axes and on y axes keep their angle, as do
+    // `vsave` files, which Vega-Lite draws alone.
+    _fitLabelAngles: function(id, reembed) {
+        var self = this, view = self.views[id];
+        if (!view || !self._bandAxisIn((self._results[id] || {}).vgSpec)) return false;
+        var axes = {};
+        self._bandTexts(id, view).labels.forEach(function(a) {
+            var k = a.scale + '|' + a.orient, b = axes[k];
+            if (!b) { axes[k] = Object.assign({}, a); return; }
+            b.step = Math.min(b.step, a.step);
+            b.widest = Math.max(b.widest, a.widest);
+            b.tall = Math.max(b.tall, a.tall);
+            b.flat = b.flat && a.flat;
+            b.upright = b.upright && a.upright;
+            b.overlap = b.overlap || a.overlap;
+        });
+        var rem = self._fitRemedies[id] || {}, level = rem.labelsLevel, up = rem.labelsUpright;
+        var keys = Object.keys(axes), changed = false;
+        if (level) keys.forEach(function(k) {
+            var a = axes[k];
+            if (!level.axes[k] || !a.flat || !(a.overlap || a.widest > a.step + 0.5)) return;
+            delete level.axes[k];
+            level.refused[k] = {step: a.step, widest: a.widest};
+            changed = true;
+        });
+        if (!changed && !self._xLabelAngleAuthored((self._cur[id] || {}).spec)) keys.forEach(function(k) {
+            var a = axes[k], no = level && level.refused[k];
+            if (!a.upright || (level && level.axes[k]) || (up && up.axes[k]) || a.tall + 4 > a.step) return;
+            if (no && a.step <= no.step + 0.5 && a.tall >= no.widest - 0.5) return;
+            level = rem.labelsLevel = level || {axes: {}, refused: {}};
+            level.axes[k] = true;
+            self._fitRemedies[id] = rem;
+            changed = true;
+        });
+        if (changed) reembed();
+        return changed;
+    },
+
+    // Whether a compiled spec draws a top or bottom axis on a band or point
+    // scale, in any panel: the axes whose labels _fitLabelAngles measures.
+    _bandAxisIn: function(vg) {
+        var bands = {}, found = false;
+        (function walk(g, outer) {
+            var scoped = Object.assign({}, outer);
+            (g.scales || []).forEach(function(s) { scoped[s.name] = s.type === 'band' || s.type === 'point'; });
+            (g.axes || []).forEach(function(a) {
+                if ((a.orient === 'top' || a.orient === 'bottom') && scoped[a.scale]) found = true;
+            });
+            (g.marks || []).forEach(function(m) { if (!found && m.type === 'group') walk(m, scoped); });
+        })(vg || {}, bands);
+        return found;
+    },
+
+    // Whether a Vega-Lite spec sets the angle of its x axes' labels anywhere:
+    // on an x encoding's axis (`labelAngle`, or `angle` in its label encode),
+    // in a style, or in an axis config that can reach a category x axis
+    // (where `config(axis=(; xticklabelrotation))` writes it).
+    _X_ANGLE_CONFIGS: ['axis', 'axisX', 'axisBottom', 'axisTop', 'axisBand', 'axisPoint',
+        'axisDiscrete', 'axisXBand', 'axisXPoint', 'axisXDiscrete'],
+    _xLabelAngleAuthored: function(spec) {
+        var angled = function(o) {
+            if (!o || typeof o !== 'object') return false;
+            var u = o.encode && o.encode.labels && o.encode.labels.update;
+            return o.labelAngle !== undefined || !!(u && u.angle !== undefined);
+        };
+        var cfg = (spec && spec.config) || {}, styles = cfg.style || {};
+        if (this._X_ANGLE_CONFIGS.some(function(k) { return angled(cfg[k]); }) ||
+            Object.keys(styles).some(function(k) { return angled(styles[k]); })) return true;
+        var found = false;
+        (function walk(o, key) {
+            if (found || !o || typeof o !== 'object' || key === 'data' || key === 'datasets' ||
+                key === 'config' || key === '_aov') return;
+            if (Array.isArray(o)) {
+                for (var i = 0; i < o.length && !found; i++) walk(o[i]);
+                return;
+            }
+            if (o.encoding && o.encoding.x && angled(o.encoding.x.axis)) {
+                found = true;
+                return;
+            }
+            Object.keys(o).forEach(function(k) { walk(o[k], k); });
+        })(spec);
+        return found;
+    },
+
+    // A data change whose relayout keeps the drawing's size calls no resize
+    // listener (_refitOnRelayout), and a figure the runtime does not size has
+    // none: once the new rows are drawn, its category labels are measured
+    // again here (_fitLabelAngles). A re-embed a resize listener started for
+    // the same rows has already changed the layout this reads, so the two
+    // never both re-embed.
+    _refitLabelAngles: function(id, view) {
+        var self = this;
+        if (!self._bandAxisIn((self._results[id] || {}).vgSpec)) return;
+        view.runAsync().then(function() {
+            var redo = self._reembeds[id];
+            if (self.views[id] !== view || self._inFlight[id] || !redo) return;
+            var info = (self._computedWidths || {})[id];
+            self._fitLabelAngles(id, function() { redo(info ? info.budget : undefined); });
+        });
     },
 
     // Whether the legends of a spec stand beside the plot by default: no
@@ -3815,6 +3964,7 @@ window.AoV = window.AoV || {
         if (!this._regroupRibbons(id, name)) {
             this._runRelayout(view.change(name, changeset));
             this._maybeRestoreLegends(id);
+            this._refitLabelAngles(id, view);
         }
         this._dataChanged(id);
     },
@@ -4920,6 +5070,7 @@ window.AoV = window.AoV || {
             if (self._gens[id] !== gen) return vg;
             self._legendColumnsPatch(id, vg);
             self._labelsUprightPatch(id, vg);
+            self._labelsLevelPatch(id, vg);
             self._labelBreaksPatch(id, vg);
             self._legendFramePatch(id, vg);
             self._titleBreaksPatch(id, vg);
