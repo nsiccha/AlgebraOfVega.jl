@@ -7282,9 +7282,11 @@ window.AoV = window.AoV || {
             });
         });
         list.forEach(function(s) {
-            s.median = null; s.lo = null; s.hi = null; s.single = [];
+            s.median = null; s.lo = null; s.hi = null; s.single = []; s.banded = false;
             Object.keys(s.units).forEach(function(k) {
                 var cs = s.units[k], u = cs[0].unit;
+                // A band at this x, with bounds or not: the series is an estimate.
+                if (u.y2) s.banded = true;
                 cs.forEach(function(c) {
                     var a = +c.datum[u.y], b = u.y2 ? +c.datum[u.y2] : NaN;
                     if (isFinite(a) && isFinite(b)) {
@@ -7318,14 +7320,20 @@ window.AoV = window.AoV || {
     // its own decade. From 10,000 on, counted once rounded, an interval's
     // numbers are written in the unit of the largest, in the words of
     // `words` (`_compactWords`): `2,24 Mio. (1,96–2,55 Mio.)`, the unit
-    // moving the point only. A lone value stays in full.
+    // moving the point only.
+    // Without an interval (decision `0n8bisj`): an estimate whose
+    // bounds are missing (`s.banded`) as HTMXObjects' `format_interval`
+    // writes it, from 10,000 on at two significant digits in its unit
+    // (`1,4 Mio.`); a plain line's whole number exactly (`2.243.517`), any
+    // other value at four significant digits, from 10,000 on in its unit
+    // (`2,238 Mio.`). Below 10,000 both keep four significant digits.
     // LOCKSTEP: `_estimate_expr` and the calculates before it in
     // src/analysis_to_vl.jl (the tooltip row; the same arithmetic, so both
     // show the same text).
     _readoutText: function(view, s, words) {
         var loc = view.locale ? view.locale() : null;
         var fmt = function(spec) { return loc && loc.format ? loc.format(spec) : function(v) { return String(v); }; };
-        if (s.lo === null) return fmt(',.4~r')(s.median);
+        if (s.lo === null) return this._loneText(fmt, s.median, !!s.banded, words);
         var w = s.hi - s.lo, e = w > 0 && isFinite(w) ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1) : -2;
         var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
         var unit = this._compactUnit(s.median === null ? [s.lo, s.hi] : [s.median, s.lo, s.hi], e, words);
@@ -7343,6 +7351,29 @@ window.AoV = window.AoV || {
         }
         var range = f(s.lo) + sep + a + f(s.hi) + b;
         return s.median === null ? range : a + f(s.median) + b + ' (' + range + ')';
+    },
+    // A number without an interval (`_readoutText`): `estimate` for one
+    // whose band has no bounds here.
+    _loneText: function(fmt, v, estimate, words) {
+        var a = Math.abs(v);
+        if (!(a > 0 && isFinite(a))) return fmt(',.4~r')(v);
+        if (!estimate && Number.isInteger(v)) return fmt(',.0f')(v);
+        var d = Math.floor(Math.log(a) / Math.LN10 + 1e-12);
+        var e = estimate ? this._lonePlace(a, d) : d - 3;
+        var unit = this._compactUnit([v], e, words);
+        if (!unit) return fmt(',.4~r')(v);
+        var n = e > 0 ? Math.round(a / Math.pow(10, e)) : Math.round(a * Math.pow(10, -e));
+        var digits = Math.max(0, unit.power - e);
+        return unit.before + fmt(',.' + digits + (estimate ? 'f' : '~f'))((v < 0 ? -1 : 1) * n * Math.pow(10, e - unit.power)) + unit.after;
+    },
+    // The place an estimate without bounds is rounded at, as HTMXObjects'
+    // compact rounding writes it: one below its decade `d`, no finer than
+    // its unit, one up after a carry; a carry into the next unit rounds at
+    // its decade. LOCKSTEP: `_estimate_place_expr` in src/analysis_to_vl.jl.
+    _lonePlace: function(a, d) {
+        var u0 = d < 3 ? 0 : Math.min(3 * Math.floor(d / 3), 12), p0 = Math.min(d - 1, u0);
+        var carry = Math.round(a / Math.pow(10, p0)) * Math.pow(10, p0) >= Math.pow(10, d + 1);
+        return carry && (d + 1) % 3 === 0 && d + 1 <= 12 ? d : carry && p0 < u0 ? p0 + 1 : p0;
     },
     // The unit an interval's numbers `vals` are written in, rounded at 10^e:
     // `{power, before, after}` for the largest once rounded, from `words.from`
