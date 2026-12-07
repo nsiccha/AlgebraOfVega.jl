@@ -260,11 +260,25 @@ window.AoV = window.AoV || {
         return offered;
     },
 
+    // The width a container-sized plot is drawn at while its container
+    // offers none: the fallback `_embed_spec` writes for a layered or faceted
+    // plot. A single view's `width: "container"` gives way to it too (with
+    // the padded autosize the measured width gets), since Vega-Lite would
+    // warn `Width "container" only works well with autosize "fit" or
+    // "fit-x"` and draw the plot 0px wide (snag embedded-a-singl-467c87d4).
+    // Only the drawn spec changes: the plot stays container-sized, so it
+    // re-sizes once its container offers a width (_measurableAgain).
+    _FALLBACK_WIDTH: 400,
+    _withFallbackWidth: function(spec) {
+        if (!spec || spec.width !== 'container') return spec;
+        return Object.assign({}, spec, {width: this._FALLBACK_WIDTH, autosize: Object.assign({},
+            typeof spec.autosize === 'object' ? spec.autosize : {}, {type: 'pad'})});
+    },
+
     // A container-sized plot embedded while its container offered no width
-    // rendered at its fallback width (layered/faceted) or 0px wide (a single
-    // view: Vega-Lite reads `width: "container"` again only on a window
-    // resize). Whatever lays the container out again — a tab panel shown on
-    // load or by a click, a <details> opened — the plot re-sizes at once:
+    // rendered at its fallback width (_withFallbackWidth). Whatever lays the
+    // container out again — a tab panel shown on load or by a click, a
+    // <details> opened — the plot re-sizes at once:
     // that is no drag-resize to coalesce, and the container may come back at
     // the width last seen before it was hidden. Measured as
     // _applyResponsiveWidth measures, so a container that still offers no
@@ -301,7 +315,7 @@ window.AoV = window.AoV || {
             containerWidth = this._sizingBudget(el, spec);
             if (containerWidth === null) {
                 self._unmeasured[id] = true;
-                return asWritten ? this._withAspect(unsized(), ratio) : unsized();
+                return asWritten ? this._withAspect(unsized(), ratio) : this._withFallbackWidth(unsized());
             }
             delete self._unmeasured[id];
         }
@@ -5432,7 +5446,7 @@ window.AoV = window.AoV || {
             var s = JSON.parse(JSON.stringify(spec));
             // Domains do not depend on the size; a headless view has no container.
             delete s.autosize;
-            if (s.width === 'container') s.width = 400;
+            if (s.width === 'container') s.width = self._FALLBACK_WIDTH;
             var vg = vegaLite.compile(s, {logger: vega.logger(vega.None)}).spec;
             if (!(vg.signals || []).some(function(sig) { return sig.name === P; })) return null;
             var scales = (vg.scales || []).filter(function(sc) { return dataDriven(sc.domain); });

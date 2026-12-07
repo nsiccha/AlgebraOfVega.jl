@@ -216,18 +216,25 @@ end
 # by a screenshot taken at load). A plain single view, which no ResizeObserver
 # watched, stayed 0px wide for good; a plot re-embedded while hidden stayed at
 # its fallback when the panel came back at its old width (snag
-# a-page-with-an-h-eb58645a).
+# a-page-with-an-h-eb58645a). While hidden, a single view kept
+# `width: "container"` beside its padded autosize, so Vega-Lite logged
+# `Width "container" only works well with autosize "fit" or "fit-x".` and
+# drew it 0px wide; it now draws at the 400px fallback, as a layered plot
+# does, and the page logs no warning (snag embedded-a-singl-467c87d4).
 @testitem "plots in a hidden tab panel fill it once it is shown" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
     using HTMXObjects
     using HTMX: h
     plain = data(rows) * mapping(:x, :y) * visual(Scatter)
     # No colour legend, so no `_aov`: the single view no observer watched.
-    @test !haskey(AlgebraOfVega._embed_spec(plain), "_aov")
-    tabs = tabset("Shown" => vdraw(layered; id="hp-shown", height=120),
+    spec = AlgebraOfVega._embed_spec(plain)
+    @test !haskey(spec, "_aov")
+    @test spec["width"] == "container" && spec["autosize"]["type"] == "pad"
+    tabs = tabset("Shown" => h.div(vdraw(layered; id="hp-shown", height=120), vdraw(plain; id="hp-shown-single", height=120)),
         "Hidden" => h.div(vdraw(layered; id="hp-layered", height=120), vdraw(plain; id="hp-single", height=120),
-            h.div(; style="display:inline-block")(vdraw(layered; id="hp-wrap", height=120)));
+            h.div(; style="display:inline-block")(vdraw(layered; id="hp-wrap", height=120)),
+            h.div(; style="display:inline-block")(vdraw(plain; id="hp-wrap-single", height=120)));
         names=["shown", "hidden"])
     body = html(htmxo_utility_styles()) * html(tabset_script()) * "<div style='width:900px'>" * html(tabs) * "</div>"
     browser_checks(body, joinpath(@__DIR__, "fit_width_hidden.js"), "aov-fit-width-hidden-results";
-        min_checks=26, query="?tab=hidden")
+        min_checks=35, query="?tab=hidden")
 end
