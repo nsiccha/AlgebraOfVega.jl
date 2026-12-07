@@ -16,7 +16,7 @@ using TestItemRunner
     bands = [(; month, region, kind="Forecast", q50=g + i / 12, lo=g + i / 12 - 0.5, hi=g + i / 12 + 0.5)
              for (g, region) in enumerate(regions) for (i, month) in enumerate(months)]
     measured = [(; month, region, kind="Measured", stays=g + i / 10)
-                for (g, region) in enumerate(regions) for (i, month) in enumerate(months)[1:9]]
+                for (g, region) in enumerate(regions) for (i, month) in enumerate(months[1:9])]
     marker = Date(2026, 9, 15)
     reference = data((; month=[marker])) * mapping(:month => "Month") * visual(VLines; linestyle=:dash)
     panels(ch) = (; color=:kind => "", ch => :region => "")
