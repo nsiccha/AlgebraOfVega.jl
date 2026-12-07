@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.123
+
+- A layer without the facet field, such as a reference `VLines` with no panel
+  column, is now drawn in every panel of a `layout=` wrap, as it already was
+  in a `row=` or `col=` facet on the page. Before, the wrap drew it in an extra
+  panel titled "undefined", with empty axes, and in none of the others.
+  `to_html(spec)` pages and `vsave` files now also draw such a layer in every
+  panel of a `row=` or `col=` facet; before, they drew the extra panel too.
+  The rows `to_vegalite` returns are unchanged (snag
+  `a-wrapped-facet-b4224030`).
+
 ## 0.2.122
 
 - Interval and ribbon tooltips (the `__aov_estimate` row) and the readout now
