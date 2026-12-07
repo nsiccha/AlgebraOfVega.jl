@@ -3058,8 +3058,10 @@ window.AoV = window.AoV || {
     // `light-dark()` resolve where the plot sits. Each row: property,
     // config group, config key, and the group's settings that `none`
     // applies (the part leaves the plot).
-    // `--aov-category` (a comma-separated colour list) is the default
-    // categorical range: explicit scale ranges and mark colours keep theirs.
+    // `--aov-category` and `--aov-diverging` (comma-separated colour lists,
+    // _HOST_RANGES) are the default categorical range and the range of a
+    // diverging scale (`scales(Color=(; mid))` without a `colormap`): explicit
+    // scale ranges, schemes and mark colours keep theirs.
     // LOCKSTEP: the property table in `vega_head`'s docstring
     // (src/js_runtime.jl) and test/host_look.js.
     _HOST_LOOK: [
@@ -3073,6 +3075,13 @@ window.AoV = window.AoV || {
         ['--aov-legend-title-color', 'legend', 'titleColor'],
         ['--aov-header-label-color', 'header', 'labelColor'],
         ['--aov-header-title-color', 'header', 'titleColor']
+    ],
+    // Colour-list properties, each the Vega-Lite config range it sets, and the
+    // fewest colours it takes (a diverging range interpolates from its low
+    // colour through its middle one to its high one).
+    _HOST_RANGES: [
+        ['--aov-category', 'category', 1],
+        ['--aov-diverging', 'diverging', 2]
     ],
     _hostLook: function(cfg, el, cs) {
         var probe = null;
@@ -3101,16 +3110,21 @@ window.AoV = window.AoV || {
                 var color = computed('color', v);
                 if (color) cfg[p[1]][p[2]] = color; else invalid(p[0], v, 'a CSS colour');
             });
-            var cat = cs.getPropertyValue('--aov-category').trim();
-            if (cat) {
-                var colors = this._splitTopLevel(cat).map(function(v) {
+            var self = this;
+            this._HOST_RANGES.forEach(function(p) {
+                var list = cs.getPropertyValue(p[0]).trim();
+                if (!list) return;
+                var colors = self._splitTopLevel(list).map(function(v) {
                     var color = computed('color', v);
-                    if (!color) invalid('--aov-category', v, 'a CSS colour');
+                    if (!color) invalid(p[0], v, 'a CSS colour');
                     return color;
                 });
+                if (colors.length < p[2]) { invalid(p[0], list, 'a list of at least ' + p[2] + ' CSS colours'); return; }
                 // A palette with a hole would shift every later category's colour.
-                if (colors.length && colors.every(Boolean)) cfg.range = {category: colors};
-            }
+                if (!colors.every(Boolean)) return;
+                cfg.range = Object.assign({}, cfg.range);
+                cfg.range[p[1]] = colors;
+            });
         } finally {
             if (probe) probe.remove();
         }
@@ -5197,8 +5211,11 @@ window.AoV = window.AoV || {
                     if (!scale) return;
                     var d = scale.domain(), acc = domains[sc.name];
                     if (discrete(sc.type)) { domains[sc.name] = merge(acc || [], d); return; }
-                    if (d.length !== 2) return;
-                    var lo = +d[0], hi = +d[1];
+                    // A diverging scale (`domainMid`) reads [lo, mid, hi]; its
+                    // fixed domain is [lo, hi], and Vega puts the midpoint back.
+                    var n = sc.domainMid != null ? 3 : 2;
+                    if (d.length !== n) return;
+                    var lo = +d[0], hi = +d[n - 1];
                     if (!isFinite(lo) || !isFinite(hi)) return;
                     domains[sc.name] = acc ? [Math.min(acc[0], lo), Math.max(acc[1], hi)] : [lo, hi];
                 });
@@ -7776,7 +7793,7 @@ window.AoV = window.AoV || {
         // file does not carry: pin them on the saved plot element.
         if (plotEl && id in this._themeKeys) {
             var live = getComputedStyle(anchor);
-            this._HOST_LOOK.map(function(p) { return p[0]; }).concat(['--aov-category']).forEach(function(name) {
+            this._HOST_LOOK.concat(this._HOST_RANGES).map(function(p) { return p[0]; }).forEach(function(name) {
                 var v = live.getPropertyValue(name).trim();
                 if (v) plotEl.style.setProperty(name, v);
             });

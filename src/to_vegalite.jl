@@ -2583,10 +2583,12 @@ end
 
 # The attributes AlgebraOfGraphics accepts on a `Color` scale: categorical
 # (`categories`, `palette`), continuous (`AesColorContinuousProps`) and the guide
-# keys every AoG scale takes. The first two kinds reach the Vega-Lite scale of a
-# colour encoding of that kind only; the guide keys below are not lowered yet.
+# keys every AoG scale takes, plus AoV's `mid`, a diverging scale's midpoint, which
+# AoG has no attribute for (decision `1rcay14`). The first two kinds reach the
+# Vega-Lite scale of a colour encoding of that kind only; the guide keys below are
+# not lowered yet.
 const _COLOR_SCALE_KEYS = (; categorical=(:categories, :palette),
-                             continuous=(:colormap, :colorrange, :scale, :lowclip, :highclip, :nan_color))
+                             continuous=(:colormap, :colorrange, :mid, :scale, :lowclip, :highclip, :nan_color))
 const _COLOR_SCALE_LOWERED = (_COLOR_SCALE_KEYS.categorical..., _COLOR_SCALE_KEYS.continuous...)
 const _COLOR_SCALE_GUIDE_KEYS = (:label, :legend, :unit, :colorbar, :hide_unused_legend)
 
@@ -2647,6 +2649,50 @@ function _scale_color_vl(key::Symbol, c)
     _color_to_css(c)
 end
 
+# How a continuous colour scale mixes colours AoV supplies (a colour-vector `colormap`, or
+# the page's `--aov-diverging` colours of a `mid` scale): in RGB, as Makie mixes a colormap.
+# Vega-Lite's default is HCL, where d3 gives pure white and pure black no chroma (NaN), so
+# a white-to-red stretch keeps red's full chroma and white's lightness: a `mid` of
+# `[blue, white, red]` drew 0 as `rgb(255, 178, 123)`, not white. A named scheme is
+# already an interpolator, which this setting does not touch.
+const _SUPPLIED_COLORS_INTERPOLATE = "rgb"
+
+"""The Vega-Lite scale keys of a `colormap`: a named scheme (`_vega_scheme_name`) or, for
+a colour vector as Makie takes it, the colours as the scale's `range`, which Vega-Lite
+interpolates across, in RGB as Makie does (`_SUPPLIED_COLORS_INTERPOLATE`)."""
+_colormap_vl(cm::Union{Symbol,AbstractString}) = Dict{String,Any}("scheme" => _vega_scheme_name(:colormap, cm))
+function _colormap_vl(cm::AbstractVector)
+    length(cm) >= 2 || throw(ArgumentError("AlgebraOfVega: a `colormap` colour vector needs at " *
+        "least two colours, got $(repr(cm))."))
+    Dict{String,Any}("range" => Any[_scale_color_vl(:colormap, c) for c in cm],
+                     "interpolate" => _SUPPLIED_COLORS_INTERPOLATE)
+end
+_colormap_vl(cm) = throw(ArgumentError("AlgebraOfVega: `colormap=$(repr(cm))` is not supported " *
+    "on the Vega-Lite path: give a scheme name (`:RdBu`, `:viridis`) or a colour vector " *
+    "(`[\"#2166ac\", \"#f7f7f7\", \"#b2182b\"]`)."))
+
+"""Add a `mid` (`scales(Color=(; mid))`) to a continuous colour scale: `domainMid`, and a
+domain that holds it. With `colorrange` the domain is that range, which must hold `mid`;
+otherwise the data's range is widened to `mid` (`unionWith`), so with values of one sign
+`mid` still takes the middle colour instead of the data's own middle value. Without a
+`colormap` the scale takes Vega-Lite's `diverging` range, the page's `--aov-diverging`
+colours, mixed in RGB (`_SUPPLIED_COLORS_INTERPOLATE`)."""
+function _add_color_mid!(continuous::Dict, mid, colorrange)
+    mid isa Real && isfinite(mid) || throw(ArgumentError("AlgebraOfVega: the `Color` scale " *
+        "attribute `mid` is the value drawn in the middle colour, a finite number; got $(repr(mid))."))
+    if isnothing(colorrange)
+        continuous["domain"] = Dict{String,Any}("unionWith" => Any[mid])
+    else
+        lo, hi = minmax(colorrange...)
+        lo <= mid <= hi || throw(ArgumentError("AlgebraOfVega: `mid=$mid` lies outside " *
+            "`colorrange=$(repr(colorrange))`; the middle colour must lie inside the range."))
+    end
+    continuous["domainMid"] = mid
+    haskey(continuous, "scheme") || haskey(continuous, "range") ||
+        (continuous["interpolate"] = _SUPPLIED_COLORS_INTERPOLATE)
+    return
+end
+
 """Translate the props of a categorical/continuous `scales(Color=(; palette, categories, colormap, …))`
 into a `_ColorScaleVL`.
 
@@ -2655,12 +2701,18 @@ into a `_ColorScaleVL`.
   domain is the VALUES (relabel targets are dropped — VL relabels via `legend.labelExpr`,
   out of scope here).
 - `palette` → `scale.range` when it is an explicit colour vector, or `scale.scheme` when it
-  is a named Vega scheme (`Symbol`/`String`, e.g. `:tableau10`). An entry `:ink` is the
-  page's text colour (`_palette_color_vl`).
-- `colormap` → `scale.scheme` (the continuous-colour spelling of a named scheme).
+  is a named scheme (`Symbol`/`String`, e.g. `:tableau10`), spelt as Vega spells it
+  (`_vega_scheme_name`). An entry `:ink` is the page's text colour (`_palette_color_vl`).
+- `colormap` → `scale.scheme` for a name (a ColorBrewer name as AoG spells it, `:RdBu`,
+  becomes Vega's `redblue`; `_vega_scheme_name`), `scale.range` for a colour vector.
 - `colorrange` → `scale.domain` (the continuous-colour value range, e.g. `(0.0, 1.0)`) plus
   `scale.clamp`: AoG paints values outside it in `lowclip`/`highclip`, which default to the
   colormap's end colours, while a Vega-Lite scale extrapolates past its domain.
+- `mid` → `scale.domainMid`, the value drawn in the middle colour, with each side stretched
+  to its own end colour. The domain is widened to include it (`unionWith`), since Vega puts
+  the middle colour on the data's own middle value when `mid` lies outside them. Without a
+  `colormap` the scale takes Vega-Lite's `diverging` range, which a page sets with
+  `--aov-diverging`.
 - `lowclip`/`highclip` → colour conditions for values below/above `colorrange`.
 - `scale` → `scale.type` (log/sqrt/symlog), as for X/Y.
 - `nan_color` → the colour of a missing or NaN value.
@@ -2679,14 +2731,14 @@ function _color_scale_props_to_vl(props)
     if haskey(props, :palette)
         pal = props[:palette]
         if pal isa Symbol || pal isa AbstractString
-            categorical["scheme"] = string(pal)
+            categorical["scheme"] = _vega_scheme_name(:palette, pal)
         else
             categorical["range"] = Any[_palette_color_vl(c) for c in pal]
             ink = Int[i - 1 for (i, c) in enumerate(pal) if c === :ink]
         end
     end
     continuous = Dict{String,Any}()
-    haskey(props, :colormap) && (continuous["scheme"] = string(props[:colormap]))
+    haskey(props, :colormap) && merge!(continuous, _colormap_vl(props[:colormap]))
     clips = Tuple{String,Any,String}[]
     if haskey(props, :colorrange)
         lo, hi = props[:colorrange]
@@ -2695,6 +2747,7 @@ function _color_scale_props_to_vl(props)
         haskey(props, :lowclip) && push!(clips, ("<", lo, _scale_color_vl(:lowclip, props[:lowclip])))
         haskey(props, :highclip) && push!(clips, (">", hi, _scale_color_vl(:highclip, props[:highclip])))
     end
+    haskey(props, :mid) && _add_color_mid!(continuous, props[:mid], get(props, :colorrange, nothing))
     if haskey(props, :scale)
         scale_type = _aog_scale_fn_to_vl(props[:scale])
         isnothing(scale_type) || merge!(continuous, scale_type)

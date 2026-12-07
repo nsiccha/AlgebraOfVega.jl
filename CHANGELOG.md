@@ -15,6 +15,33 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.126
+
+- A colour scale can diverge from a midpoint: `scales(Color=(; mid=0))` draws 0
+  in the scale's middle colour and stretches each side to its own end colour,
+  on the fill and on a heatmap's seam stroke, whatever the data's range, also
+  when every value has one sign. `mid` is AoV's own `Color` attribute, since
+  AlgebraOfGraphics has no midpoint; `sdraw` refuses it by name (use `vdraw` or
+  `vsave`). With a `colormap` the scale draws that colormap around `mid`; with a
+  `colorrange`, `mid` must lie inside it.
+- Without a `colormap`, a scale with `mid` draws the page's
+  `--aov-diverging: <low>, <middle>, <high>` colours, read for each plot like
+  `--aov-category`, so it follows light and dark themes. A page that sets none
+  keeps Vega's default diverging colours.
+- Colours AoV supplies to a continuous scale, a colour-vector `colormap` or the
+  `--aov-diverging` colours, are mixed in RGB, as Makie mixes a colormap, so a
+  pure white or black middle colour is drawn as given. Vega-Lite's default HCL
+  mixing would draw it in its neighbour's hue (white between blue and red as
+  `rgb(255, 178, 123)`).
+- `colormap` and a named `palette` take the ColorBrewer names as
+  AlgebraOfGraphics spells them: `colormap=:RdBu` draws Vega's `redblue`, and
+  `:BrBG`, `:PuOr`, `:RdYlBu`, `:YlGnBu` and the others their Vega
+  counterparts. Vega's own scheme names work as before. A colour vector
+  (`colormap=["#2166ac", "#f7f7f7", "#b2182b"]`) is the scale's colours. Any
+  other name is an `ArgumentError` when the figure is lowered. Before, the name
+  was passed on as written, and a figure with `colormap=:RdBu` or a colour
+  vector drew nothing in the browser (snag `aov-diverging-co-83edb257`).
+
 ## 0.2.125
 
 - `data(table; name="losses")` names a table's Vega dataset, so a page that

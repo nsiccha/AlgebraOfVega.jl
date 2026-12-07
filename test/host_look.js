@@ -202,6 +202,8 @@
         check(pinned('--aov-font') === ALT_FONT, 'saved card font ' + pinned('--aov-font'));
         check(pinned('--aov-category').includes('#c0ffee') && pinned('--aov-category').includes('rgb(200, 100, 0)'),
             'saved card palette ' + pinned('--aov-category'));
+        check(pinned('--aov-diverging').replace(/\s/g, '') === 'rgb(1,1,200),rgb(128,128,128),rgb(200,1,1)',
+            'saved card diverging range ' + pinned('--aov-diverging'));
         check(pinned('--aov-tick-color').toLowerCase() === 'none', 'saved card ticks ' + pinned('--aov-tick-color'));
         check(pinned('--aov-view-color') === 'none', 'saved card view frame ' + pinned('--aov-view-color'));
         const frame = document.createElement('iframe');
