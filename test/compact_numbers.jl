@@ -79,7 +79,7 @@ end
             result = match(r"<pre id=\"aov-compact-numbers\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
-                r = JSON.parse(replace(result[1], "&quot;" => "\"", "&amp;" => "&"))
+                r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
                 for (id, lang) in ("cn-en" => :en, "cn-de" => :de)
                     @test length(r[id]) == length(rows)
                     misses = [(row.site, get(r[id], row.site, nothing), want) for row in rows

@@ -148,7 +148,7 @@ end
             result = match(r"<pre id=\"aov-tooltip-estimates\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
-                r = JSON.parse(replace(result[1], "&quot;" => "\"", "&amp;" => "&"))
+                r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
                 @info "estimate texts" r
                 @test r["te-en"]["wide"] == "139.2 (134.8–144.4)"
                 @test r["te-en"]["neg"] == "−0.2 (−0.9 – 0.4)"
