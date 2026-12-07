@@ -49,6 +49,12 @@
     end
     # The message an expression throws.
     thrown(f) = try f(); nothing catch e; sprint(showerror, e) end
+    # The posterior figure of snag `aov-pointinterva-686fb49a`: each parameter's
+    # quantiles, which the page computes from the kept draws, drawn with `bands=`.
+    quantiles(n=0) = (; parameter=["p$i" for i in 1:n], q025=collect(1.0:n) .- 2, q25=collect(1.0:n) .- 1,
+        q50=collect(1.0:n), q75=collect(1.0:n) .+ 1, q975=collect(1.0:n) .+ 2)
+    posterior(d) = d * mapping(:q50 => "Value"; y=:parameter) *
+        pointinterval(bands=[:q025 => :q975, :q25 => :q75], probs=[0.95, 0.5])
 end
 
 @testitem "data(table; name): the name lands on every copy of the table, and only there" setup=[AoVNamedTablesFixtures] tags=[:unit, :named_tables] begin
@@ -129,12 +135,13 @@ end
 
 @testitem "data(table; name): figures whose drawn rows are not the table's are refused" setup=[AoVNamedTablesFixtures] tags=[:unit, :named_tables] begin
     draws = (; g=["a", "a", "b", "b"], v=[1.0, 2.0, 3.0, 4.0], x=[1.0, 2.0, 1.0, 2.0])
-    bands = (; x=[1.0, 2.0], m=[1.0, 2.0], lo=[0.5, 1.5], hi=[1.5, 2.5])
+    # Two groups, each at a single x: the ribbon's glyph marks their rows.
+    bands = (; x=[1.0, 2.0], m=[1.0, 2.0], lo=[0.5, 1.5], hi=[1.5, 2.5], g=["a", "b"])
     # Each: the figure, and the words that say what computes its rows.
     for (spec, what) in (
             (data(draws; name="draws") * mapping(:v; y=:g) * pointinterval(), "pointinterval"),
             (data(draws; name="draws") * mapping(:x, :v) * lineribbon(), "lineribbon"),
-            (data(bands; name="draws") * mapping(:x, :m) * lineribbon(bands=[:lo => :hi]), "lineribbon(bands=…)"),
+            (data(bands; name="draws") * mapping(:x, :m; color=:g) * lineribbon(bands=[:lo => :hi]), "`__single_x__`"),
             (data(draws; name="draws") * mapping(:v; y=:g) * AlgebraOfVega.density(), "density()"),
             (data(draws; name="draws") * mapping(:v; col=:g) * AlgebraOfVega.density(), "faceted density()"))
         msg = thrown(() -> to_vegalite(spec))
@@ -154,6 +161,45 @@ end
     @test to_vegalite(data(draws) * mapping(:v; y=:g) * pointinterval()) isa Dict
     @test to_vegalite(data(draws) * mapping(:x, :v; col=:g) * visual(Scatter) +
         data((; x=[1.5], v=[2.5], g=["a"])) * mapping(:x, :v; col=:g) * visual(Lines)) isa Dict
+    # Without the glyph the ribbon draws the rows as given, so it takes the name.
+    @test names_of(to_vegalite(data(bands; name="draws") * mapping(:x, :m; color=:g) *
+        lineribbon(bands=[:lo => :hi], single_x_glyph=false)))["data"] == "draws"
+end
+
+@testitem "data(table; name): a bands= summary draws the table's own rows, which a page fills by name" setup=[AoVNamedTablesFixtures] tags=[:unit, :named_tables] begin
+    # Snag `aov-pointinterva-686fb49a`: `pointinterval(bands=…)` and
+    # `lineribbon(bands=…)` draw the quantile columns the table holds, so the
+    # page that computes them sends them as the table's rows.
+    curve(n=0) = (; x=collect(1.0:n), m=collect(1.0:n), lo=collect(1.0:n) .- 1, hi=collect(1.0:n) .+ 1)
+    fit(d) = d * mapping(:x, :m) * lineribbon(bands=[:lo => :hi])
+    with_nan = (; parameter=["mu", "tau"], q025=[NaN, 0.1], q25=[0.2, 0.3], q50=[0.5, 0.6], q75=[0.7, 0.8],
+        q975=[0.9, 1.0])
+    vl_json = AlgebraOfVega._vl_json
+    for (figure, t) in ((posterior, quantiles()), (posterior, quantiles(3)), (posterior, with_nan),
+                        (fit, curve()), (fit, curve(3)))
+        named = to_vegalite(figure(data(t; name="summary")))
+        @test names_of(named) == Dict("data" => "summary")
+        # The table's rows, as a plain layer's are written (a NaN as null).
+        @test vl_json(named["data"]["values"]) == vl_json(AlgebraOfVega.data_to_vl(t)["values"])
+        # A ribbon over a few x values carries its interval drawing
+        # (`_aov.ribbonView.alt`), lowered from the same table and so named
+        # the same: the rows a page sends reach whichever drawing is shown.
+        alt = get(get(get(named, "_aov", Dict()), "ribbonView", Dict()), "alt", nothing)
+        @test isnothing(alt) == (figure === posterior || isempty(t.x))
+        # The name changes nothing else.
+        for spec in filter(!isnothing, [named, alt])
+            @test spec["data"]["name"] == "summary"
+            delete!(spec["data"], "name")
+        end
+        @test vl_json(named) == vl_json(to_vegalite(figure(data(t))))
+    end
+    # Beside another typed-empty table, each keeps its own name.
+    both = to_vegalite(posterior(data(quantiles(); name="summary")) +
+        data((; parameter=String[], value=Float64[]); name="observed") * mapping(:value; y=:parameter) * visual(Scatter))
+    @test sort(filter(!isnothing, collect(values(names_of(both))))) == ["observed", "summary"]
+    # Read from an address, and named there too.
+    d = to_vegalite(posterior(data(by_url(quantiles(3), "/q.json"); name="summary")))["data"]
+    @test d["url"] == "/q.json" && d["name"] == "summary" && !haskey(d, "values")
 end
 
 @testitem "data(table; name): one name is one table, and an unnamed table never draws a named one's rows" setup=[AoVNamedTablesFixtures] tags=[:unit, :named_tables] begin
@@ -222,19 +268,33 @@ end
     plain_figure = data(losses()) * mapping(:step, :loss) * visual(Lines) * sized
     mixed_figure = (data(losses()) * mapping(:step, :loss) * visual(Lines) +
         data(events(); name="events") * mapping(:transition; text=:event) * visual(VLines; color=:ink)) * sized
+    # The posterior figure: the quantile rows and the observations, typed-empty.
+    bands_figure = (posterior(data(quantiles(); name="summary")) +
+        data((; parameter=String[], value=Float64[]); name="observed") * mapping(:value; y=:parameter) *
+            visual(Scatter)) * sized
+    # A ribbon over three x values carries its interval drawing. Lowered with
+    # medians 1, 2, 3; the page sends 10, 20, 30 by name, which both drawings
+    # then show (the switch re-embeds with the rows the page sent).
+    fit_rows(m) = (; x=[1.0, 2.0, 3.0], m=m, lo=m .- 1, hi=m .+ 1)
+    ribbon_figure = data(fit_rows([1.0, 2.0, 3.0]); name="fit") * mapping(:x, :m) *
+        lineribbon(bands=[:lo => :hi], intervals=false) * sized
     page = [to_node(loss_figure(losses(), events()) * sized; id="nt-loss"),
         to_node(stack(); id="nt-stack"),
         to_node(mixed_figure; id="nt-mixed"),
-        to_node(plain_figure; id="nt-plain")]
+        to_node(plain_figure; id="nt-plain"),
+        to_node(bands_figure; id="nt-bands"),
+        to_node(ribbon_figure; id="nt-ribbon")]
     # The rows the page sends: the training figure's through `update_data`'s
     # script, so the wire form is the server's.
     filled = inline_data(to_vegalite(stack(; empty=false)))
     sends = Dict(name => only(d["values"] for d in values(filled) if get(d, "name", nothing) == name)
         for name in ("band", "mean", "marks", "trace", "level", "accept", "counts"))
-    fixture = (; losses=4, events=2, stack=sends)
+    fixture = (; losses=4, events=2, stack=sends, bands=3, ribbon=[10, 20, 30])
     scripts = [update_data("nt-loss", losses(4); name="losses"),
         update_data("nt-mixed", losses(4)),
-        update_data("nt-plain", losses(4))]
+        update_data("nt-plain", losses(4)),
+        update_data("nt-bands", quantiles(3); name="summary"),
+        update_data("nt-ribbon", fit_rows([10.0, 20.0, 30.0]); name="fit")]
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -257,7 +317,7 @@ end
                 if !isnothing(result)
                     report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                         "&gt;" => ">", "&amp;" => "&"))
-                    @test report["checks"] == 21
+                    @test report["checks"] == 30
                     @test isempty(report["failures"])
                     @info "named tables browser checks" checks=report["checks"]
                     isempty(report["failures"]) || println(JSON.json(report["failures"]))

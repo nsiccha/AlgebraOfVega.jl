@@ -96,6 +96,56 @@
             'nt-plain: the line draws ' + drawn('nt-plain', 'step', 'line') + ' rows, expected ' + F.losses);
         check(AoV.views['nt-plain'].data('source_0').length === F.losses,
             'nt-plain: source_0 holds ' + AoV.views['nt-plain'].data('source_0').length + ' rows');
+
+        // A `pointinterval(bands=…)` summary beside observations (snag
+        // `aov-pointinterva-686fb49a`), both typed-empty: the quantile rows came
+        // by name through `update_data(id, rows; name="summary")` and draw a
+        // point and two rules each; the observations stay empty until sent.
+        await ready('nt-bands');
+        await until(() => drawn('nt-bands', 'q50', 'symbol') === F.bands);
+        check(drawn('nt-bands', 'q50', 'symbol') === F.bands,
+            'nt-bands: ' + drawn('nt-bands', 'q50', 'symbol') + ' median points, expected ' + F.bands);
+        check(drawn('nt-bands', 'q025', 'rule') === 2 * F.bands,
+            'nt-bands: ' + drawn('nt-bands', 'q025', 'rule') + ' interval rules, expected ' + 2 * F.bands);
+        check(drawn('nt-bands', 'value', 'symbol') === 0,
+            'nt-bands: the quantile rows reached the observations');
+        AoV.updateData('nt-bands', rows(F.bands, i => ({parameter: 'p' + i, value: i + 0.25})), 'observed');
+        await until(() => drawn('nt-bands', 'value', 'symbol') === F.bands);
+        check(drawn('nt-bands', 'value', 'symbol') === F.bands,
+            'nt-bands: ' + drawn('nt-bands', 'value', 'symbol') + ' observations, expected ' + F.bands);
+        // The tooltip's estimate row is calculated from the rows the page sent.
+        let estimate = null;
+        (function walk(item) {
+            const e = item.datum && item.datum.__aov_estimate;
+            if (estimate === null && typeof e === 'string' && e) estimate = e;
+            (item.items || []).forEach(walk);
+        })(AoV.views['nt-bands'].scenegraph().root);
+        check(estimate !== null && /\(.+\)/.test(estimate), 'nt-bands: the estimate row reads ' + estimate);
+
+        // A `lineribbon(bands=…)` over three x values, named "fit", carries its
+        // interval drawing. Lowered with medians 1, 2, 3, it was sent 10, 20,
+        // 30 by name: the ribbon draws those, and so does the interval
+        // drawing the switch embeds.
+        const medians = id => {
+            const seen = new Set();
+            (function walk(item) {
+                if (item.mark && item.datum && typeof item.datum === 'object' && typeof item.datum.m === 'number')
+                    seen.add(item.datum.m);
+                (item.items || []).forEach(walk);
+            })(AoV.views[id].scenegraph().root);
+            return [...seen].sort((a, b) => a - b).join();
+        };
+        await ready('nt-ribbon');
+        await until(() => medians('nt-ribbon') === F.ribbon.join());
+        check(medians('nt-ribbon') === F.ribbon.join(), 'nt-ribbon: the ribbon draws medians ' + medians('nt-ribbon'));
+        const ribbonView = AoV.views['nt-ribbon'];
+        check(AoV.setRibbonView('nt-ribbon', 'intervals') === true, 'nt-ribbon: the figure has no interval drawing');
+        await until(() => AoV.views['nt-ribbon'] !== ribbonView && !AoV._inFlight['nt-ribbon'] &&
+            drawn('nt-ribbon', 'm', 'symbol') > 0);
+        check(drawn('nt-ribbon', 'm', 'symbol') === F.ribbon.length,
+            'nt-ribbon: ' + drawn('nt-ribbon', 'm', 'symbol') + ' interval points, expected ' + F.ribbon.length);
+        check(medians('nt-ribbon') === F.ribbon.join(),
+            'nt-ribbon: the interval drawing draws medians ' + medians('nt-ribbon'));
     } catch (e) {
         failures.push(String(e && e.stack || e));
     }

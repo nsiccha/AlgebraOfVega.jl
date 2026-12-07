@@ -15,6 +15,27 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.127
+
+- `pointinterval(bands=…)` and `lineribbon(bands=…)`/`ribbon(bands=…)` draw the
+  table's own rows, so their table takes a name (`data(table; name)`), an
+  address (`by_url`) and a binding (`bound(…)`) as a plain layer's does (snag
+  `aov-pointinterva-686fb49a`). A page that computes each parameter's
+  quantiles can draw the figure typed-empty and fill it with
+  `AoV.updateData(id, rows, "summary")`. Before, a name there was refused
+  (since 0.2.125), and so was an address (since 0.2.14), as if AoV had
+  computed the rows; a `bound(…)` table was refused at render, although the
+  refusal itself named `lineribbon(bands=…)` as the way to draw one. A figure
+  without a name, address or binding lowers exactly as before.
+- A `bands=` ribbon with a group at a single x marks its rows in Julia
+  (`__single_x__`, for that group's point-and-interval glyph), and rows a page
+  sends lack that mark. A name or address on such a table is still refused,
+  naming `single_x_glyph=false`, which leaves the rows as given; a bound one is
+  refused at render.
+- Summaries of raw draws (`pointinterval()`, `gradient_interval()`,
+  `dotinterval()`, `lineribbon()`/`ribbon()` without `bands=`) still refuse a
+  name, an address and a binding.
+
 ## 0.2.126
 
 - A colour scale can diverge from a midpoint: `scales(Color=(; mid=0))` draws 0

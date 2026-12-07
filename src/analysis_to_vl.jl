@@ -296,8 +296,11 @@ function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublaye
         his in col_names || error("Pre-aggregated pointinterval: band column \"$his\" not found in table. Available: $(sort(collect(col_names)))")
     end
 
-    summary = table_to_rows(table)
-    offset_field, offset_sort = _interval_offset(summary, group_field, color_field, facet_fields,
+    # The dataset is the table's own rows, written as a plain layer's
+    # (`data_to_vl`): a page fills it by name, reads it from an address or binds
+    # it to the browser's columns. Julia reads the same rows for the dodge.
+    rows = data_to_vl(table)
+    offset_field, offset_sort = _interval_offset(table_to_rows(table), group_field, color_field, facet_fields,
                                                  dodge_field, dodge_sort, color_sort)
     fixed_mark = _interval_fixed_mark(layer, "pointinterval()", color_field; point_size=true)
     stroke_widths = length(a.bands) == 1 ? [8.0] : range(1.5, 8, length=length(a.bands))
@@ -334,7 +337,7 @@ function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublaye
     push!(tt, _estimate_tooltip(_bands_estimate_title(value_label, value_field, widest_lo, widest_hi, a.probs, a.point)))
     _add_analysis_tooltips!(layers, tt; estimate=(value_field, widest_lo, widest_hi))
 
-    spec = Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => layers)
+    spec = Dict{String,Any}("data" => rows, "layer" => layers)
     if !is_sublayer
         spec["\$schema"] = VL_SCHEMA
     end
@@ -506,9 +509,12 @@ function _ribbon_to_vl(
     band_labels::Union{Vector{String},Nothing}=nothing,
     stated=nothing,
     single_x_glyph::Bool=true, facet_fields::Vector{String}=String[],
-    fixed_color=nothing
+    fixed_color=nothing, data=nothing, on_marked_rows=nothing
 )
-    summary_data = Dict{String,Any}("values" => summary)
+    # `data`: the dataset when it is not `summary` itself (a `bands=` table's
+    # own rows, `data_to_vl`), and `on_marked_rows` is called when the single-x
+    # glyph below marks `summary`'s rows in Julia.
+    summary_data = something(data, Dict{String,Any}("values" => summary))
     # A fixed `visual(; color=…)` colours every ribbon mark. A colour mapping
     # wins, as it does for plain marks (Vega-Lite encoding over mark property,
     # AoG mapping over visual attribute), so a coloured ribbon is unchanged.
@@ -614,6 +620,7 @@ function _ribbon_to_vl(
         append!(group_fields, facet_fields)
         append!(group_fields, detail_fields)
         if _mark_single_x_groups!(summary, x_field, group_fields)
+            isnothing(on_marked_rows) || on_marked_rows()
             append!(layers, _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
                 x_type, color_field, color_label, color_sort, filter_expr="datum.__single_x__", fixed_mark))
         end
@@ -696,8 +703,18 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
         his in col_names || error("Pre-aggregated lineribbon: band column \"$his\" not found in table. Available: $(sort(collect(col_names)))")
     end
 
-    summary = table_to_rows(table)
+    # The dataset is the table's own rows, written as a plain layer's
+    # (`data_to_vl`): a page fills it by name, reads it from an address or binds
+    # it to the browser's columns. The single-x glyph marks these rows in Julia
+    # (`__single_x__`), which rows a page sends lack, so a named or addressed
+    # table is refused then; a bound one is refused at render (`_bound_dataset`).
+    rows = data_to_vl(table)
+    values = get(rows, "values", nothing)
+    summary = values isa Vector{<:Dict{String}} ? values : table_to_rows(table)
     band_cols = Tuple{String,String}[(string(first(b)), string(last(b))) for b in a.bands]
+    marked() = _refuse_by_url(table, "$(_tidybayes_name(a)) marks its rows in Julia (`__single_x__`) when a " *
+        "group sits at a single x, for that group's point-and-interval glyph (`single_x_glyph=false` leaves " *
+        "them as given)")
 
     _ribbon_to_vl(summary, x_field, x_label, y_label, median_col, band_cols;
         x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x_field))),
@@ -705,7 +722,8 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
         facet, show_line=a.show_line, is_sublayer,
         stated=(; a.probs, a.point),
         single_x_glyph=a.single_x_glyph, facet_fields,
-        fixed_color=_analysis_fixed_color(layer, _ribbon_name(a)))
+        fixed_color=_analysis_fixed_color(layer, _ribbon_name(a)),
+        data=rows, on_marked_rows=marked)
 end
 
 function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
