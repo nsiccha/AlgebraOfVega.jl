@@ -4607,6 +4607,56 @@ window.AoV = window.AoV || {
         return vg;
     },
 
+    // A stroke that paints what its fill paints reads the fill scale's domain:
+    // the server ties its scale to the fill's by name, `domainRaw:
+    // domain('<fill scale>')` (`_tie_paint_scales!`, src/paint_scales.jl),
+    // as Vega-Lite names that scale in the spec it lowered. The runtime
+    // compiles specs it rearranged since (a picker remap, rows that bring
+    // ribbon groups), where Vega-Lite can name the fill's scale otherwise, and
+    // Vega stops the whole view on a scale name it does not know. So each tie
+    // is pointed at the scale the stroked mark's fill uses. A remap that
+    // recolours the fill by another field leaves the stroke on its own field:
+    // the tie is dropped, and the stroke reads its own domain as before. A
+    // fill scale out of the stroke scale's reach (defined in a facet's cells
+    // only) drops the tie too, and the stroke takes its fill's encoding.
+    // LOCKSTEP: `_PAINT_TIE` (src/paint_scales.jl).
+    _PAINT_TIE: /^domain\('([A-Za-z0-9_]*)'\)$/,
+    _paintTiePatch: function(vg) {
+        var tie = this._PAINT_TIE, reach = new Map(), done = new Map();
+        // The rule of a channel that reads a scale: the last, after any tests.
+        var scaled = function(rule) {
+            var named = [].concat(rule || []).filter(function(e) { return e && typeof e.scale === 'string'; });
+            return named.length ? named[named.length - 1] : null;
+        };
+        (function walk(group, outer) {
+            var known = Object.assign({}, outer);
+            (group.scales || []).forEach(function(s) { known[s.name] = s; });
+            (group.scales || []).forEach(function(s) { reach.set(s, known); });
+            (group.marks || []).forEach(function(m) {
+                if (m.type === 'group') return walk(m, known);
+                var u = m.encode && m.encode.update, f = u && scaled(u.fill), k = u && scaled(u.stroke);
+                var s = f && k && known[k.scale];
+                if (!s) return;
+                var alike = JSON.stringify(f.field) === JSON.stringify(k.field);
+                if (!done.has(s)) {
+                    var raw = s.domainRaw && typeof s.domainRaw.signal === 'string' ? tie.exec(s.domainRaw.signal) : null;
+                    if (!raw) return;
+                    if (alike && reach.get(s)[f.scale]) {
+                        if (raw[1] !== f.scale) s.domainRaw = {signal: "domain('" + f.scale + "')"};
+                        done.set(s, f.scale);
+                        return;
+                    }
+                    delete s.domainRaw;
+                    done.set(s, null);
+                }
+                // A tie dropped, or taken by another fill's scale: a stroke on
+                // its fill's field paints with the fill's encoding.
+                if (alike && done.get(s) !== f.scale) u.stroke = JSON.parse(JSON.stringify(u.fill));
+            });
+        })(vg, {});
+        return vg;
+    },
+
     // AoV's automatic pan/zoom (the `grid` selection bound to the scales,
     // `add_auto_interactivity!`) makes Vega-Lite clip every mark of its view
     // to the frame. A plot then drew less than its `vsave` file before anyone
@@ -5095,6 +5145,7 @@ window.AoV = window.AoV || {
         return Object.assign({}, opts, {patch: function(vg) {
             if (typeof patch === 'function') vg = patch(vg);
             self._passiveMarks(vg);
+            self._paintTiePatch(vg);
             self._panZoomClip(vg);
             self._facetCellZoom(vg);
             if (self._legendClearOn(spec)) self._legendClearPatch(vg, spec);
