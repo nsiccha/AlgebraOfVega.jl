@@ -395,7 +395,10 @@ window.AoV = window.AoV || {
             computed = Math.min(computed, cap);
             width = Math.min(width, cap);
         }
-        var sized = function(node) { return self._sized(node, width, ratio); };
+        // Category labels broken onto two lines may need taller bands
+        // (_fitBrokenLabels); an aspect keeps the plot's height.
+        var broken = !ratio && this._remedyFor(id, 'breakAt', containerWidth), tall = broken && broken.tall;
+        var sized = function(node) { return self._taller(self._sized(node, width, ratio), tall, spec); };
 
         if (kind === 'hconcat') {
             spec.hconcat.forEach(function(child) {
@@ -608,6 +611,9 @@ window.AoV = window.AoV || {
         // Category labels and texts that overlap each other turn upright or
         // widen the plot, whether or not the figure fits (_fitBandTexts).
         if (self._fitBandTexts(id, info, reembed)) return;
+        // Category labels a break left too close to their neighbours make
+        // their bands taller (_fitBrokenLabels).
+        if (self._fitBrokenLabels(id, info, reembed)) return;
         // Layout px (pre-zoom): CSS zoom scales the drawing and the budget's
         // container alike, so the factor cancels in the difference.
         var rendered = drawing.clientWidth;
@@ -810,7 +816,9 @@ window.AoV = window.AoV || {
     //    (_labelBreakAt, _labelBreaksPatch): the category labels of a left or
     //    right axis, the labels of a legend beside the plot or one whose
     //    entries reach past the frame, and a facet panel's label wider than
-    //    its panel that reaches past the frame.
+    //    its panel that reaches past the frame. A category label it breaks
+    //    is centred on its tick, and bands too low for it grow taller
+    //    (_fitBrokenLabels; snag a-row-faceted-do-15a7d040).
     // Every word stays. Each is tried once and kept for its budget and every
     // narrower one, so a narrower resize draws it at once and a wider one
     // tries without it.
@@ -1205,6 +1213,11 @@ window.AoV = window.AoV || {
     // label text that is a field or a value stays as it is. Vega-Lite
     // compiles a panel's label to the `title` of its column header's group
     // (`column-header`), or of a wrapped facet's cell (`cell`).
+    // A category label this breaks is centred on its tick (_labelLineHeight):
+    // Vega draws a text's further lines below its first, so a broken label
+    // hung a line below its category, over the next one's label (snag
+    // a-row-faceted-do-15a7d040). A label the author's own `labelExpr`
+    // makes an array of lines stays where Vega puts it.
     _labelBreaksPatch: function(id, vg) {
         var self = this, info = (this._computedWidths || {})[id];
         var r = info && this._remedyFor(id, 'breakAt', info.budget);
@@ -1215,16 +1228,21 @@ window.AoV = window.AoV || {
             (g.scales || []).forEach(function(s) { types[s.name] = s.type; });
             (g.marks || []).forEach(function(m) { if (m.type === 'group') scales(m); });
         })(vg);
-        var breaks = function(guide) {
+        var breaks = function(guide, lineHeight) {
             var encode = guide.encode = Object.assign({}, guide.encode);
             var labels = encode.labels = Object.assign({}, encode.labels);
             var update = labels.update = Object.assign({}, labels.update), text = update.text;
-            if (!text) update.text = {signal: 'aovBreakLabel(datum.label, ' + r.at + ')'};
-            else if (text.signal) update.text = {signal: 'aovBreakLabel(' + text.signal + ', ' + r.at + ')'};
+            var from = !text ? 'datum.label' : text.signal;
+            if (!from) return;
+            var broken = 'aovBreakLabel(' + from + ', ' + r.at + ')';
+            update.text = {signal: broken};
+            if (lineHeight && !update.dy) update.dy = {signal: 'isArray(' + broken + ') && !isArray(' + from + ') ? ' +
+                (-lineHeight / 2) + ' * (length(' + broken + ') - 1) : 0'};
         };
         (function walk(g) {
             (g.axes || []).forEach(function(a) {
-                if ((a.orient === 'left' || a.orient === 'right') && (types[a.scale] === 'band' || types[a.scale] === 'point')) breaks(a);
+                if ((a.orient === 'left' || a.orient === 'right') && (types[a.scale] === 'band' || types[a.scale] === 'point'))
+                    breaks(a, self._labelLineHeight(vg, a, types[a.scale] === 'band'));
             });
             (g.legends || []).forEach(function(L) { if (L.type !== 'gradient') breaks(L); });
             (g.marks || []).forEach(function(m) {
@@ -1235,6 +1253,109 @@ window.AoV = window.AoV || {
                 walk(m);
             });
         })(vg);
+    },
+
+    // The px between the lines of axis `a`'s labels as Vega spaces them:
+    // their line height, else their font size + 2 (vega-scenegraph). Read
+    // from the labels' encoding, the axis, the compiled config in Vega's
+    // order (`axisBand` over `axisLeft`/`axisRight` over `axisY` over
+    // `axis`), then the `guide-label` style, with Vega's 11 px font when
+    // none sets one. 0 when the one that applies is not a number (a signal):
+    // such labels are not centred.
+    _labelLineHeight: function(vg, a, band) {
+        var cfg = vg.config || {}, lu = (a.encode && a.encode.labels && a.encode.labels.update) || {};
+        var side = cfg['axis' + a.orient.charAt(0).toUpperCase() + a.orient.slice(1)];
+        var conf = Object.assign({}, cfg.axis, cfg.axisY, side, band ? cfg.axisBand : null);
+        var style = (cfg.style || {})['guide-label'] || {};
+        var first = function(encoded, prop, styled) {
+            if (encoded) return 'value' in encoded ? encoded.value : NaN;
+            if (a[prop] != null) return a[prop];
+            if (conf[prop] != null) return conf[prop];
+            return styled;
+        };
+        var lh = first(lu.lineHeight, 'labelLineHeight', style.lineHeight);
+        if (lh == null) {
+            var fs = first(lu.fontSize, 'labelFontSize', style.fontSize);
+            lh = fs == null ? 13 : typeof fs === 'number' ? fs + 2 : NaN;
+        }
+        return typeof lh === 'number' && isFinite(lh) && lh > 0 ? lh : 0;
+    },
+
+    // Category labels the label remedy broke (_labelBreaksPatch) that run
+    // into a neighbour's, or come within 4 px of it, make their plot
+    // taller: its bands grow until each broken label has 4 px to spare above
+    // and below. A 13-row panel 230 px high drew a two-line travel region's
+    // name over the next row's in 17.7 px bands (snag
+    // a-row-faceted-do-15a7d040). Measured after a paint, on each left or
+    // right axis, for every two neighbouring labels one of which is broken:
+    // the room they need (the upper one's extent below its tick, the lower
+    // one's above its tick, and 4 px) over the distance between their ticks.
+    // The largest ratio multiplies the plot's height (_taller), and is kept
+    // with the break for its budget and every narrower one, so a wider frame
+    // that draws the labels whole draws the plot as written. Returns whether
+    // it re-embedded; at most three times for one break.
+    _fitBrokenLabels: function(id, info, reembed) {
+        var view = this.views[id], r = view && this._remedyFor(id, 'breakAt', info.budget);
+        if (!r || (r.tallPasses || 0) >= 3 || this._aspectRatio(id, (this._cur[id] || {}).spec)) return false;
+        var need = 1;
+        var shown = function(item) {
+            return item.bounds && item.opacity !== 0 && item.text != null &&
+                [].concat(item.text).join('').trim() !== '';
+        };
+        (function walk(node) {
+            var mark = node.mark;
+            if (mark && mark.role === 'axis') {
+                if (node.orient !== 'left' && node.orient !== 'right') return;
+                var labels = [];
+                (function collect(n) {
+                    if (n.mark && n.mark.role === 'axis-label') {
+                        if (shown(n)) labels.push(n);
+                        return;
+                    }
+                    (n.items || []).forEach(collect);
+                })(node);
+                labels.sort(function(a, b) { return a.y - b.y; });
+                for (var i = 1; i < labels.length; i++) {
+                    var up = labels[i - 1], down = labels[i], apart = down.y - up.y;
+                    if (!(apart > 0.5) || !(Array.isArray(up.text) || Array.isArray(down.text))) continue;
+                    var room = (up.bounds.y2 - up.y) + (down.y - down.bounds.y1) + 4;
+                    if (room > apart + 0.5) need = Math.max(need, room / apart);
+                }
+                return;
+            }
+            (node.items || []).forEach(walk);
+        })(view.scenegraph().root);
+        if (need <= 1) return false;
+        r.tall = (r.tall || 1) * need;
+        r.tallPasses = (r.tallPasses || 0) + 1;
+        reembed(info.budget, true);
+        return true;
+    },
+
+    // A plot node whose category bands are `tall` times as high
+    // (_fitBrokenLabels): its authored height, or the step of its bands
+    // (Vega-Lite's `config.view.discreteHeight`, 20 px by default), times
+    // `tall`. A plot without a nominal or ordinal y keeps its height.
+    _taller: function(node, tall, spec) {
+        if (!(tall > 1) || !node || !this._discreteY(node)) return node;
+        var h = node.height, view = (spec && spec.config && spec.config.view) || {};
+        if (h === undefined) h = view.discreteHeight !== undefined ? view.discreteHeight :
+            {step: typeof view.step === 'number' ? view.step : 20};
+        if (typeof h === 'number') h = Math.ceil(h * tall);
+        else if (h && typeof h === 'object' && typeof h.step === 'number') h = Object.assign({}, h, {step: Math.ceil(h.step * tall)});
+        else return node;
+        return Object.assign({}, node, {height: h});
+    },
+    // Whether a plot node (or one of its layers) maps y to categories.
+    _discreteY: function(node) {
+        var found = false;
+        (function walk(n) {
+            if (found || !n || typeof n !== 'object') return;
+            var y = n.encoding && n.encoding.y;
+            if (y && (y.type === 'nominal' || y.type === 'ordinal')) found = true;
+            (n.layer || []).forEach(walk);
+        })(node);
+        return found;
     },
 
     // The most characters a line of a horizontal axis title may keep so
