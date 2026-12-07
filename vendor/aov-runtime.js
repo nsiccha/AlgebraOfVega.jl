@@ -3778,8 +3778,7 @@ window.AoV = window.AoV || {
             var name = self._datasetName(id, given);
             if (self._refuseFramed('updateData', id) ||
                     self._refuseRawRows('updateData', id, view, name, data)) return;
-            self._applyRows(id, view, name, data,
-                vega.changeset().remove(function() { return true; }).insert(data));
+            self._applyRows(id, view, name, data, null);
         });
     },
 
@@ -3793,9 +3792,7 @@ window.AoV = window.AoV || {
             var rows = self._currentRows(id, name).concat(data);
             var trimmed = maxRows && rows.length > maxRows;
             if (trimmed) rows = rows.slice(rows.length - maxRows);
-            self._applyRows(id, view, name, rows, trimmed ?
-                vega.changeset().remove(function() { return true; }).insert(rows) :
-                vega.changeset().insert(data));
+            self._applyRows(id, view, name, rows, trimmed ? null : vega.changeset().insert(data));
         });
     },
 
@@ -3958,15 +3955,44 @@ window.AoV = window.AoV || {
     // and apply `changeset`, the same change, to the live view. A coloured
     // ribbon whose rows bring a new colour group re-embeds instead, with
     // that group's layers (_regroupRibbons).
+    // `rows` are the dataset's rows after `changeset`; a null changeset
+    // replaces the dataset's rows with `rows` (`_replacement`).
     _applyRows: function(id, view, name, rows, changeset) {
         var live = this._liveRows[id] = this._liveRows[id] || {};
         live[name] = rows;
         if (!this._regroupRibbons(id, name)) {
-            this._runRelayout(view.change(name, changeset));
+            var cur = this._cur[id];
+            this._runRelayout(view.change(name,
+                changeset || this._replacement(view, name, rows, cur && cur.spec)));
             this._maybeRestoreLegends(id);
             this._refitLabelAngles(id, view);
         }
         this._dataChanged(id);
+    },
+
+    // The changeset that replaces dataset `name`'s rows with `rows`. Vega
+    // keeps the place of a category that is in the dataset before and after
+    // one pulse, so a scale drawn in the rows' order (`"sort": null`, which
+    // `presorted` lowers to) would keep the old order of categories that
+    // new rows only reorder. A plot of `spec` with such a scale first empties
+    // the dataset in a pulse of its own: the categories then take the order
+    // the rows bring them in. Both pulses run before the browser paints.
+    _replacement: function(view, name, rows, spec) {
+        var all = function() { return true; };
+        if (this._keepsRowOrder(spec)) view.change(name, vega.changeset().remove(all)).run();
+        return vega.changeset().remove(all).insert(rows);
+    },
+    // Whether a Vega-Lite spec draws a scale in its rows' order: an
+    // encoding or facet field with `"sort": null`. Rows are not searched.
+    _keepsRowOrder: function(spec) {
+        return (function walk(x) {
+            if (!x || typeof x !== 'object') return false;
+            if (Array.isArray(x)) return x.some(walk);
+            if (Object.prototype.hasOwnProperty.call(x, 'sort') && x.sort === null) return true;
+            return Object.keys(x).some(function(k) {
+                return k !== 'data' && k !== 'datasets' && k !== 'values' && walk(x[k]);
+            });
+        })(spec);
     },
 
     // A coloured lineribbon/ribbon draws each colour group as its own
@@ -4456,10 +4482,16 @@ window.AoV = window.AoV || {
         try { sources.forEach(function(d) { view.data(d.name); }); } catch (e) { return false; }
         ticks.forEach(function(t) { view.signal(t[0], t[1]); });
         var specRows = self._specRows[id] = self._specRows[id] || {};
+        var all = function() { return true; };
+        // A scale in the rows' order: emptied in a pulse of its own first (_replacement).
+        if (self._keepsRowOrder(spec)) {
+            sources.forEach(function(d) { view.change(d.name, vega.changeset().remove(all)); });
+            view.run();
+        }
         sources.forEach(function(d) {
             var rows = d.format ? vega.read(d.values, d.format) : d.values;
             specRows[d.name] = rows;
-            view.change(d.name, vega.changeset().remove(function() { return true; }).insert(rows));
+            view.change(d.name, vega.changeset().remove(all).insert(rows));
         });
         self._runRelayout(view);
         return true;
@@ -6859,7 +6891,7 @@ window.AoV = window.AoV || {
                     var d = vg && (vg.data || []).filter(function(x) { return x.name === e.dataset; })[0];
                     var rows = d && d.format ? vega.read(lists[i], d.format) : lists[i];
                     (self._keyedShown[id] = self._keyedShown[id] || {})[e.dataset] = want;
-                    self._applyRows(id, v, e.dataset, rows, vega.changeset().remove(function() { return true; }).insert(rows));
+                    self._applyRows(id, v, e.dataset, rows, null);
                 });
             });
         }).catch(function(err) {

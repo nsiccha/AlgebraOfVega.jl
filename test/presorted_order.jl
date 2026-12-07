@@ -1,6 +1,7 @@
 # `presorted` keeps a categorical column in the order its rows bring the values
 # (snag `aov-presorted-no-a2a88307`): it lowers to Vega-Lite's `"sort": null`,
-# which also holds for rows a page sends later (`AoV.updateData`). A Julia-side
+# which also holds for rows a page sends later (`AoV.updateData`, `update_spec`),
+# also when they only reorder the categories the plot draws. A Julia-side
 # summary (an interval or ribbon computed from draws) writes its groups in the
 # order the rows bring them, so `"sort": null` there is the input's order too.
 
@@ -147,14 +148,21 @@ end
 
 @testitem "presorted in the browser: Vega draws the rows' order, also for rows sent later" setup=[AoVPresortedFixtures, AoVBrowserServer] tags=[:browser, :regression] begin
     sized = config(width=300, height=150)
+    scatter(t) = data(t) * mapping(:q50, :parameter => presorted) * visual(Scatter) * sized
+    reversed(t) = map(reverse, t)
     named_empty = data((; parameter=String[], q50=Float64[]); name="summary") *
         mapping(:q50, :parameter => presorted) * visual(Scatter) * sized
-    page = [to_node(data(params()) * mapping(:q50, :parameter => presorted) * visual(Scatter) * sized; id="po-scatter"),
+    page = [to_node(scatter(params()); id="po-scatter"),
         to_node(named_empty; id="po-named"),
         to_node(bands_figure() * sized; id="po-bands"),
         to_node(ribbon_figure(ribbon_rows()) * sized; id="po-ribbon"),
         to_node(ribbon_figure(ribbon_rows(); color=:g) * sized; id="po-ribbon-plain")]
     fixture = (; named=[(; parameter=p, q50=q) for (p, q) in zip(["theta[1]", "mu", "log_tau"], [2.5, 0.5, 1.5])],
+        # The same parameters in another order, as rows and as a refreshed
+        # spec (what `update_spec` sends).
+        bands_reversed=AoV.table_to_rows(reversed(bands_table())),
+        scatter_reversed=JSON.parse(AoV._vl_json(AoV._wire_spec(AoV._embed_spec(scatter(reversed(params()));
+            width=nothing, height=nothing, fit_width=true)))),
         # Another model's parameters, in an order ascending would not give.
         bands=AoV.table_to_rows((; bands_table()..., parameter=["sigma", "beta", "alpha"])),
         beta=AoV.table_to_rows(ribbon_rows(["beta"])))
@@ -181,7 +189,7 @@ end
                 if !isnothing(result)
                     report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                         "&gt;" => ">", "&amp;" => "&"))
-                    @test report["checks"] == 9
+                    @test report["checks"] == 13
                     @test isempty(report["failures"])
                     @info "presorted browser checks" checks=report["checks"]
                     isempty(report["failures"]) || println(JSON.json(report["failures"]))
