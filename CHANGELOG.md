@@ -15,6 +15,23 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.121
+
+- A container-sized figure whose category texts run into each other now
+  makes room for them, whether or not it fits its frame. Labels on a top or
+  bottom axis of a band or point scale that the author set horizontal
+  (`labelAngle = 0` on the axis, or in `config.axisX` or `config.axis`) and
+  that overlap their neighbours are drawn upright, at 270°, Vega-Lite's own
+  angle for a category axis. Texts that are still wider than their categories
+  widen the plot until each fits with 4 px to spare: a heat map's values
+  placed by `x` on the band scale, or upright labels in categories narrower
+  than one line. The layouts of 0.2.114 to 0.2.120 then run, and the frame
+  scrolls sideways by what remains. A wider frame tries the labels horizontal
+  again. Figures whose texts fit their categories are drawn as before,
+  desktop widths included. Before, a phone drew ten horizontal "0–10%"
+  labels on top of each other under a 265 px plot, and a seven-column heat
+  map's values ("0.073", "65 (2 of 3)") in 18 px columns.
+
 ## 0.2.120
 
 - The layouts a container-sized figure tries before its frame scrolls
