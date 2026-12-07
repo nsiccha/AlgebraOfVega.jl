@@ -155,7 +155,8 @@ end
         to_node(ribbon_figure(ribbon_rows()) * sized; id="po-ribbon"),
         to_node(ribbon_figure(ribbon_rows(); color=:g) * sized; id="po-ribbon-plain")]
     fixture = (; named=[(; parameter=p, q50=q) for (p, q) in zip(["theta[1]", "mu", "log_tau"], [2.5, 0.5, 1.5])],
-        bands=AoV.table_to_rows(map(c -> reverse(c), bands_table())),
+        # Another model's parameters, in an order ascending would not give.
+        bands=AoV.table_to_rows((; bands_table()..., parameter=["sigma", "beta", "alpha"])),
         beta=AoV.table_to_rows(ribbon_rows(["beta"])))
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")

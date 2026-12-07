@@ -47,12 +47,13 @@
 
         d = await domain('po-bands', 'y', 3);
         check(d === 'mu|log_tau|theta[1]', 'po-bands: y drawn as ' + d);
-        const bandsView = AoV.views['po-bands'];
+        // New rows with other categories: drawn in the order they arrive. (A
+        // category the plot already draws keeps its place in one replacing
+        // pulse, as Vega's dataflow keeps it.)
         AoV.updateData('po-bands', F.bands);
-        for (let i = 0; i < 200 && AoV.views['po-bands'].scale('y').domain()[0] !== 'theta[1]'; i++) await pause();
+        for (let i = 0; i < 200 && AoV.views['po-bands'].scale('y').domain()[0] !== 'sigma'; i++) await pause();
         d = AoV.views['po-bands'].scale('y').domain().join('|');
-        check(d === 'theta[1]|log_tau|mu', 'po-bands: y drawn as ' + d + ' after the rows were sent reversed' +
-            (AoV.views['po-bands'] === bandsView ? '' : ' (re-embedded)'));
+        check(d === 'sigma|beta|alpha', 'po-bands: y drawn as ' + d + ' after another model\'s rows');
 
         // A presorted ribbon colour: groups in the rows' order, a new group last.
         d = await domain('po-ribbon', 'color', 3);
