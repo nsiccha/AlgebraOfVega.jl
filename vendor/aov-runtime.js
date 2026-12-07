@@ -7315,18 +7315,62 @@ window.AoV = window.AoV || {
     // halves away from zero; a lone value to four significant digits. Both
     // grouped, in the plot's locale (`locale_config`). The place is 10^e, e
     // the width's decade less one; `+ 1e-12` keeps an exact power of ten in
-    // its own decade. LOCKSTEP: `_estimate_expr` in src/analysis_to_vl.jl
-    // (the tooltip row; the same arithmetic, so both show the same numbers).
-    _readoutText: function(view, s) {
+    // its own decade. From 10,000 on, counted once rounded, an interval's
+    // numbers are written in the unit of the largest, in the words of
+    // `words` (`_compactWords`): `2,24 Mio. (1,96–2,55 Mio.)`, the unit
+    // moving the point only. A lone value stays in full.
+    // LOCKSTEP: `_estimate_expr` and the calculates before it in
+    // src/analysis_to_vl.jl (the tooltip row; the same arithmetic, so both
+    // show the same text).
+    _readoutText: function(view, s, words) {
         var loc = view.locale ? view.locale() : null;
         var fmt = function(spec) { return loc && loc.format ? loc.format(spec) : function(v) { return String(v); }; };
         if (s.lo === null) return fmt(',.4~r')(s.median);
-        var w = s.hi - s.lo, e = w > 0 && isFinite(w) ? Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1 : -2;
-        var place = Math.pow(10, e), fixed = fmt(',.' + Math.min(10, Math.max(0, -e)) + 'f');
-        var f = function(v) { return fixed(e > 0 ? (v < 0 ? -1 : 1) * Math.round(Math.abs(v) / place) * place : v); };
+        var w = s.hi - s.lo, e = w > 0 && isFinite(w) ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1) : -2;
         var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
-        var range = f(s.lo) + sep + f(s.hi);
-        return s.median === null ? range : f(s.median) + ' (' + range + ')';
+        var unit = this._compactUnit(s.median === null ? [s.lo, s.hi] : [s.median, s.lo, s.hi], e, words);
+        var f, a = '', b = '';
+        if (unit) {
+            var inUnit = fmt(',.' + Math.max(0, unit.power - e) + 'f');
+            a = unit.before; b = unit.after;
+            f = function(v) {
+                var n = e > 0 ? Math.round(Math.abs(v) / Math.pow(10, e)) : Math.round(Math.abs(v) * Math.pow(10, -e));
+                return inUnit((v < 0 ? -1 : 1) * n * Math.pow(10, e - unit.power));
+            };
+        } else {
+            var place = Math.pow(10, e), fixed = fmt(',.' + Math.min(10, Math.max(0, -e)) + 'f');
+            f = function(v) { return fixed(e > 0 ? (v < 0 ? -1 : 1) * Math.round(Math.abs(v) / place) * place : v); };
+        }
+        var range = f(s.lo) + sep + a + f(s.hi) + b;
+        return s.median === null ? range : a + f(s.median) + b + ' (' + range + ')';
+    },
+    // The unit an interval's numbers `vals` are written in, rounded at 10^e:
+    // `{power, before, after}` for the largest once rounded, from `words.from`
+    // up and below 10^15; null (in full) below, without words, or past a
+    // trillion's range. LOCKSTEP: `_estimate_size_expr` / `_estimate_unit_expr`
+    // in src/analysis_to_vl.jl.
+    _compactUnit: function(vals, e, words) {
+        if (!words) return null;
+        var a = Math.max.apply(null, vals.map(Math.abs));
+        var s = e > 0 ? Math.round(a / Math.pow(10, e)) * Math.pow(10, e) : Math.round(a * Math.pow(10, -e)) / Math.pow(10, -e);
+        if (!(isFinite(s) && s >= words.from && s < 1e15)) return null;
+        var k = Math.floor(Math.log(s) / Math.LN10 + 1e-12);
+        var power = k >= 12 ? 12 : k >= 9 ? 9 : k >= 6 ? 6 : k >= 3 ? 3 : 0;
+        if (!power) return null;
+        var t = String(words[{3: 'thousand', 6: 'million', 9: 'billion', 12: 'trillion'}[power]]).split('{number}');
+        return t.length === 2 ? {power: power, before: t[0], after: t[1]} : null;
+    },
+    // The words a plot's large numbers are written in: its locale's
+    // `compact` (`locale_config` sets it); English without a locale, as
+    // Vega's own en-US; none (every number in full) for a number locale
+    // that brings no words. LOCKSTEP: `_spec_compact_words` and
+    // `_COMPACT_WORDS[:en]` in src/locales.jl.
+    _COMPACT_EN: {thousand: '{number}k', million: '{number}M', billion: '{number}B', trillion: '{number}T', from: 10000},
+    _compactWords: function(spec) {
+        var loc = spec && spec.config && spec.config.locale;
+        if (!loc) return this._COMPACT_EN;
+        if (loc.compact) return loc.compact;
+        return loc.number ? null : this._COMPACT_EN;
     },
     // The shown x: a date as `2026-03-15` when every x of the panel is a
     // date (Vega reads a Julia Date as UTC midnight), else a time as
@@ -7384,6 +7428,7 @@ window.AoV = window.AoV || {
         // its y title, unless that title already names every row (one
         // uncoloured series), which then reads as it does alone.
         var titles = st.plan.panelTitles || {}, groups = [];
+        var cur = self._cur[id], words = self._compactWords(cur && cur.spec);
         entries.forEach(function(s) {
             var g = groups[groups.length - 1];
             if (!g || g.panel !== s.panel) groups.push(g = {panel: s.panel, rows: []});
@@ -7407,7 +7452,7 @@ window.AoV = window.AoV || {
                 sw.style.cssText = 'display:inline-block;width:0.6em;height:0.6em;border-radius:50%;margin-right:0.4em;' +
                     'vertical-align:baseline;background:' + (s.colour || look.key);
                 row.appendChild(sw);
-                row.appendChild(document.createTextNode(s.name + ': ' + self._readoutText(view, s)));
+                row.appendChild(document.createTextNode(s.name + ': ' + self._readoutText(view, s, words)));
                 box.appendChild(row);
             });
         });

@@ -88,19 +88,31 @@ end
         mktempdir(prefix="kb-tooltip-estimates-") do dir
             # `count`: an interval 586,019 wide rounds to ten thousands, as
             # HTMXObjects' `format_interval` writes it (snag `interval-tooltip-12d2eef3`;
-            # before, a width from 100 up kept every digit). `decade`: a width of
-            # exactly 1,000 rounds to hundreds. `half`: halves away from zero.
-            # `lone`: no bounds, four significant digits, grouped.
-            summ = (; site=["wide", "neg", "flat", "small", "count", "decade", "half", "lone"],
-                q50=[139.2, -0.2, 2.0, 0.0512, 2237982.0, 1234.0, -2250.0, 1437000.0],
-                q025=[134.8, -0.9, 2.0, 0.0301, 1961148.0, 1000.0, -2500.0, NaN],
-                q975=[144.4, 0.4, 2.0, 0.0789, 2547167.0, 2000.0, -1500.0, NaN])
+            # before, a width from 100 up kept every digit), and from 10,000 on in
+            # the unit of the largest number (todo `0qd62tu`; before,
+            # `2.240.000 (1.960.000–2.550.000)`). `decade`: a width of exactly
+            # 1,000 rounds to hundreds. `half`: halves away from zero. `lone`: no
+            # bounds, four significant digits, grouped, in full. `k22`, `k224`,
+            # `bn`, `tn`: thousands to trillions. `carry`: its upper bound rounds
+            # up to 1,000,000, so all three take millions. `under`: the largest
+            # rounds to 9,940, below 10,000, and stays in full.
+            summ = (; site=["wide", "neg", "flat", "small", "count", "decade", "half", "lone",
+                    "k22", "k224", "carry", "bn", "tn", "under"],
+                q50=[139.2, -0.2, 2.0, 0.0512, 2237982.0, 1234.0, -2250.0, 1437000.0,
+                    22300.0, 22430.0, 999_800.0, 2.3e9, 1.2e13, 9870.0],
+                q025=[134.8, -0.9, 2.0, 0.0301, 1961148.0, 1000.0, -2500.0, NaN,
+                    13100.0, 21510.0, 990_000.0, 2.1e9, 1.1e13, 9800.0],
+                q975=[144.4, 0.4, 2.0, 0.0789, 2547167.0, 2000.0, -1500.0, NaN,
+                    34200.0, 23320.0, 999_960.0, 2.5e9, 1.3e13, 9940.0])
             spec = data(summ) * mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) *
                 config(width=300, height=160)
             dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5],
                 q025=[0.5, 1.5, 2.5, 1.0, 2.0, 3.0], q975=[1.5, 2.5, 3.5, 2.0, 3.0, 4.0])
             ribbon = data(dose) * mapping(:d, :q50; color=:g) * lineribbon(bands=[:q025 => :q975]) * config(width=300, height=160)
-            page = [vdraw(spec; id="te-en"), vdraw(spec * locale_config(:de); id="te-de"), vdraw(ribbon; id="te-rib")]
+            # A d3 number definition composed by hand names no unit words: in full.
+            handmade = config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:de]["number"])))
+            page = [vdraw(spec; id="te-en"), vdraw(spec * locale_config(:de); id="te-de"), vdraw(ribbon; id="te-rib"),
+                vdraw(spec * handmade; id="te-hand")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = """
             (async function () {
@@ -115,7 +127,7 @@ end
                     })(AoV.views[id].scenegraph().root);
                     return got;
                 };
-                for (const id of ['te-en', 'te-de', 'te-rib']) {
+                for (const id of ['te-en', 'te-de', 'te-rib', 'te-hand']) {
                     for (let i = 0; i < 500 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await new Promise(r => setTimeout(r, 10));
                     out[id] = estimates(id);
                 }
@@ -136,22 +148,87 @@ end
             result = match(r"<pre id=\"aov-tooltip-estimates\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
-                r = JSON.parse(replace(result[1], "&quot;" => "\"", "&amp;" => "&"))
+                r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
                 @info "estimate texts" r
                 @test r["te-en"]["wide"] == "139.2 (134.8–144.4)"
                 @test r["te-en"]["neg"] == "−0.2 (−0.9 – 0.4)"
                 @test r["te-en"]["flat"] == "2.00 (2.00–2.00)"
                 @test r["te-en"]["small"] == "0.051 (0.030–0.079)"
                 @test r["te-de"]["wide"] == "139,2 (134,8–144,4)"
-                @test r["te-en"]["count"] == "2,240,000 (1,960,000–2,550,000)"
-                @test r["te-de"]["count"] == "2.240.000 (1.960.000–2.550.000)"
+                @test r["te-en"]["count"] == "2.24M (1.96–2.55M)"
+                @test r["te-de"]["count"] == "2,24 Mio. (1,96–2,55 Mio.)"
+                @test r["te-hand"]["count"] == "2.240.000 (1.960.000–2.550.000)"
+                @test r["te-hand"]["wide"] == "139,2 (134,8–144,4)"
                 @test r["te-en"]["decade"] == "1,200 (1,000–2,000)"
                 @test r["te-en"]["half"] == "−2,300 (−2,500 – −1,500)"
                 @test r["te-en"]["lone"] == "1,437,000"
                 @test r["te-de"]["lone"] == "1.437.000"
+                @test r["te-en"]["k22"] == "22k (13–34k)"
+                @test r["te-de"]["k22"] == "22 Tsd. (13–34 Tsd.)"
+                @test r["te-en"]["k224"] == "22.4k (21.5–23.3k)"
+                @test r["te-de"]["k224"] == "22,4 Tsd. (21,5–23,3 Tsd.)"
+                @test r["te-en"]["carry"] == "0.9998M (0.9900–1.0000M)"
+                @test r["te-en"]["bn"] == "2.30B (2.10–2.50B)"
+                @test r["te-de"]["bn"] == "2,30 Mrd. (2,10–2,50 Mrd.)"
+                @test r["te-en"]["tn"] == "12.0T (11.0–13.0T)"
+                @test r["te-de"]["tn"] == "12,0 Bio. (11,0–13,0 Bio.)"
+                @test r["te-de"]["under"] == "9.870 (9.800–9.940)"
                 @test r["te-rib"]["A@1"] == "1.0 (0.5–1.5)" || r["te-rib"]["A@1.0"] == "1.0 (0.5–1.5)"
                 @test any(==("2.5 (2.0–3.0)"), values(r["te-rib-other"]))
             end
         end
     end
+end
+
+# The estimate row's unit follows the figure's locale once it is lowered: the
+# words of `locale_config` (`config.locale.compact`), English without a
+# locale, every number in full for a hand-composed d3 number definition (its
+# language is unknown), on both drawings of a coloured ribbon. A unit text
+# without one `{number}` is refused when the spec is finished (todo `0qd62tu`).
+@testitem "the estimate row's unit follows the figure's locale" tags=[:tooltips, :locale] begin
+    using AlgebraOfVega
+    import AlgebraOfGraphics
+    units(vl) = begin
+        out = String[]
+        walk(n) = n isa AbstractDict ? (get(n, "as", nothing) == "__aov_estimate_unit" ? push!(out, n["calculate"]) :
+            foreach(walk, values(n))) : n isa AbstractVector ? foreach(walk, n) : nothing
+        walk(vl)
+        out
+    end
+    order(vl) = begin
+        found = Vector{String}[]
+        walk(n) = n isa AbstractDict ? (begin
+            t = get(n, "transform", nothing)
+            t isa AbstractVector && push!(found, [get(x, "as", "") for x in t if startswith(string(get(x, "as", "")), "__aov_estimate")])
+            foreach(walk, values(n))
+        end) : n isa AbstractVector ? foreach(walk, n) : nothing
+        walk(vl)
+        found
+    end
+    rows = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5] .* 1e6,
+        q025=[0.5, 1.5, 2.5, 1.0, 2.0, 3.0] .* 1e6, q975=[1.5, 2.5, 3.5, 2.0, 3.0, 4.0] .* 1e6)
+    ribbon = data(rows) * mapping(:d, :q50; color=:g) * lineribbon(bands=[:q025 => :q975])
+    en = AlgebraOfVega._estimate_unit_expr(AlgebraOfVega._COMPACT_WORDS[:en])
+    de = AlgebraOfVega._estimate_unit_expr(AlgebraOfVega._COMPACT_WORDS[:de])
+    @test occursin("\"M\"", en) && occursin("Mio.", de) && occursin(">= 10000", de)
+    for (cfg, want) in ((nothing, en), (locale_config(:en), en), (locale_config(:de), de),
+                        (locale_config(:en) * locale_config(:de), de), (locale_config(:de) * locale_config(:en), en),
+                        (config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:de]["number"]))), "[0, '', '']"))
+        vl = to_vegalite(isnothing(cfg) ? ribbon : ribbon * cfg)
+        alt = vl["_aov"]["ribbonView"]["alt"]
+        @test !isempty(units(vl)) && all(==(want), units(vl))
+        @test !isempty(units(alt)) && all(==(want), units(alt))
+        # Four calculates, in the order each reads the one before.
+        @test all(==(["__aov_estimate_place", "__aov_estimate_size", "__aov_estimate_unit", "__aov_estimate"]),
+            filter(!isempty, order(vl)))
+    end
+    # An app may name its own words through the locale: the threshold too.
+    own = config(config=(; locale=(; compact=(; thousand="{number} K", million="{number} Mn",
+        billion="{number} Bn", trillion="{number} Tn", from=1000))))
+    @test all(u -> occursin("\" Mn\"", u) && occursin(">= 1000 ", u), units(to_vegalite(ribbon * own)))
+    bad = config(config=(; locale=(; compact=(; thousand="k", million="{number}M", billion="{number}B",
+        trillion="{number}T", from=10_000))))
+    @test_throws ArgumentError to_vegalite(ribbon * bad)
+    @test_throws ArgumentError to_vegalite(ribbon * config(config=(; locale=(; compact=(;
+        thousand="{number}k", million="{number}M", billion="{number}B", trillion="{number}T")))))
 end
