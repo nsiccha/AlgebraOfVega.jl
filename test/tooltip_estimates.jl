@@ -89,7 +89,7 @@ end
             # `count`: an interval 586,019 wide rounds to ten thousands, as
             # HTMXObjects' `format_interval` writes it (snag `interval-tooltip-12d2eef3`;
             # before, a width from 100 up kept every digit), and from 10,000 on in
-            # the unit of the largest number (todo `0qd62tu`; before 0.2.127
+            # the unit of the largest number (todo `0qd62tu`; before,
             # `2.240.000 (1.960.000–2.550.000)`). `decade`: a width of exactly
             # 1,000 rounds to hundreds. `half`: halves away from zero. `lone`: no
             # bounds, four significant digits, grouped, in full. `k22`, `k224`,

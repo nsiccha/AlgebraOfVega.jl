@@ -276,7 +276,7 @@
         got3 = await readLine('ro-direct', 'hour', 11, 3);
         check(same(got3, ['Hour: 11', 'Model: 0.4096']), 'direct colour: ' + JSON.stringify(got3));
         // Counts in German: the interval at the ten thousands its width sets,
-        // in millions (todo `0qd62tu`; before 0.2.127 `2.240.000 (1.960.000–2.550.000)`),
+        // in millions (todo `0qd62tu`; before, `2.240.000 (1.960.000–2.550.000)`),
         // the observed value grouped and in full (snag `interval-tooltip-12d2eef3`).
         got3 = await readLine('ro-counts', 'datum', Date.UTC(2027, 7, 1), 3);
         check(same(got3, ['2027-08-01', 'Prognose: 2,24\u00a0Mio. (1,96–2,55\u00a0Mio.)', 'amtliche Statistik: 1.437.000']),
