@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.123
+
+- A category label that a container-sized figure breaks onto two lines before
+  its frame scrolls (0.2.114: a left or right axis's labels) is now centred on
+  its tick, and the plot grows taller when its bands are too low for it: each
+  band is raised until every broken label has 4 px to spare above and below
+  its neighbours. An authored height grows by that ratio, and so does
+  Vega-Lite's default 20 px band. In a facet every panel grows alike. A wider
+  frame, where the labels stand on one line, draws the plot at its authored
+  height, so desktop widths are drawn as before, and bands that already hold
+  two lines keep their height. Before, Vega drew a broken label's second line
+  below its band, over the next one's label: a 13-row panel 230 px high drew
+  "Grafschaft" / "Bentheim-Emsland-Osnabrücker Land" on top of "Ostfriesland"
+  on a phone.
+
 ## 0.2.122
 
 - Interval and ribbon tooltips (the `__aov_estimate` row) and the readout now
