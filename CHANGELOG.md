@@ -15,6 +15,24 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.127
+
+- `config(axis=(; xticklabelrotation, yticklabelrotation))`, AlgebraOfGraphics'
+  tick-label rotation, now turns the labels in the browser and in `vsave` files
+  as `sdraw` turns them: `xticklabelrotation=0` draws the labels of a
+  categorical x axis level, where Vega-Lite would stand them upright. As in
+  Makie, the angle is counter-clockwise in radians (`π/4` slants the labels
+  upward to the right, `π/2` stands them upright). It reaches every x (y) axis
+  of the figure, facet panels and a ribbon's Intervals view included, as
+  Vega-Lite's `labelAngle` in `config.axisX` (`axisY`); a `labelAngle` written
+  in `config(config=…)` or on an encoding's own axis wins. A value that is not
+  a finite number is an `ArgumentError`. Before, `vdraw` and `vsave` dropped it
+  without a word.
+- Any other `config(axis=(; …))` attribute that the Vega-Lite path does not
+  lower (it lowers `limits`, `clamp`, `aspect` and the two rotations) logs a
+  warning naming it, once per attribute, instead of being ignored silently;
+  `sdraw` still hands it to Makie's `Axis`.
+
 ## 0.2.126
 
 - A colour scale can diverge from a midpoint: `scales(Color=(; mid=0))` draws 0
