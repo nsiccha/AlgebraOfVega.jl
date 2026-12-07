@@ -15,6 +15,20 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.135
+
+- A figure in the browser is fitted to its frame also on a page whose
+  stylesheet limits canvas or svg boxes, such as a CSS reset's `canvas, svg
+  { max-width: 100% }` or a card's `.card canvas { max-width: 100% }`. Such
+  a rule outranked the width Vega writes on its drawing: the box stopped at
+  the frame while Vega still drew the whole figure into it, squeezed
+  sideways, and the fit, which measures that box, found nothing to narrow.
+  A figure too wide for its frame was squeezed instead of scrolling in it.
+  The runtime now writes `max-width: none` and `max-height: none` on its
+  drawing at each embed, which outranks every page rule that is not
+  `!important`, so such a page draws the figures as a page without the rule
+  does (snag `render-portfolio-7f2798e5`).
+
 ## 0.2.134
 
 - Heatmap cells are stroked in their own colour also when the colour scale

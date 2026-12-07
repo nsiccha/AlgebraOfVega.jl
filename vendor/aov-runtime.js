@@ -2392,6 +2392,24 @@ window.AoV = window.AoV || {
         }
     },
 
+    // The drawing keeps the size Vega draws it at. A page rule that limits a
+    // canvas or svg box (`.card canvas { max-width: 100% }`, or a CSS reset's
+    // `canvas, svg { max-width: 100% }`) outranks the width Vega writes on
+    // its drawing: the box stops at the frame, Vega still draws the whole
+    // figure into it, squeezed, and the fit (_fitCorrection, _rowChanged),
+    // which measures that box, finds nothing to narrow (snag
+    // render-portfolio-7f2798e5: a 478 px figure squeezed into a 455 px box).
+    // Limits written on the drawing itself outrank every page rule that is
+    // not `!important`, so the figure is fitted to its frame, or scrolls in
+    // it (.aov-plot-area) where it cannot fit, as on any other page. Written
+    // at each embed, on the drawing vega-embed has just made.
+    _keepDrawingSize: function(el) {
+        var drawing = el && el.querySelector('canvas.marks, svg.marks');
+        if (!drawing) return;
+        drawing.style.maxWidth = 'none';
+        drawing.style.maxHeight = 'none';
+    },
+
     // An htmx swap that brings a plot element in under the id of one it
     // replaces settles it: the swap gives the new element the old one's
     // `class` and `style`, and the settle, about 20 ms later, puts the served
@@ -2814,6 +2832,8 @@ window.AoV = window.AoV || {
                 var notice = el && el.querySelector('.aov-render-error');
                 if (notice) notice.remove();
                 var view = self.views[id] = result.view;
+                // Before anything measures it (_fitAspect, _fitCorrection).
+                self._keepDrawingSize(self._elOf(id));
                 (self._signals[id] || []).forEach(function(sig) {
                     self._attachSignal(view, sig.signal, sig.callback);
                 });
