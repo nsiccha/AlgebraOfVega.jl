@@ -2649,14 +2649,23 @@ function _scale_color_vl(key::Symbol, c)
     _color_to_css(c)
 end
 
+# How a continuous colour scale mixes colours AoV supplies (a colour-vector `colormap`, or
+# the page's `--aov-diverging` colours of a `mid` scale): in RGB, as Makie mixes a colormap.
+# Vega-Lite's default is HCL, where d3 gives pure white and pure black no chroma (NaN), so
+# a white-to-red stretch keeps red's full chroma and white's lightness: a `mid` of
+# `[blue, white, red]` drew 0 as `rgb(255, 178, 123)`, not white. A named scheme is
+# already an interpolator, which this setting does not touch.
+const _SUPPLIED_COLORS_INTERPOLATE = "rgb"
+
 """The Vega-Lite scale keys of a `colormap`: a named scheme (`_vega_scheme_name`) or, for
 a colour vector as Makie takes it, the colours as the scale's `range`, which Vega-Lite
-interpolates across."""
+interpolates across, in RGB as Makie does (`_SUPPLIED_COLORS_INTERPOLATE`)."""
 _colormap_vl(cm::Union{Symbol,AbstractString}) = Dict{String,Any}("scheme" => _vega_scheme_name(:colormap, cm))
 function _colormap_vl(cm::AbstractVector)
     length(cm) >= 2 || throw(ArgumentError("AlgebraOfVega: a `colormap` colour vector needs at " *
         "least two colours, got $(repr(cm))."))
-    Dict{String,Any}("range" => Any[_scale_color_vl(:colormap, c) for c in cm])
+    Dict{String,Any}("range" => Any[_scale_color_vl(:colormap, c) for c in cm],
+                     "interpolate" => _SUPPLIED_COLORS_INTERPOLATE)
 end
 _colormap_vl(cm) = throw(ArgumentError("AlgebraOfVega: `colormap=$(repr(cm))` is not supported " *
     "on the Vega-Lite path: give a scheme name (`:RdBu`, `:viridis`) or a colour vector " *
@@ -2665,7 +2674,9 @@ _colormap_vl(cm) = throw(ArgumentError("AlgebraOfVega: `colormap=$(repr(cm))` is
 """Add a `mid` (`scales(Color=(; mid))`) to a continuous colour scale: `domainMid`, and a
 domain that holds it. With `colorrange` the domain is that range, which must hold `mid`;
 otherwise the data's range is widened to `mid` (`unionWith`), so with values of one sign
-`mid` still takes the middle colour instead of the data's own middle value."""
+`mid` still takes the middle colour instead of the data's own middle value. Without a
+`colormap` the scale takes Vega-Lite's `diverging` range, the page's `--aov-diverging`
+colours, mixed in RGB (`_SUPPLIED_COLORS_INTERPOLATE`)."""
 function _add_color_mid!(continuous::Dict, mid, colorrange)
     mid isa Real && isfinite(mid) || throw(ArgumentError("AlgebraOfVega: the `Color` scale " *
         "attribute `mid` is the value drawn in the middle colour, a finite number; got $(repr(mid))."))
@@ -2677,6 +2688,8 @@ function _add_color_mid!(continuous::Dict, mid, colorrange)
             "`colorrange=$(repr(colorrange))`; the middle colour must lie inside the range."))
     end
     continuous["domainMid"] = mid
+    haskey(continuous, "scheme") || haskey(continuous, "range") ||
+        (continuous["interpolate"] = _SUPPLIED_COLORS_INTERPOLATE)
     return
 end
 

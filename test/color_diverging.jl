@@ -34,8 +34,10 @@ end
     @test sch(:Viridis)["scheme"] == "viridis"
     @test sch(:blueorange)["scheme"] == "blueorange"
     @test sch(:Spectral)["scheme"] == "spectral"
-    # A colour vector, as Makie takes it, is the scale's range.
-    @test sch([:blue, "#ffffff", "red"]) == Dict{String,Any}("range" => Any["blue", "#ffffff", "red"])
+    # A colour vector, as Makie takes it, is the scale's range, mixed in RGB as Makie mixes
+    # it: Vega-Lite's default HCL drew white as orange-pink between blue and red.
+    @test sch([:blue, "#ffffff", "red"]) ==
+        Dict{String,Any}("range" => Any["blue", "#ffffff", "red"], "interpolate" => "rgb")
 
     # A named categorical palette takes Vega's name too.
     cats = data((; x=[1.0, 2.0], y=[1.0, 2.0], g=["a", "b"])) * mapping(:x, :y; color=:g) * visual(Scatter)
@@ -67,7 +69,9 @@ end
 
 @testitem "mid lowers to domainMid on the fill and the seam stroke" setup=[AoVDivergingFixtures] tags=[:regression, :translation] begin
     vl = to_vegalite(heat([-1.0, 0.0, 3.0], scales(Color=(; mid=0))))
-    want = Dict{String,Any}("domainMid" => 0, "domain" => Dict{String,Any}("unionWith" => Any[0]))
+    # The page's `--aov-diverging` colours, mixed in RGB (a white middle stays white).
+    want = Dict{String,Any}("domainMid" => 0, "domain" => Dict{String,Any}("unionWith" => Any[0]),
+        "interpolate" => "rgb")
     @test colour(vl)["scale"] == want
     # The heatmap's seam stroke paints what the fill paints (`_heatmap_seams!`).
     @test enc(vl)["stroke"]["scale"] == want
@@ -76,7 +80,7 @@ end
     @test colour(to_vegalite(heat([1.0, 3.0], scales(Color=(; colormap=:RdBu, mid=1)))))["scale"] ==
         Dict{String,Any}("scheme" => "redblue", "domainMid" => 1, "domain" => Dict{String,Any}("unionWith" => Any[1]))
     @test colour(to_vegalite(heat([-1.0, 3.0], scales(Color=(; colorrange=(-2, 4), mid=0)))))["scale"] ==
-        Dict{String,Any}("domain" => [-2, 4], "clamp" => true, "domainMid" => 0)
+        Dict{String,Any}("domain" => [-2, 4], "clamp" => true, "domainMid" => 0, "interpolate" => "rgb")
 
     # A mapped strokecolor on the same scale takes it too, as every Color key does.
     pts = data((; x=[1.0, 2.0], y=[1.0, 2.0], v=[-1.0, 2.0])) *
@@ -128,10 +132,13 @@ end
                 html(vdraw(heat([-3.0, 0.0, 3.0], scales(Color=(; colormap=["#0000ff", "#ffffff", "#ff0000"],
                     colorrange=(-3, 3)))); id="dv-vector")),
                 html(vdraw(framed; id="dv-frames")),
+                "</div><div id='white'>",
+                html(vdraw(heat([-1.0, 0.0, 3.0], mid0); id="dv-white")),
                 "</div>"]
             style = """<style>
                 #look { --aov-diverging: rgb(0, 0, 255), rgb(128, 128, 128), rgb(255, 0, 0); }
                 html[data-theme=dark] #look { --aov-diverging: rgb(0, 0, 150), rgb(40, 40, 40), rgb(150, 0, 0); }
+                #white { --aov-diverging: rgb(0, 0, 255), rgb(255, 255, 255), rgb(255, 0, 0); }
                 </style>"""
             names = vcat(collect(AlgebraOfVega._VEGA_SCHEMES), collect(values(AlgebraOfVega._COLORBREWER_VEGA)))
             schemes = "<script>window.AOV_SCHEMES = $(JSON.json(names));</script>"

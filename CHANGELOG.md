@@ -28,6 +28,11 @@ failing at run time with a `MethodError`.
   `--aov-diverging: <low>, <middle>, <high>` colours, read for each plot like
   `--aov-category`, so it follows light and dark themes. A page that sets none
   keeps Vega's default diverging colours.
+- Colours AoV supplies to a continuous scale, a colour-vector `colormap` or the
+  `--aov-diverging` colours, are mixed in RGB, as Makie mixes a colormap, so a
+  pure white or black middle colour is drawn as given. Vega-Lite's default HCL
+  mixing would draw it in its neighbour's hue (white between blue and red as
+  `rgb(255, 178, 123)`).
 - `colormap` and a named `palette` take the ColorBrewer names as
   AlgebraOfGraphics spells them: `colormap=:RdBu` draws Vega's `redblue`, and
   `:BrBG`, `:PuOr`, `:RdYlBu`, `:YlGnBu` and the others their Vega

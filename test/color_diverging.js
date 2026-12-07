@@ -3,7 +3,8 @@
 // `scales(Color=(; mid=0))` draws 0 in the middle colour of the page's
 // `--aov-diverging` range, also for values of one sign, on the fill and the seam
 // stroke, and follows a theme switch; `colormap=:RdBu` draws Vega's redblue and
-// keeps it on a theme switch; a colour-vector colormap is the scale's range; and
+// keeps it on a theme switch; a colour-vector colormap is the scale's range; a
+// white middle colour is drawn white (RGB mixing, not Vega-Lite's HCL); and
 // an animation keeps a diverging scale's domain fixed across its frames.
 (async function () {
     const failures = [];
@@ -70,6 +71,12 @@
             'dv-rdbu: 0 should be redblue\'s light middle, got ' + rdbu['0']);
         check(rdbu['0'] === vega.scheme('redblue')(0.5), 'dv-rdbu: 0 is redblue at 0.5, got ' + rdbu['0'] +
             ' vs ' + vega.scheme('redblue')(0.5));
+
+        // A white middle stays white: Vega-Lite's default HCL mixing gives white no chroma
+        // and drew 0 as rgb(255, 178, 123) between blue and red.
+        const white = fills(await ready('dv-white'));
+        check(white['-1'] === BLUE && white['0'] === 'rgb(255, 255, 255)' && white['3'] === RED,
+            'dv-white: a white middle colour is drawn white, got ' + JSON.stringify(white));
 
         const vec = fills(await ready('dv-vector'));
         check(vec['-3'] === BLUE && vec['0'] === 'rgb(255, 255, 255)' && vec['3'] === RED,
