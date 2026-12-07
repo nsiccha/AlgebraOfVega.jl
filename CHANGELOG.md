@@ -15,7 +15,7 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
-## 0.2.127
+## 0.2.129
 
 - `pointinterval(bands=…)` and `lineribbon(bands=…)`/`ribbon(bands=…)` draw the
   table's own rows, so their table takes a name (`data(table; name)`), an
@@ -35,6 +35,44 @@ failing at run time with a `MethodError`.
 - Summaries of raw draws (`pointinterval()`, `gradient_interval()`,
   `dotinterval()`, `lineribbon()`/`ribbon()` without `bands=`) still refuse a
   name, an address and a binding.
+
+## 0.2.128
+
+- From 10,000 on, an estimate with its interval is written in the unit of its
+  largest number in the interval tooltip row and the readout, as HTMXObjects'
+  `format_interval` writes it (0.1.243): `2,24 Mio. (1,96–2,55 Mio.)` and
+  `22,4 Tsd. (21,5–23,3 Tsd.)` with `locale_config(:de)`, `2.24M (1.96–2.55M)`
+  and `22.4k (21.5–23.3k)` in English and without a locale. The digits are those
+  the interval's width already kept; the unit only moves the decimal point.
+  Before, `2.240.000 (1.960.000–2.550.000)`. Below 10,000, a number written
+  alone, the ⬇ download and the raw data view are unchanged.
+- `locale_config` puts the unit words in `config.locale.compact`
+  (`thousand`, `million`, `billion`, `trillion`, each a text with one
+  `{number}`, and `from`). A spec may set its own words and threshold there;
+  a d3 number locale composed by hand without them writes every number in
+  full. A unit text without one `{number}` is refused with an `ArgumentError`.
+- The tooltip row is now four `calculate` transforms at the front of the
+  layer's list (`__aov_estimate_place`, `__aov_estimate_size`,
+  `__aov_estimate_unit`, `__aov_estimate`) where it was one; the row's field is
+  still `__aov_estimate`.
+
+## 0.2.127
+
+- `config(axis=(; xticklabelrotation, yticklabelrotation))`, AlgebraOfGraphics'
+  tick-label rotation, now turns the labels in the browser and in `vsave` files
+  as `sdraw` turns them: `xticklabelrotation=0` draws the labels of a
+  categorical x axis level, where Vega-Lite would stand them upright. As in
+  Makie, the angle is counter-clockwise in radians (`π/4` slants the labels
+  upward to the right, `π/2` stands them upright). It reaches every x (y) axis
+  of the figure, facet panels and a ribbon's Intervals view included, as
+  Vega-Lite's `labelAngle` in `config.axisX` (`axisY`); a `labelAngle` written
+  in `config(config=…)` or on an encoding's own axis wins. A value that is not
+  a finite number is an `ArgumentError`. Before, `vdraw` and `vsave` dropped it
+  without a word.
+- Any other `config(axis=(; …))` attribute that the Vega-Lite path does not
+  lower (it lowers `limits`, `clamp`, `aspect` and the two rotations) logs a
+  warning naming it, once per attribute, instead of being ignored silently;
+  `sdraw` still hands it to Makie's `Axis`.
 
 ## 0.2.126
 

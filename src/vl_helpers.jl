@@ -161,9 +161,10 @@ end
     config(; kwargs...)
 
 Attach Vega-Lite configuration to a drawable with `spec * config(...)`.
-Use `width`, `height`, and `title` for the figure; `axis=(; ...)` for labels and
-limits; and `scales=scales(...)` for scale configuration using AlgebraOfGraphics
-names. The same `scales(...)` object can be the second argument to `vdraw` or
+Use `width`, `height`, and `title` for the figure; `axis=(; ...)` for
+AlgebraOfGraphics' axis attributes (`limits`, `aspect`, and the tick labels'
+rotation `xticklabelrotation`/`yticklabelrotation`, in radians as in Makie); and
+`scales=scales(...)` for scale configuration using AlgebraOfGraphics names. The same `scales(...)` object can be the second argument to `vdraw` or
 `to_vegalite`.
 
 `params`, `transform`, and other Vega-Lite properties provide an escape hatch.

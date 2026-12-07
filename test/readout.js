@@ -276,10 +276,35 @@
         got3 = await readLine('ro-direct', 'hour', 11, 3);
         check(same(got3, ['Hour: 11', 'Model: 0.4096']), 'direct colour: ' + JSON.stringify(got3));
         // Counts in German: the interval at the ten thousands its width sets,
-        // the observed value grouped (snag `interval-tooltip-12d2eef3`).
+        // in millions (todo `0qd62tu`; before, `2.240.000 (1.960.000–2.550.000)`),
+        // the observed value grouped and in full (snag `interval-tooltip-12d2eef3`).
         got3 = await readLine('ro-counts', 'datum', Date.UTC(2027, 7, 1), 3);
-        check(same(got3, ['2027-08-01', 'Prognose: 2.240.000 (1.960.000–2.550.000)', 'amtliche Statistik: 1.437.000']),
+        check(same(got3, ['2027-08-01', 'Prognose: 2,24\u00a0Mio. (1,96–2,55\u00a0Mio.)', 'amtliche Statistik: 1.437.000']),
             'counts in German: ' + JSON.stringify(got3));
+        // The same text the tooltip row of that month writes.
+        const rowAug = items(AoV.views['ro-counts'], it => it.datum && it.datum.__aov_estimate !== undefined &&
+            +it.datum.datum === Date.UTC(2027, 7, 1)).map(o => o.item.datum.__aov_estimate);
+        check(rowAug.length > 0 && rowAug.every(t => 'Prognose: ' + t === got3[1]),
+            'readout and tooltip row: ' + JSON.stringify(rowAug));
+        // Every magnitude, in the words of the plot's locale; a range alone
+        // takes the unit of its upper bound; below 10,000 and a lone value in full.
+        const deWords = AoV._compactWords(AoV._cur['ro-counts'].spec), deView = AoV.views['ro-counts'];
+        const enView = AoV.views['ro-series'], enWords = AoV._compactWords(AoV._cur['ro-series'].spec);
+        for (const [view, words, s, want] of [
+            [deView, deWords, {median: 22430, lo: 21510, hi: 23320}, '22,4\u00a0Tsd. (21,5–23,3\u00a0Tsd.)'],
+            [deView, deWords, {median: 22300, lo: 13100, hi: 34200}, '22\u00a0Tsd. (13–34\u00a0Tsd.)'],
+            [deView, deWords, {median: 2.3e9, lo: 2.1e9, hi: 2.5e9}, '2,30\u00a0Mrd. (2,10–2,50\u00a0Mrd.)'],
+            [deView, deWords, {median: 1.2e13, lo: 1.1e13, hi: 1.3e13}, '12,0\u00a0Bio. (11,0–13,0\u00a0Bio.)'],
+            [deView, deWords, {median: null, lo: 1961148, hi: 2547167}, '1,96–2,55\u00a0Mio.'],
+            [deView, deWords, {median: 9870, lo: 9800, hi: 9940}, '9.870 (9.800–9.940)'],
+            [deView, deWords, {median: 1437000, lo: null, hi: null}, '1.437.000'],
+            [deView, null, {median: 2237982, lo: 1961148, hi: 2547167}, '2.240.000 (1.960.000–2.550.000)'],
+            [enView, enWords, {median: 2237982, lo: 1961148, hi: 2547167}, '2.24M (1.96–2.55M)'],
+            [enView, enWords, {median: 999800, lo: 990000, hi: 999960}, '0.9998M (0.9900–1.0000M)'],
+            [enView, enWords, {median: -2250, lo: -2500, hi: -1500}, '−2,300 (−2,500 – −1,500)']]) {
+            const text = AoV._readoutText(view, s, words);
+            check(text === want, 'readout text ' + JSON.stringify(s) + ': ' + JSON.stringify(text));
+        }
 
         // A figure whose only line is passive gets no readout.
         await ready('ro-passive');

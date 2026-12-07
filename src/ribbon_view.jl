@@ -509,15 +509,27 @@ function _slot_x_axis!(alt::Dict, src)
         delete!(e, "sort")
         if e["field"] == _vl_field(src.x_field)
             # Vega-Lite turns a nominal x axis's labels upright; the slots are
-            # short numbers, read like the ribbon's x labels.
+            # short numbers, read like the ribbon's x labels. An angle the
+            # figure gives its x axes (`config(axis=(; xticklabelrotation))`,
+            # or `axisX`/`axis` in `config(config=…)`) reaches them instead.
             ax = get!(Dict{String,Any}, e, "axis")
             haskey(ax, "title") && isnothing(ax["title"]) && delete!(ax, "title")
-            haskey(ax, "labelAngle") || (ax["labelAngle"] = 0)
+            haskey(ax, "labelAngle") || _x_label_angle_configured(alt) || (ax["labelAngle"] = 0)
             src.x_title == src.x_field ? delete!(e, "title") : (e["title"] = src.x_title)
         end
     end
     _drop_x_scale_binding!(alt)
     true
+end
+
+# Whether the figure's top-level config sets the label angle of its x axes.
+function _x_label_angle_configured(spec::Dict)
+    cfg = _as_dict(get(spec, "config", nothing))
+    isnothing(cfg) && return false
+    any(("axisX", "axis")) do k
+        ax = _as_dict(get(cfg, k, nothing))
+        !isnothing(ax) && haskey(ax, "labelAngle")
+    end
 end
 
 function _add_x_scale_binding!(d::Dict)
