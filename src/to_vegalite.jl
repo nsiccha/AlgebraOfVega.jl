@@ -3199,12 +3199,54 @@ _apply_axis_sugar!(args...) = nothing
 # got a field-less `"y": {"scale": {"domain": …}}`, which Vega-Lite dropped with a console
 # warning on every render (snag `axis-limits-inje-a456c174`).
 function _apply_axis_sugar!(spec, nt::NamedTuple)
+    _warn_unlowered_axis_keys(nt)
     for (ch, override) in _axis_nt_to_encoding_override(nt)
         _foreach_encoding(col -> _deep_merge_dict!(col, _owned_copy(override)), spec, ch, _reads_scale)
     end
     aspect = _axis_aspect(get(nt, :aspect, nothing))
     isnothing(aspect) || (get!(Dict{String,Any}, spec, "_aov")["aspect"] = aspect)
+    _apply_tick_label_rotations!(spec, nt)
     spec
+end
+
+# The `axis=(; …)` keys the Vega-Lite path lowers. AoG hands every key to Makie's
+# `Axis` (`sdraw` does too, src/static_prep.jl); any other one is dropped here, and
+# says so once instead of being ignored without a word.
+const _AXIS_KEYS_LOWERED = (:limits, :clamp, :aspect, :xticklabelrotation, :yticklabelrotation)
+function _warn_unlowered_axis_keys(nt::NamedTuple)
+    for k in keys(nt)
+        k in _AXIS_KEYS_LOWERED && continue
+        @warn "AlgebraOfVega: the axis attribute `$k` (`config(axis=(; $k=…))`) is not lowered to Vega-Lite yet; the interactive plot and `vsave` ignore it (`sdraw` hands it to Makie's `Axis`). Lowered: " *
+            join(("`$a`" for a in _AXIS_KEYS_LOWERED), ", ") * "." _id=(:axis, k) maxlog=1
+    end
+end
+
+# AoG's `axis=(; xticklabelrotation, yticklabelrotation)`: the angle of the tick
+# labels, which Makie gives counter-clockwise in radians, as Vega-Lite's `labelAngle`,
+# clockwise in degrees (π/2, Makie's labels read bottom to top, is 270, Vega-Lite's
+# own angle for such labels). It goes on every x (y) axis through the top-level
+# `config.axisX`/`axisY`, as Makie's attribute reaches every panel's axis: an authored
+# `config(config=…)`, merged after it, and an encoding's own `axis.labelAngle` win.
+const _TICK_LABEL_ROTATIONS = (:xticklabelrotation => "axisX", :yticklabelrotation => "axisY")
+function _apply_tick_label_rotations!(spec, nt::NamedTuple)
+    for (key, axis_config) in _TICK_LABEL_ROTATIONS
+        r = get(nt, key, nothing)
+        isnothing(r) && continue
+        cfg = get!(Dict{String,Any}, spec, "config")
+        get!(Dict{String,Any}, cfg, axis_config)["labelAngle"] = _vl_label_angle(key, r)
+    end
+    spec
+end
+
+"""Vega-Lite's `labelAngle` (degrees, clockwise, in `[0, 360)`) for Makie's tick-label
+rotation `r` (radians, counter-clockwise): `0` → `0`, `π/4` → `315`, `π/2` → `270`."""
+function _vl_label_angle(key::Symbol, r)
+    r isa Real && isfinite(r) || throw(ArgumentError(
+        "AlgebraOfVega: `config(axis=(; $key=…))` is the tick labels' rotation in radians, " *
+        "counter-clockwise, as in Makie (a number such as `0` or `π/4`); got $(repr(r))."))
+    a = round(mod(-rad2deg(Float64(r)), 360); digits=6)
+    a == 360 && (a = 0.0)
+    isinteger(a) ? Int(a) : a
 end
 
 """The plot-area aspect, width over height, of AoG's `axis=(; aspect=…)`: a positive
