@@ -122,14 +122,27 @@ end
     color, stroke = u["encoding"]["color"], u["encoding"]["stroke"]
     @test paint(stroke) == paint(color)
     @test u["mark"]["strokeWidth"] == 1.5
-    # Identical scales share a continuous colour bar in Vega-Lite.
+    # The stroke paints on the fill's scale and draws no guide: the fill's colour
+    # bar is the cells' only one.
     @test color["scale"] == Dict{String,Any}("scheme" => "blueorange", "domain" => [-2, 2], "clamp" => true)
     @test stroke["scale"] == color["scale"]
-    @test stroke["legend"] == color["legend"]
+    @test haskey(stroke, "legend") && isnothing(stroke["legend"])
+    @test get(color, "legend", Dict()) isa Dict
     # A range from the data: the same.
     plain = only(rect_units(to_vegalite(field())))
     @test !haskey(plain["encoding"]["stroke"], "scale")
-    @test plain["encoding"]["stroke"]["legend"] == plain["encoding"]["color"]["legend"]
+    @test haskey(plain["encoding"]["stroke"], "legend") && isnothing(plain["encoding"]["stroke"]["legend"])
+    # Under lines coloured by category Vega-Lite resolves colour per layer, so
+    # the fill's guide stays in the heatmap's layer while a stroke guide would
+    # go to the shared one: two colour bars (snag `rendered-portfol-820ec3a2`).
+    tracks = data([(; east=e, north=n, id="a", kind="Event") for (e, n) in ((0.0, 0.0), (100.0, 100.0))]) *
+        mapping(:east, :north; group=:id, color=:kind => "Line") * visual(Lines)
+    vl = to_vegalite(field() + tracks, scales(Color=(; colormap=:blueorange, colorrange=(-100, 100))))
+    u = only(rect_units(vl))
+    @test u["encoding"]["color"]["field"] == "value" && get(u["encoding"]["color"], "legend", Dict()) isa Dict
+    @test u["encoding"]["stroke"]["field"] == "value" && isnothing(u["encoding"]["stroke"]["legend"])
+    line = only(x for x in units(vl) if AlgebraOfVega._mark_type(x["mark"]) == "line")
+    @test line["encoding"]["color"]["field"] == "kind" && line["encoding"]["color"]["type"] == "nominal"
 
     # Clipped values and a NaN colour paint the stroke as they paint the fill;
     # without the NaN colour on the stroke Vega-Lite would drop a NaN cell.
@@ -182,6 +195,11 @@ end
                     config(width=200, height=200),
                 "single" => data([(; east=5.0, north=5.0, value=1.0)]) * mapping(:east, :north, :value) *
                     visual(Heatmap) * config(width=100, height=100),
+                # Cells under lines coloured by category: one colour bar beside the lines' legend.
+                "overlay" => (field() + data([(; east=e, north=n, id=i, kind=k) for (i, k) in (("a", "Event"), ("b", "Noise"))
+                        for (e, n) in ((0.0, 0.0), (100.0, i == "a" ? 100.0 : 50.0))]) *
+                    mapping(:east, :north; group=:id, color=:kind => "Line") * visual(Lines)) *
+                    config(width=300, height=300),
                 "update" => field() * config(width=300, height=300))
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "heatmap_cells.js"), String)
