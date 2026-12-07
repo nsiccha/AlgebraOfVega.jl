@@ -15,6 +15,37 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.125
+
+- `data(table; name="losses")` names a table's Vega dataset, so a page that
+  draws a figure typed-empty and fills it in the browser addresses each table:
+  `AoV.updateData(id, rows, "losses")`, or `update_data(id, rows; name="losses")`
+  from Julia (snag `aov-figure-table-ddcf1230`). The table lowers to
+  `{"name": "losses", "values": [...]}` wherever it lands: the figure's top
+  level, a layer, a `vconcat` panel, both the rule and the label layer of a
+  labelled `VLines`/`HLines`, a faceted figure's one table, a `by_url` address
+  (`{"name", "url"}`) and a `bound(…)` table, whose plot area then names that
+  dataset. `vdata` takes the keyword too. Before, only the top-level table had
+  a name a page could know (`source_0`); every other table was an anonymous
+  `{"values": [...]}`, and Vega-Lite merged equal ones, so two typed-empty
+  tables were one dataset.
+- A name starts with a letter and holds letters, digits, `_` and `-`;
+  `source_<n>`, `data_<n>` and `aov_…` are Vega-Lite's and AoV's own. Other
+  names are an `ArgumentError`, and so are two different tables under one
+  name in a figure or a `vconcat` stack.
+- A table whose drawn rows AoV computes in Julia cannot be named
+  (`ArgumentError`, naming `update_spec`): `pointinterval`, `lineribbon` and
+  `ribbon` (also with `bands=`), `density()` with `y=` or facets, the channel
+  picker (`auto_remap`), `cell_charts`, and a faceted figure that would merge
+  the named table with other layers' rows.
+- In a figure that names a table, an unnamed table whose rows equal a named
+  one's (typed-empty ones do) gets a dataset name of its own, `aov_table_…`,
+  so Vega-Lite does not merge them. A figure without names lowers as before.
+- Runtime: `AoV.updateData`, `appendData`, `replaceData` and `removeData`
+  without a name, or with `"source_0"`, address the figure's top-level table
+  under whatever name it carries, so `update_data(id, rows)` keeps filling it
+  beside named tables.
+
 ## 0.2.124
 
 - A category label that a container-sized figure breaks onto two lines before

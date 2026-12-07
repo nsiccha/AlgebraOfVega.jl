@@ -647,7 +647,11 @@ end
     update_data(id, table; name="source_0")
 
 Replace the named raw-row dataset in an existing figure. `id` identifies the
-plot; `name` identifies its Vega dataset. Returns an HTML update fragment.
+plot; `name` identifies its Vega dataset: the name a table was given with
+[`data`](@ref)`(table; name)`, or `"source_0"`, the figure's top-level table
+(also when other tables of the figure are named). Returns an HTML update
+fragment. `append_data`, `replace_data` and `remove_data` address datasets the
+same way.
 
 Use `update_spec` when the browser data were summarized or otherwise lowered
 in Julia; replacing those data with raw observations would not recompute the
