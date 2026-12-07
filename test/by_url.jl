@@ -105,14 +105,23 @@ end
             "pointinterval()" => data(by_url(draws, url)) * mapping(:value, y=:g) * pointinterval(),
             "gradient_interval()" => data(by_url(draws, url)) * mapping(:value, y=:g) * gradient_interval(),
             "dotinterval()" => data(by_url(draws, url)) * mapping(:value, y=:g) * dotinterval(),
-            "pointinterval(bands=…)" => data(by_url(bands, url)) * mapping(:m, y=:g) * pointinterval(bands=[:lo => :hi]),
             "lineribbon()" => data(by_url(draws, url)) * mapping(:x, :value; group=:draw) * lineribbon(),
-            "ribbon(bands=…)" => data(by_url(bands, url)) * mapping(:x, :m) * ribbon(bands=[:lo => :hi]),
+            # Groups a and b each at a single x: the glyph marks the rows.
+            "ribbon(bands=…) marks its rows" => data(by_url(bands, url)) * mapping(:x, :m; color=:g) *
+                ribbon(bands=[:lo => :hi]),
             "A faceted density()" => data(by_url(draws, url)) * mapping(:value; col=:g) * density(),
             "density() with `y=`" => data(by_url(draws, url)) * mapping(:value; y=:g) * density()]
         msg = refused(spec)
         @test !isnothing(msg) && startswith(msg, name)
         @test !isnothing(msg) && occursin("\"$url\"", msg) && occursin("without `by_url`", msg)
+    end
+    # A `bands=` summary draws the table's own rows, so they are read from the
+    # address (snag `aov-pointinterva-686fb49a`).
+    for spec in (data(by_url(bands, url)) * mapping(:m, y=:g) * pointinterval(bands=[:lo => :hi]),
+                 data(by_url(bands, url)) * mapping(:x, :m) * ribbon(bands=[:lo => :hi]),
+                 data(by_url(bands, url)) * mapping(:x, :m; color=:g) * ribbon(bands=[:lo => :hi], single_x_glyph=false))
+        d = to_vegalite(spec)["data"]
+        @test d == Dict("url" => url, "format" => Dict("type" => "json"))
     end
     # Faceted beside another table: the facet merges rows in Julia.
     msg = refused(data(by_url(sites, url)) * mapping(:lon, :lat; col=:AGS) * visual(Scatter) +

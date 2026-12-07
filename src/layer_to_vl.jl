@@ -22,10 +22,16 @@ function _layer_handler(layer::Layer)
     _ecdf_dispatch_value(layer)
 end
 
-# Dispatch: each handler type → its *_to_vl function
+# Dispatch: each handler type → its *_to_vl function. A tidybayes analysis of
+# draws summarises them in Julia, so its table is refused an address and a name
+# (`_refuse_by_url`); a `bands=` one draws the table's own rows, written by
+# `data_to_vl` like a plain layer's, so its table takes both (snag
+# `aov-pointinterva-686fb49a`).
 _layer_to_vl(a::TidybayesAnalysis, layer; kw...) =
     (_refuse_by_url(extract_data(layer), "$(_tidybayes_name(a)) computes the rows it draws in Julia");
      analysis_to_vl(a, layer; kw...))
+_layer_to_vl(a::Union{PrecomputedIntervalAnalysis,PrecomputedRibbonAnalysis}, layer; kw...) =
+    analysis_to_vl(a, layer; kw...)
 _layer_to_vl(::DensityAnalysis, layer; kw...) = density_to_vl(layer; kw...)
 _layer_to_vl(::FrequencyAnalysis, layer; kw...) = frequency_to_vl(layer; kw...)
 _layer_to_vl(::ExpectationAnalysis, layer; kw...) = expectation_to_vl(layer; kw...)

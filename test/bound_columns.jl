@@ -134,6 +134,14 @@ end
     m = bound_marker(picker)
     @test !isnothing(m) && m.plot == "u-picker" && m.marker["dataset"] == "source_0"
 
+    # A summary the browser module computes, drawn with `bands=`: the columns
+    # are drawn as given (aov-use §11h; snag `aov-pointinterva-686fb49a`).
+    for (id, spec) in ("u-ribbon" => data(obj.wide) * mapping(:x, :y) * lineribbon(bands = [:y => :z]),
+                       "u-interval" => data(rows) * mapping(:y; y = :g) * pointinterval(bands = [:x => :y]))
+        m = bound_marker(bound_html(to_node(spec; id)))
+        @test !isnothing(m) && m.plot == id && m.marker["dataset"] == "source_0"
+    end
+
     # Another value of the inputs: the same plot id by default, the same
     # markup outside the rows.
     other = BoundLines(; a = 3.0).rows
@@ -154,6 +162,9 @@ end
     end
     for (what, f) in (
             "a ribbon summary of raw draws" => () -> to_node(data(rows) * mapping(:x, :y) * lineribbon(); id = "u-r"),
+            # Each (g, k) group at a single x: the glyph marks the rows.
+            "a bands= ribbon whose glyph marks the rows" => () -> to_node(
+                data(rows) * mapping(:x, :y; color = :g) * lineribbon(bands = [:y => :y], detail = [:k]); id = "u-r"),
             "a faceted figure whose layers draw different tables" => () -> to_node(
                 (data(OBS) * mapping(:x, :y) * visual(Scatter) + data(rows) * mapping(:x, :y) * visual(Lines)) *
                 mapping(; col = :g); id = "u-r"),
@@ -164,6 +175,9 @@ end
         @test occursin("update_spec", message)
         isempty(message) && @info "not refused: $what"
     end
+    # Without the glyph that ribbon draws its columns as given.
+    @test !isnothing(bound_marker(bound_html(to_node(data(rows) * mapping(:x, :y; color = :g) *
+        lineribbon(bands = [:y => :y], detail = [:k], single_x_glyph = false); id = "u-noglyph"))))
     # With the scales given apart (`vdraw(spec, scales)`), as with them in the spec.
     @test bound_marker(bound_html(vdraw(data(rows) * mapping(:x, :y; color = :g) * visual(Lines),
         scales(Color = (; palette = ["#1b9e77", "#d95f02"])); id = "u-scales"))).marker["dataset"] == "source_0"
