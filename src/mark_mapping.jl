@@ -228,6 +228,14 @@ function _apply_selector_modifier!(field::Dict{String,Any}, r::Renamer)
     r.uniquevalues !== nothing && (field["sort"] = collect(r.uniquevalues))
     field
 end
+# presorted: categorical, in the order the rows bring the values (AoG's
+# `Presorted`). Vega-Lite's `"sort": null` keeps that order, also for rows a page
+# sends later (`AoV.updateData`), which a sort array written now could not list.
+function _apply_selector_modifier!(field::Dict{String,Any}, ::typeof(presorted))
+    field["type"] = "nominal"
+    haskey(field, "sort") || _set_sort!(field, _DataOrder())
+    field
+end
 function _apply_selector_modifier!(field::Dict{String,Any}, dst::Pair)
     _apply_selector_modifier!(field, first(dst))
     _apply_selector_modifier!(field, last(dst))
@@ -262,6 +270,31 @@ function _selector_sort(sel::Pair)
     s = _selector_sort(first(sel))
     isnothing(s) ? _selector_sort(last(sel)) : s
 end
+
+# `presorted`'s order, the rows' own: Vega-Lite's `"sort": null`. A value of its
+# own because `nothing` from `_encoding_sort` means "no order given", which
+# Vega-Lite draws ascending.
+struct _DataOrder end
+
+_selector_presorted(sel) = false
+_selector_presorted(::typeof(presorted)) = true
+_selector_presorted(sel::Pair) = _selector_presorted(first(sel)) || _selector_presorted(last(sel))
+
+# The order an encoding built from a selector carries: a `sorter`'s list,
+# `_DataOrder()` for `presorted`, or `nothing`. `_selector_sort` stays the list
+# alone, for what needs the levels themselves (`config(frame=…)`, cell charts).
+function _encoding_sort(sel)
+    s = _selector_sort(sel)
+    isnothing(s) && _selector_presorted(sel) ? _DataOrder() : s
+end
+
+# Write an `_encoding_sort` into a Vega-Lite encoding.
+_set_sort!(enc::AbstractDict, ::Nothing) = enc
+_set_sort!(enc::AbstractDict, ::_DataOrder) = (enc["sort"] = nothing; enc)
+_set_sort!(enc::AbstractDict, s) = (enc["sort"] = s; enc)
+# And read one back: `"sort": null` is `_DataOrder()`, no `sort` is `nothing`.
+_encoded_sort(enc::AbstractDict) =
+    haskey(enc, "sort") ? something(enc["sort"], _DataOrder()) : nothing
 
 # --- Vega-Lite type inference ---
 

@@ -4029,8 +4029,9 @@ window.AoV = window.AoV || {
         return runs;
     },
     // The colour groups of `rows` in `field`, in the order the server
-    // emits group layers (sorted).
-    _rowGroups: function(rows, field) {
+    // emits group layers: sorted, or the rows' own order when the colour
+    // is `presorted` (`keepOrder`: its encoding's `sort` is null).
+    _rowGroups: function(rows, field, keepOrder) {
         field = this._fieldName(field);
         var seen = {}, groups = [];
         rows.forEach(function(r) {
@@ -4039,6 +4040,7 @@ window.AoV = window.AoV || {
             var k = JSON.stringify(v);
             if (!seen[k]) { seen[k] = true; groups.push(v); }
         });
+        if (keepOrder) return groups;
         return groups.sort(function(a, b) {
             if (typeof a === 'number' && typeof b === 'number') return a - b;
             a = String(a); b = String(b);
@@ -4090,7 +4092,8 @@ window.AoV = window.AoV || {
             // Painted by kind, as `_ribbonGroupLayers`: each group's i-th
             // layer (its own, or a new group's copy) for every group, then
             // the (i+1)-th.
-            var groups = self._rowGroups(rows, run.field), own = groups.map(function(g) {
+            var keepOrder = runLayers[0].encoding.color.sort === null;
+            var groups = self._rowGroups(rows, run.field, keepOrder), own = groups.map(function(g) {
                 return byGroup[JSON.stringify(g)] || self._ribbonGroupLayers(proto, run.field, [g]);
             });
             var next = [];

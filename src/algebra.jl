@@ -393,7 +393,10 @@ Presorted(x) = Presorted(x, 0x0000)
     presorted(x)
 
 Inside a selector pair, keep a categorical column in its original data order
-instead of sorting it: `mapping(:some_column => presorted)`.
+instead of sorting it: `mapping(:some_column => presorted)`. The values are
+categorical, also those of a numeric column. On the Vega path the encoding
+carries Vega-Lite's `"sort": null`, so rows a page sends later
+(`AoV.updateData`) are drawn in their order too.
 """
 presorted(x) = Presorted(x)
 

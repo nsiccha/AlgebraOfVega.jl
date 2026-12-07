@@ -27,12 +27,12 @@ function _extract_interval_fields(layer, orientation::Symbol=:horizontal; defaul
         value_label = isnothing(value_sel) ? default_value : _field_label(value_sel)
         group_field = haskey(layer.named, :y) ? _field_name(layer.named[:y]) : nothing
         group_label = haskey(layer.named, :y) ? _field_label(layer.named[:y]) : nothing
-        group_sort = haskey(layer.named, :y) ? _selector_sort(layer.named[:y]) : nothing
+        group_sort = haskey(layer.named, :y) ? _encoding_sort(layer.named[:y]) : nothing
     elseif orientation === :vertical
         length(layer.positional) >= 2 || error("interval analysis with orientation=:vertical expects `mapping(category, value)` — two positional mappings; got $(length(layer.positional))")
         group_field = _field_name(layer.positional[1])
         group_label = _field_label(layer.positional[1])
-        group_sort = _selector_sort(layer.positional[1])
+        group_sort = _encoding_sort(layer.positional[1])
         value_field = _field_name(layer.positional[2])
         value_label = _field_label(layer.positional[2])
     else
@@ -41,13 +41,13 @@ function _extract_interval_fields(layer, orientation::Symbol=:horizontal; defaul
     _check_interval_value_column(table, value_field, orientation)
     color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
     color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    color_sort = haskey(layer.named, :color) ? _selector_sort(layer.named[:color]) : nothing
+    color_sort = haskey(layer.named, :color) ? _encoding_sort(layer.named[:color]) : nothing
     dodge_key = orientation === :vertical ? :dodge_x : :dodge_y
     dodge_field = haskey(layer.named, dodge_key) ? _field_name(layer.named[dodge_key]) : nothing
-    dodge_sort = haskey(layer.named, dodge_key) ? _selector_sort(layer.named[dodge_key]) : nothing
+    dodge_sort = haskey(layer.named, dodge_key) ? _encoding_sort(layer.named[dodge_key]) : nothing
     marker_field = haskey(layer.named, :marker) ? _field_name(layer.named[:marker]) : nothing
     marker_label = haskey(layer.named, :marker) ? _field_label(layer.named[:marker]) : nothing
-    marker_sort = haskey(layer.named, :marker) ? _selector_sort(layer.named[:marker]) : nothing
+    marker_sort = haskey(layer.named, :marker) ? _encoding_sort(layer.named[:marker]) : nothing
     facet, facet_fields = _extract_facet_info(layer)
     (; table, value_field, value_label, group_field, group_label, group_sort,
        color_field, color_label, color_sort, dodge_field, dodge_sort,
@@ -63,7 +63,7 @@ _interval_axes(orientation::Symbol) = orientation === :vertical ?
 const _AOV_INTERVAL_OFFSET = "_aovIntervalOffset"
 function _interval_offset_encoding(field, sort)
     enc = Dict{String,Any}("field" => field, "type" => "nominal", _AOV_INTERVAL_OFFSET => true)
-    isnothing(sort) || (enc["sort"] = sort)
+    _set_sort!(enc, sort)
     enc
 end
 
@@ -78,17 +78,17 @@ function _add_group_color_encoding!(enc, group_field, color_field, group_axis::S
         g_enc = Dict{String,Any}("field" => group_field, "type" => "nominal")
         !show_axis_title && (g_enc["axis"] = Dict{String,Any}("title" => nothing))
         !isnothing(group_label) && group_label != group_field && (g_enc["title"] = group_label)
-        !isnothing(group_sort) && (g_enc["sort"] = group_sort)
+        _set_sort!(g_enc, group_sort)
         enc[group_axis] = g_enc
     end
     if !isnothing(color_field)
         color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
         !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-        !isnothing(color_sort) && (color_enc["sort"] = color_sort)
+        _set_sort!(color_enc, color_sort)
         enc["color"] = color_enc
     elseif group_color && !isnothing(group_field)
         c_enc = Dict{String,Any}("field" => group_field, "type" => "nominal", "legend" => nothing)
-        !isnothing(group_sort) && (c_enc["sort"] = group_sort)
+        _set_sort!(c_enc, group_sort)
         enc["color"] = c_enc
     end
     if !isnothing(group_field) && !isnothing(offset_field)
@@ -117,7 +117,7 @@ function _interval_point_layer(group_field, group_axis::String, offset_key::Stri
     )
     if !isnothing(group_field)
         g_enc = Dict{String,Any}("field" => group_field, "type" => "nominal")
-        !isnothing(group_sort) && (g_enc["sort"] = group_sort)
+        _set_sort!(g_enc, group_sort)
         pt_enc[group_axis] = g_enc
     end
     if !isnothing(offset_field) && !isnothing(group_field)
@@ -126,7 +126,7 @@ function _interval_point_layer(group_field, group_axis::String, offset_key::Stri
     if !isnothing(marker_field)
         shape = Dict{String,Any}("field" => marker_field, "type" => "nominal")
         !isnothing(marker_label) && (shape["title"] = marker_label)
-        !isnothing(marker_sort) && (shape["sort"] = marker_sort)
+        _set_sort!(shape, marker_sort)
         pt_enc["shape"] = shape
     end
     # White-filled median dot with a dark stroke. The stroke is load-bearing, not
@@ -547,7 +547,7 @@ function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
         if !isnothing(color_field)
             c = Dict{String,Any}("field" => color_field, "type" => "nominal")
             !isnothing(color_label) && color_label != color_field && (c["title"] = color_label)
-            !isnothing(color_sort) && (c["sort"] = color_sort)
+            _set_sort!(c, color_sort)
             enc["color"] = c
             enc["xOffset"] = Dict{String,Any}("field" => color_field, "type" => "nominal")
         end
@@ -632,8 +632,8 @@ function _ribbon_to_vl(
     # column) on every band (area) + line layer below, and we deliberately do NOT sort
     # `summary` by x or set an `order`/`sort` — Vega-Lite orders a line/area mark's vertices
     # by the continuous positional field by default (both types compile to the same x sort).
-    # So `summary` row order is immaterial (compute path = Dict-order; bands= path = native
-    # table order). Don't "fix" the unsorted summary or drop this reliance without adding an
+    # So `summary` row order is immaterial to the lines (compute path = the order the rows
+    # bring each group, `_group_indices`; bands= path = native table order). Don't "fix" the unsorted summary or drop this reliance without adding an
     # explicit x `sort`, or lines scribble (verified fleet-wide + the TreeArrays interop, 2026-07).
     template_layers = Dict{String,Any}[]
     for (i, (lo_col, hi_col)) in enumerate(band_cols)
@@ -667,8 +667,11 @@ function _ribbon_to_vl(
         !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
         # A sorter on the colour selector orders the legend and palette, as on
         # the interval analyses (whose drawing a ribbon's interval view is).
-        !isnothing(color_sort) && (color_enc["sort"] = color_sort)
-        color_vals = sort(unique(row[color_field] for row in summary if haskey(row, color_field)))
+        _set_sort!(color_enc, color_sort)
+        # A `presorted` colour keeps the groups in the order the rows bring them;
+        # its `"sort": null` follows the order of these layers.
+        color_vals = unique(row[color_field] for row in summary if haskey(row, color_field))
+        color_sort isa _DataOrder || sort!(color_vals)
         # Each group's layers carry `_lr_group`, so the runtime can add the
         # layers of a group that rows sent later bring (`AoV._regroupRibbons`).
         # With no group yet (an incremental plot's empty first render) the
@@ -758,7 +761,7 @@ function analysis_to_vl(a::LineRibbonAnalysis, layer::Layer; is_sublayer=false)
     group_field = haskey(layer.named, :group) ? _field_name(layer.named[:group]) : "draw"
     color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
     color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    color_sort = haskey(layer.named, :color) ? _selector_sort(layer.named[:color]) : nothing
+    color_sort = haskey(layer.named, :color) ? _encoding_sort(layer.named[:color]) : nothing
     facet, facet_fields = _extract_facet_info(layer)
 
     detail_strs = string.(a.detail_fields)
@@ -786,7 +789,7 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
     haskey(layer.named, :group) && error("Pre-aggregated lineribbon (bands=...) should not have group= in mapping — data is already aggregated")
     color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
     color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    color_sort = haskey(layer.named, :color) ? _selector_sort(layer.named[:color]) : nothing
+    color_sort = haskey(layer.named, :color) ? _encoding_sort(layer.named[:color]) : nothing
     facet, facet_fields = _extract_facet_info(layer)
     detail_strs = string.(a.detail_fields)
 

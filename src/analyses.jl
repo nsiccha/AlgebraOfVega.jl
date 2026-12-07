@@ -406,7 +406,7 @@ _vl_prob_field(prefix, prob) = "$(prefix)_$(replace(string(prob), "." => "_"))_"
 function _facet_channel_enc(field, label, sort=nothing)
     enc = Dict{String,Any}("field" => field, "type" => "nominal")
     !isnothing(label) && label != field && (enc["title"] = label)
-    !isnothing(sort) && (enc["sort"] = sort)
+    _set_sort!(enc, sort)
     enc
 end
 
@@ -432,13 +432,13 @@ panels and drops the column entirely.
 function _extract_facet_info(layer)
     col_field = haskey(layer.named, :col) ? _field_name(layer.named[:col]) : nothing
     col_label = haskey(layer.named, :col) ? _field_label(layer.named[:col]) : nothing
-    col_sort = haskey(layer.named, :col) ? _selector_sort(layer.named[:col]) : nothing
+    col_sort = haskey(layer.named, :col) ? _encoding_sort(layer.named[:col]) : nothing
     row_field = haskey(layer.named, :row) ? _field_name(layer.named[:row]) : nothing
     row_label = haskey(layer.named, :row) ? _field_label(layer.named[:row]) : nothing
-    row_sort = haskey(layer.named, :row) ? _selector_sort(layer.named[:row]) : nothing
+    row_sort = haskey(layer.named, :row) ? _encoding_sort(layer.named[:row]) : nothing
     layout_field = haskey(layer.named, :layout) ? _field_name(layer.named[:layout]) : nothing
     layout_label = haskey(layer.named, :layout) ? _field_label(layer.named[:layout]) : nothing
-    layout_sort = haskey(layer.named, :layout) ? _selector_sort(layer.named[:layout]) : nothing
+    layout_sort = haskey(layer.named, :layout) ? _encoding_sort(layer.named[:layout]) : nothing
     facet = Dict{String,Any}()
     !isnothing(col_field) && (facet["column"] = _facet_channel_enc(col_field, col_label, col_sort))
     !isnothing(row_field) && (facet["row"] = _facet_channel_enc(row_field, row_label, row_sort))
@@ -496,16 +496,19 @@ end
 
 # --- Grouping helper + summary computation ---
 
-# Single-pass O(n) grouping by key columns → Dict{key => Vector{Int}}.
+# Single-pass O(n) grouping by key columns → `key => row indices` pairs, in the
+# order the rows bring each key. Never in `Dict` order (§R8): a summary's rows
+# are the order a `presorted` selector draws (`"sort": null`), and hash order
+# differs between Julia versions.
 # Function barrier: `_group_indices_impl` sees a concrete `Tuple` of columns,
 # so the key `map` and dict ops specialize on actual eltypes instead of `Any`.
 #
-# With NO key columns the whole table is ONE group keyed by `()`. Returning an
-# empty Dict here instead silently drops every row: the interval summaries then
+# With NO key columns the whole table is ONE group keyed by `()`. Returning no
+# group here instead silently drops every row: the interval summaries then
 # produce zero rows and the spec serializes as `data.values: []`, so an
 # ungrouped `pointinterval()` renders a blank plot with no error anywhere.
 function _group_indices(columns::Vector{<:AbstractVector}, nrows::Int)
-    isempty(columns) && return Dict{Tuple{}, Vector{Int}}(() => collect(1:nrows))
+    isempty(columns) && return Pair{Tuple{}, Vector{Int}}[() => collect(1:nrows)]
     _group_indices_impl(Tuple(columns))
 end
 
@@ -513,7 +516,8 @@ function _group_indices_impl(tcols::Tuple)
     n = length(first(tcols))
     K = Tuple{map(eltype, tcols)...}
     groups = Dict{K, Vector{Int}}()
-    n == 0 && return groups
+    ordered = Pair{K, Vector{Int}}[]
+    n == 0 && return ordered
     sizehint!(groups, min(n, 1 << 16))
     # Cache the last seen (key, vector) so contiguous runs of identical keys
     # (common in time-series / draw-indexed data) skip the dict lookup entirely.
@@ -521,6 +525,7 @@ function _group_indices_impl(tcols::Tuple)
         last_key = map(c -> c[1], tcols)
         last_vec = Int[1]
         groups[last_key] = last_vec
+        push!(ordered, last_key => last_vec)
         for i in 2:n
             key = map(c -> c[i], tcols)
             if key == last_key
@@ -530,6 +535,7 @@ function _group_indices_impl(tcols::Tuple)
                 if vec === nothing
                     vec = Int[]
                     groups[key] = vec
+                    push!(ordered, key => vec)
                 end
                 push!(vec, i)
                 last_key = key
@@ -537,7 +543,7 @@ function _group_indices_impl(tcols::Tuple)
             end
         end
     end
-    groups
+    ordered
 end
 
 function _key_columns(table; fields::Vector{String})
