@@ -79,6 +79,20 @@ end
 # authored panel aspect. AoV's static path drops `width`/`height` on a faceted figure,
 # so AoG alone would wrap with aspect 1; the count goes in as the `Layout` palette
 # `wrapped(cols=k)` instead. An authored `Layout` palette is AoG's own and wins.
+# `mid`, a diverging colour scale's midpoint, is AoV's own `Color` attribute
+# (decision `1rcay14`): AlgebraOfGraphics and Makie have no midpoint, and AoG's
+# `draw` would refuse it as an unknown attribute. Refuse it by name instead.
+function _static_check_scales(s::Scales)
+    color = get(s.dict, :Color, nothing)
+    if !isnothing(color) && haskey(color, :mid)
+        throw(ArgumentError("AlgebraOfVega: the `Color` scale attribute `mid` (a diverging " *
+            "scale's midpoint) is not supported on the static Makie path, which has no " *
+            "midpoint; render with `vdraw`/`to_vegalite`, or write a file with `vsave`, or " *
+            "centre the colormap with a symmetric `colorrange=(mid - r, mid + r)` instead."))
+    end
+    s
+end
+
 function _sdraw_scales(scales_obj, drawable, cfg)
     scales_obj = _static_ink_palette(scales_obj)
     n = _layout_levels(drawable)

@@ -58,6 +58,7 @@ the browser's default font keeps Vega's sans-serif (`host_theme.js`).
                        font-family: "Test Grotesk", monospace; }
                 html[data-look=alt] {
                     --aov-category: rgb(10, 20, 30), #c0ffee, light-dark(rgb(1, 2, 3), rgb(4, 5, 6)), var(--test-accent);
+                    --aov-diverging: rgb(1, 1, 200), rgb(128, 128, 128), rgb(200, 1, 1);
                     --aov-axis-label-color: rgb(90, 0, 0);
                     --aov-axis-title-color: rgb(0, 90, 0);
                     --aov-grid-color: rgb(0, 0, 90);

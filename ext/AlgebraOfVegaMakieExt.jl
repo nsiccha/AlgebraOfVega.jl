@@ -150,7 +150,7 @@ _converts(v::AbstractArray) = any(_converts, v)
 _aog_named(d::NamedArguments) = NamedArguments(collect(keys(d)), Any[_to_aog(v) for v in d])
 
 _to_aog(s::Scales) = AoG.Scales(Dictionary{Symbol, NamedArguments}(
-    collect(keys(s.dict)), NamedArguments[_aog_named(props) for props in s.dict]))
+    collect(keys(AlgebraOfVega._static_check_scales(s).dict)), NamedArguments[_aog_named(props) for props in s.dict]))
 
 _aog_data(x) = x
 _aog_data(c::Columns) = AoG.Columns(c.columns)

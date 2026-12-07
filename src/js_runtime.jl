@@ -170,6 +170,7 @@ CSS properties on the plot or an ancestor can set the host appearance:
 | --- | --- |
 | `--aov-font` | Font-family list. |
 | `--aov-category` | Default categorical colors, separated by commas. |
+| `--aov-diverging` | Low, middle and high colors of a diverging scale (`scales(Color=(; mid))` without a `colormap`), separated by commas. |
 | `--aov-axis-label-color`, `--aov-axis-title-color` | Axis text colors. |
 | `--aov-grid-color`, `--aov-tick-color`, `--aov-domain-color` | Grid, ticks, and axis lines; `none` removes them. |
 | `--aov-view-color` | Plot frame color; `none` removes it. |
