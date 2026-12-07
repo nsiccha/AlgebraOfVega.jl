@@ -5,8 +5,9 @@ using TestItemRunner
 # only: a choropleth stroked in its own colours got a scale on the fill and Vega-Lite's
 # default on the stroke, so the cells took a differently coloured lattice and a second
 # legend, and a stroke-only figure lost the scale without a word (snag
-# `geoshape-strokec-3ca728d0`). A stroke that paints what the fill paints adds no legend,
-# and the two share one continuous colour bar in the repaired Vega-Lite compiler.
+# `geoshape-strokec-3ca728d0`). A stroke that paints what the fill paints adds no legend:
+# a continuous one draws no guide of its own (`legend: null`), so the fill's colour bar is
+# the only one, also beside a layer coloured by category (snag `rendered-portfol-820ec3a2`).
 @testsnippet AoVStrokeScaleFixtures begin
     using AlgebraOfVega
     import AlgebraOfGraphics
@@ -27,14 +28,14 @@ end
 
 @testitem "a Color scale reaches a mapped stroke" setup=[AoVStrokeScaleFixtures] tags=[:regression, :translation, :geoshape] begin
     resolved = Dict{String,Any}("scheme" => "viridis", "domain" => [0.0, 3.0], "clamp" => true)
-    # The stroke and fill keep identical scales; the compiler shares their colour bar.
+    # The stroke and fill keep identical scales; the fill's colour bar is the only one.
 
     # The reported figure, inline and in the positional form.
     for vl in (to_vegalite(seamless(viridis)),
                to_vegalite(data(cells) * mapping(:k; color=:v, strokecolor=:v) * geoshape(grid(ks)), viridis))
         @test vl["encoding"]["color"]["scale"] == resolved
         @test vl["encoding"]["stroke"]["scale"] == resolved
-        @test vl["encoding"]["stroke"]["legend"] isa Dict
+        @test haskey(vl["encoding"]["stroke"], "legend") && isnothing(vl["encoding"]["stroke"]["legend"])
         @test !isnothing(get(vl["encoding"]["color"], "legend", Dict()))
     end
 
@@ -76,7 +77,14 @@ end
 
     # Data-derived scales retain their original domain, with no synthetic union.
     @test !haskey(stroke_of(plain), "scale")
-    @test stroke_of(plain)["legend"] isa Dict
+    @test haskey(stroke_of(plain), "legend") && isnothing(stroke_of(plain)["legend"])
+    # Beside a layer coloured by category Vega-Lite resolves colour per layer: a stroke
+    # guide would go to the shared layer, away from the fill's, and draw a second bar.
+    stations = data((; lon=[10.5, 11.5], lat=[54.5, 54.5], kind=["a", "b"])) *
+        mapping(:lon, :lat; color=:kind) * visual(Scatter)
+    overlay = to_vegalite(plain + stations)
+    @test isnothing(overlay["layer"][1]["encoding"]["stroke"]["legend"])
+    @test overlay["layer"][1]["encoding"]["color"]["legend"] isa Dict
     @test stroke_of(plain * config(scales=scales(Color=(; colormap=:viridis))))["scale"] ==
         Dict{String,Any}("scheme" => "viridis")
     @test stroke_of(plain * config(scales=scales(Color=(; scale=log10))))["scale"] ==
@@ -228,6 +236,15 @@ end
                 @test length(unique(first.(drawn.paints))) > 1
                 @test count("<linearGradient", drawn.svg) == 1
             end
+            # Beside points coloured by category: still one colour bar (snag
+            # `rendered-portfol-820ec3a2`: the stroke's went to the shared layer).
+            stations = data((; lon=[10.5, 11.5], lat=[54.5, 54.5], kind=["a", "b"])) *
+                mapping(:lon, :lat; color=:kind) * visual(Scatter)
+            path = joinpath(dir, "overlay.svg")
+            vsave(seamless(viridis) + stations, path)
+            drawn = shapes(path)
+            @test length(drawn.paints) == 5 && all(p -> p[1] == p[2], drawn.paints)
+            @test count("<linearGradient", drawn.svg) == 1
         end
     end
 end

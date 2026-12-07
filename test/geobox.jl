@@ -60,12 +60,13 @@ end
     # A map: its zoom, not an x/y selection.
     @test [p["name"] for p in to_vegalite(cells)["params"]] == ["aov_zoom_drag", "aov_zoom"]
 
-    # The own-colour seam stroke (aov-use §4a) shares the fill's scale and legend.
+    # The own-colour seam stroke (aov-use §4a) shares the fill's scale; the fill's
+    # colour bar is the only guide.
     seams = to_vegalite(data(vals) * mapping(:cell; color=:v, strokecolor=:v) * geobox(boxes) *
         visual(; strokeWidth=0.7, clip=true) * config(scales=scales(Color=(; colormap=:viridis, colorrange=(0.0, 6.0)))))
     @test seams["encoding"]["stroke"]["field"] == "v"
-    @test seams["encoding"]["stroke"]["legend"] isa Dict &&
-        seams["encoding"]["stroke"]["legend"] == seams["encoding"]["color"]["legend"]
+    @test haskey(seams["encoding"]["stroke"], "legend") && isnothing(seams["encoding"]["stroke"]["legend"]) &&
+        seams["encoding"]["color"]["legend"] isa Dict
     @test seams["encoding"]["color"]["scale"] ==
         Dict{String,Any}("scheme" => "viridis", "domain" => [0.0, 6.0], "clamp" => true)
     @test seams["encoding"]["stroke"]["scale"] == seams["encoding"]["color"]["scale"]

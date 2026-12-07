@@ -162,6 +162,30 @@
         // Two panels of nine cells each, beside the station points.
         edged('panels', await ready('panels'), step, step, 18);
 
+        // Under lines coloured by category, Vega-Lite resolves colour per layer.
+        // The cells keep one colour bar, beside the lines' two-entry legend, and
+        // their own-colour stroke (snag rendered-portfol-820ec3a2: it was drawn twice).
+        const overlay = await ready('overlay');
+        const guides = [];
+        (function walk(node) {
+            if (node.role === 'legend') (node.items || []).forEach(L => {
+                let gradient = false, symbols = 0;
+                (function inner(n) {
+                    if (n.role === 'legend-gradient') gradient = true;
+                    if (n.role === 'legend-symbol') symbols++;
+                    (n.items || []).forEach(inner);
+                })(L);
+                guides.push({gradient, symbols});
+            });
+            (node.items || []).forEach(walk);
+        })(overlay.scenegraph().root);
+        check(guides.filter(g => g.gradient).length === 1, 'overlay: expected one colour bar, got ' + JSON.stringify(guides));
+        check(guides.length === 2 && guides.some(g => !g.gradient && g.symbols === 2),
+            'overlay: expected the colour bar and the lines\' legend, got ' + JSON.stringify(guides));
+        const laid = edged('overlay', overlay, step, step, 9);
+        check(laid.every(c => c.stroke === c.fill && c.strokeWidth === 1.5),
+            'overlay: cells not stroked in their own colour: ' + JSON.stringify(laid.map(c => [c.fill, c.stroke])));
+
         // Raw rows replace raw rows: the cells follow the new grid.
         const update = await ready('update');
         AoV.updateData('update', window.AOV_UPDATE_ROWS);

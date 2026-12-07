@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.133
+
+- A continuous colour bar is drawn once when its fill has a stroke of the
+  same colour beside a layer coloured by category. Two strokes paint what
+  the fill paints: the stroke AoV gives heatmap cells so that no seams show
+  between them, and a `strokecolor=` on the `color=` column, as in a
+  seamless map (`mapping(:k; color=:v, strokecolor=:v)`). Vega-Lite drew a
+  second, identical colour bar for that stroke when the figure also had a
+  categorical colour, as in `mapping(x, y, :value) * visual(Heatmap) +
+  mapping(x, y; color=:kind) * visual(Lines)`, or a map with stations
+  coloured by kind. Such a stroke now draws no colour bar of its own
+  (`"legend": null` on its `stroke` encoding), and the figure looks as
+  before otherwise. A stroke that differs from its fill in anything but its
+  legend, or whose legend is written, keeps its own, and a categorical one
+  keeps the merged symbol legend (snag `rendered-portfol-820ec3a2`).
+
 ## 0.2.132
 
 - `presorted` keeps a categorical column in the order its rows bring the

@@ -3482,7 +3482,7 @@ _finish_vegalite!(spec, v) = _name_tables!(_record_summary!(_each_ribbon_view!(s
 # built (it gets x encodings of its own); every pass keeps what is set.
 _apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
 _apply_finish_defaults!(spec) = _apply_estimate_units!(_apply_tooltip_time!(_apply_interval_offset_order!(_apply_finish_defaults_inner!(spec))))
-_apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_domain_filters!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec))))))))))
+_apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_one_paint_guide!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_domain_filters!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec)))))))))))
 
 # Half a legend label's width. Vega expressions cannot measure text, so it counts
 # characters at 0.54 em each: about Arial's digits (0.556 em), and wide for `.`, `,`
@@ -3549,8 +3549,8 @@ the antialiasing, so each cell (a mark with the `aov-heatmap` style) is stroked 
 colour instead: the stroke reaches past its edge into the neighbour, which covers the seam.
 
 The stroke copies the unit's colour encoding as it stands after every scale override, raw
-encoding override and `lowclip`/`highclip` condition, so it paints what the fill paints;
-Vega-Lite merges the matching continuous guides into one colour bar. A
+encoding override and `lowclip`/`highclip` condition, so it paints what the fill paints and
+draws no guide of its own (`_one_paint_guide!`): the fill's colour bar is the only one. A
 `nan_color` reaches the stroke too, which Vega-Lite would otherwise drop with the cell. Only
 a continuous colour is stroked: a categorical one's legend selection dims a cell's fill and
 stroke alike, and their overlap would draw the lattice it removes. A unit is left as written
@@ -3600,6 +3600,35 @@ function _stroke_heatmap_unit!(unit::AbstractDict)
     enc["stroke"] = stroke
     true
 end
+
+"""A continuous stroke that paints what its unit's fill paints draws no guide of its own
+(`legend: null`), so the fill's colour bar is the only one: the heatmap seam stroke
+(`_heatmap_seams!`) and a `strokecolor=` on the `color=` column that differs from it in
+nothing else (aov-use §4a's seamless map). Vega-Lite merges two matching guides only when
+both reach one view's legends. A figure that also colours a layer by category has its colour
+resolved per layer, so the fill's guide stays in its own layer while the stroke's, the only
+stroke in the figure, goes to the shared one, and the colour bar was drawn twice (snag
+`rendered-portfol-820ec3a2`). A stroke whose legend is written, or that differs from the
+fill in anything but its legend, keeps its guide. A categorical one keeps the merged symbol
+legend, whose symbols draw both channels."""
+_one_paint_guide!(spec) = spec
+function _one_paint_guide!(spec::Dict)
+    enc = _as_dict(get(spec, "encoding", nothing))
+    if !isnothing(enc)
+        color, stroke = _as_dict(get(enc, "color", nothing)), _as_dict(get(enc, "stroke", nothing))
+        !isnothing(color) && !isnothing(stroke) && haskey(color, "field") && !haskey(stroke, "legend") &&
+            _color_kind(color) === :continuous && _paints_alike(color, stroke) && (stroke["legend"] = nothing)
+    end
+    for key in ("layer", "hconcat", "vconcat", "concat")
+        children = get(spec, key, nothing)
+        children isa AbstractVector && foreach(_one_paint_guide!, children)
+    end
+    _one_paint_guide!(get(spec, "spec", nothing))
+    spec
+end
+# Two colour encodings equal in every key but `legend`.
+_paints_alike(a::AbstractDict, b::AbstractDict) =
+    all(k -> k == "legend" || haskey(b, k) && b[k] == a[k], keys(a)) && all(k -> k == "legend" || haskey(a, k), keys(b))
 
 """
     add_select_filters!(spec, drawable, fields)

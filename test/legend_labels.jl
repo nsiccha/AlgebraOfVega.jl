@@ -61,11 +61,11 @@ end
     # A categorical colour has a symbol legend, and no legend key appears on it.
     @test !haskey(to_vegalite(data(rows(1.0, 2.0)) * mapping(:k; color=:g) * geoshape(geo))["encoding"]["color"], "legend")
 
-    # One colour bar: matching fill/stroke guides retain the same label fitting.
+    # One colour bar: the fill's fits its labels, and a stroke that paints what the
+    # fill paints draws none (`legend: null` stays).
     both = to_vegalite(data(rows(1.0, 2.0)) * mapping(:k; color=:v, strokecolor=:v) * geoshape(geo))
     @test dx_of(both["encoding"]["color"]) == fit
-    @test dx_of(both["encoding"]["stroke"]) == fit
-    @test both["encoding"]["stroke"]["legend"] == both["encoding"]["color"]["legend"]
+    @test haskey(both["encoding"]["stroke"], "legend") && isnothing(both["encoding"]["stroke"]["legend"])
 
     # A raw Vega-Lite Dict is the caller's spec.
     raw = Dict{String,Any}("mark" => "rect", "encoding" => Dict{String,Any}(
