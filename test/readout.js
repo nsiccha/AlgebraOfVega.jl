@@ -258,9 +258,11 @@
         check(same(got3, ['Start: 1', 'Mean change (nats): 20.4 (17.3–23.4)', 'Fitted change (nats): 19.85']),
             'one y title, two columns: ' + JSON.stringify(got3));
         // A line with a point overlay is read, and an area titled only by
-        // `axis.title` is that line's interval.
+        // `axis.title` is that line's interval: 241.1 (−1,208.7 – 698.3), a
+        // width of 1,907, at its hundreds (before snag `interval-tooltip-12d2eef3`,
+        // every digit of a width from 100 up: `241 (−1,209 – 698)`).
         got3 = await readLine('ro-overlay', 'x', 3, -3);
-        check(same(got3, ['Iteration: 3', 'Log density (nats): 241 (−1,209 – 698)']),
+        check(same(got3, ['Iteration: 3', 'Log density (nats): 200 (−1,200 – 700)']),
             'line with points over an area: ' + JSON.stringify(got3));
         got3 = await readLine('ro-scatterlines', 'hour', 11, 3);
         check(same(got3, ['Hour: 11', 'Added dose rate: 0.4096']), 'ScatterLines: ' + JSON.stringify(got3));
@@ -273,6 +275,11 @@
         // `color=direct("Model")` is a constant colour too: its legend entry names it.
         got3 = await readLine('ro-direct', 'hour', 11, 3);
         check(same(got3, ['Hour: 11', 'Model: 0.4096']), 'direct colour: ' + JSON.stringify(got3));
+        // Counts in German: the interval at the ten thousands its width sets,
+        // the observed value grouped (snag `interval-tooltip-12d2eef3`).
+        got3 = await readLine('ro-counts', 'datum', Date.UTC(2027, 7, 1), 3);
+        check(same(got3, ['2027-08-01', 'Prognose: 2.240.000 (1.960.000–2.550.000)', 'amtliche Statistik: 1.437.000']),
+            'counts in German: ' + JSON.stringify(got3));
 
         // A figure whose only line is passive gets no readout.
         await ready('ro-passive');

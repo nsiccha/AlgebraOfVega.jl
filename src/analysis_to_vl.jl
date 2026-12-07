@@ -180,16 +180,27 @@ end
 # number locale (`locale_config`). A Vega-Lite `calculate` writes it on each
 # layer that shows the tooltip, so it follows the rows the plot holds after
 # `update_data`. A bound below zero is set off by a spaced dash, `−0.2 (−0.9 – 0.4)`.
+# That digit's place is 10^e, e the width's decade less one, at any magnitude:
+# a width of 586,019 rounds to ten thousands, `2,240,000 (1,960,000–2,550,000)`,
+# halves away from zero; a place below 1 is that many decimals (at most 10),
+# and a zero width writes two. `+ 1e-12` keeps an exact power of ten in its own
+# decade (`log(1000) / LN10` is 2.9999999999999996). An estimate without both
+# bounds is written to four significant digits, grouped like the others.
+# LOCKSTEP: `_readoutText` in vendor/aov-runtime.js (the same arithmetic).
 const _ESTIMATE_FIELD = "__aov_estimate"
 function _estimate_expr(point, lo, hi)
     d(f) = "datum[" * _vl_json(string(f)) * "]"
     w = "(" * d(hi) * " - " * d(lo) * ")"
-    digits = "(" * w * " > 0 ? max(0, min(10, 1 - floor(log(" * w * ") / LN10))) : 2)"
-    fmt(f) = "format(" * d(f) * ", ',.' + " * digits * " + 'f')"
+    e = "(" * w * " > 0 && isFinite(" * w * ") ? floor(log(" * w * ") / LN10 + 1e-12) - 1 : -2)"
+    digits = "max(0, min(10, -" * e * "))"
+    place = "pow(10, " * e * ")"
+    rounded(f) = "(" * e * " > 0 ? (" * d(f) * " < 0 ? -1 : 1) * round(abs(" * d(f) * ") / " * place * ") * " *
+        place * " : " * d(f) * ")"
+    fmt(f) = "format(" * rounded(f) * ", ',.' + " * digits * " + 'f')"
     sep = "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? ' – ' : '–')"
     ok(f) = "isValid(" * d(f) * ")"
     ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? " * fmt(point) * " + ' (' + " * fmt(lo) * " + " * sep *
-        " + " * fmt(hi) * " + ')' : " * ok(point) * " ? format(" * d(point) * ", '.4~r') : ''"
+        " + " * fmt(hi) * " + ')' : " * ok(point) * " ? format(" * d(point) * ", ',.4~r') : ''"
 end
 _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal", "title" => title)
 # First among the layer's transforms: a coloured ribbon's group filter stays last
