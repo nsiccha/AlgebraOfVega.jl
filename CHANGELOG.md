@@ -15,6 +15,23 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.134
+
+- Heatmap cells are stroked in their own colour also when the colour scale
+  reads another layer's continuous colour. The stroke AoV gives heatmap cells
+  so that no seams show between them, and a `strokecolor=` on the `color=`
+  column, have a Vega-Lite scale of their own, which read only the cells'
+  column, while the cells' fill scale also read the other column: in
+  `mapping(x, y, :value) * visual(Heatmap) + mapping(x, y; color=:w) *
+  visual(Scatter)` the fill's domain spanned `value` and `w`, the stroke's
+  `value` alone, and every cell was outlined in another colour, a dark
+  lattice over the heatmap. Such a stroke's scale now reads the fill scale's
+  domain (`"domainRaw": {"expr": "domain('<fill scale>')"}` on its `stroke`
+  encoding), in layers, panels and `vconcat`, in `vdraw`, `vsave` and the
+  Vega-Lite JSON alike, and after the page re-draws a figure with a remapped
+  colour. A written `colorrange` and figures without another continuous
+  colour on the scale look as before (snag `heatmap-seam-str-266612f1`).
+
 ## 0.2.133
 
 - A continuous colour bar is drawn once when its fill has a stroke of the
