@@ -15,6 +15,20 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.129
+
+- A number without an interval in a hover, beside 0.2.128's intervals
+  (decision `0n8bisj`, whose recommendations the user left to AoV):
+  - an estimate whose bounds are missing at that point (the tooltip row, and
+    the readout of a series with a band) is written as `format_interval`
+    writes one, from 10,000 on at two significant digits in its unit:
+    `1,4 Mio.`, `263 Tsd.`, `1,0 Mio.` for 999,700. Before, `1.437.000`.
+  - in the readout, a line or point without any interval shows a whole number
+    exactly (`2.243.517`, before `2.244.000`) and any other value at four
+    significant digits, from 10,000 on in its unit (`2,238 Mio.`, before
+    `2.238.000`).
+  - below 10,000 both keep four significant digits, as before.
+
 ## 0.2.128
 
 - From 10,000 on, an estimate with its interval is written in the unit of its

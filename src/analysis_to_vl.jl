@@ -192,8 +192,13 @@ end
 # locale: `2.24M (1.96–2.55M)`, German `2,24 Mio. (1,96–2,55 Mio.)`, the unit
 # once on the estimate and once after the upper bound. The unit only moves the
 # decimal point: the digits are those the place above keeps. This is
-# HTMXObjects' `format_interval` default (user decision `028wwxo`); a value
-# without bounds stays in full, as a single number there does.
+# HTMXObjects' `format_interval` default (user decision `028wwxo`).
+#
+# An estimate whose bounds are missing at that row is written as
+# `format_interval` writes one: from 10,000 on, in its unit at two significant
+# digits that never cut a whole unit (`1.4M`, `263k`, German `1,4 Mio.`); a
+# rounding that reaches the next unit takes it (999,700 is `1.0M`). Below, it
+# keeps its four significant digits (decision `0n8bisj`, prong estimate).
 #
 # Vega expressions bind no names, so four calculates build it, each reading the
 # one before: the place's exponent e, the largest number rounded at it, the unit
@@ -206,13 +211,29 @@ const _ESTIMATE_PLACE = "__aov_estimate_place"
 const _ESTIMATE_SIZE = "__aov_estimate_size"
 const _ESTIMATE_UNIT = "__aov_estimate_unit"
 _datum_expr(f) = "datum[" * _vl_json(string(f)) * "]"
-function _estimate_place_expr(lo, hi)
+_valid_expr(f) = "isValid(" * _datum_expr(f) * ")"
+# The place: with both bounds, the width's decade less one; without them, the
+# place HTMXObjects' compact rounding (`_compact_round(v, ::_CompactDigits, u)`)
+# writes a lone estimate at: one below its decade, but no finer than its unit
+# 10^u0, and one place up after a carry (9,996,000 is `10M`); a carry into the
+# next unit (999,700) rounds at its own decade and is written with one decimal.
+function _estimate_place_expr(point, lo, hi)
     w = "(" * _datum_expr(hi) * " - " * _datum_expr(lo) * ")"
-    "(" * w * " > 0 && isFinite(" * w * ") ? max(-10, floor(log(" * w * ") / LN10 + 1e-12) - 1) : -2)"
+    a = "abs(" * _datum_expr(point) * ")"
+    d = "floor(log(" * a * ") / LN10 + 1e-12)"
+    u0 = "(" * d * " < 3 ? 0 : min(3 * floor(" * d * " / 3), 12))"
+    p0 = "min(" * d * " - 1, " * u0 * ")"
+    carry = "round(" * a * " / pow(10, " * p0 * ")) * pow(10, " * p0 * ") >= pow(10, " * d * " + 1)"
+    lone = "(" * carry * " && (" * d * " + 1) % 3 == 0 && " * d * " + 1 <= 12 ? " * d * " : " * carry * " && " *
+        p0 * " < " * u0 * " ? " * p0 * " + 1 : " * p0 * ")"
+    "(" * _valid_expr(lo) * " && " * _valid_expr(hi) * " ? (" * w * " > 0 && isFinite(" * w * ") ? max(-10, floor(log(" *
+        w * ") / LN10 + 1e-12) - 1) : -2) : " * _valid_expr(point) * " && " * a * " > 0 && isFinite(" * a * ") ? " *
+        lone * " : -2)"
 end
 function _estimate_size_expr(point, lo, hi)
     e = _datum_expr(_ESTIMATE_PLACE)
-    a = "max(abs(" * _datum_expr(point) * "), abs(" * _datum_expr(lo) * "), abs(" * _datum_expr(hi) * "))"
+    a = "(" * _valid_expr(lo) * " && " * _valid_expr(hi) * " ? max(abs(" * _datum_expr(point) * "), abs(" *
+        _datum_expr(lo) * "), abs(" * _datum_expr(hi) * ")) : abs(" * _datum_expr(point) * "))"
     "(" * e * " > 0 ? round(" * a * " / pow(10, " * e * ")) * pow(10, " * e * ") : round(" * a *
         " * pow(10, -" * e * ")) / pow(10, -" * e * "))"
 end
@@ -249,7 +270,8 @@ function _estimate_expr(point, lo, hi)
     ok(f) = "isValid(" * d(f) * ")"
     ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? (" * power * " > 0 ? " * worded(point) * " + ' (' + " *
         unit(lo) * " + " * sep * " + " * worded(hi) * " + ')' : " * full(point) * " + ' (' + " * full(lo) *
-        " + " * sep * " + " * full(hi) * " + ')') : " * ok(point) * " ? format(" * d(point) * ", ',.4~r') : ''"
+        " + " * sep * " + " * full(hi) * " + ')') : " * ok(point) * " ? (" * power * " > 0 ? " * worded(point) *
+        " : format(" * d(point) * ", ',.4~r')) : ''"
 end
 _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal", "title" => title)
 # First among the layer's transforms, in order: a coloured ribbon's group filter
@@ -258,7 +280,7 @@ _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" =
 function _push_estimate!(layer::Dict, point, lo, hi)
     t = get(layer, "transform", nothing)
     calcs = Any[Dict{String,Any}("calculate" => expr, "as" => as) for (expr, as) in (
-        (_estimate_place_expr(lo, hi), _ESTIMATE_PLACE), (_estimate_size_expr(point, lo, hi), _ESTIMATE_SIZE),
+        (_estimate_place_expr(point, lo, hi), _ESTIMATE_PLACE), (_estimate_size_expr(point, lo, hi), _ESTIMATE_SIZE),
         (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi), _ESTIMATE_FIELD))]
     t isa AbstractVector ? prepend!(t, calcs) : (layer["transform"] = calcs)
     layer
