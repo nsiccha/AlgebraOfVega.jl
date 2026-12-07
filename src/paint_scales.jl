@@ -242,14 +242,16 @@ function _tie_paint_scales!(spec::Dict)
     isempty(tied) && return spec
     fills, strokes = _vl_scales(spec, "color"), _vl_scales(spec, "stroke")
     (isnothing(fills) || isnothing(strokes)) && return spec
-    has(units, u) = any(v -> v === u, units)
-    seen = IdDict{Any,Bool}()
+    # Sets by identity, so the pass stays linear in the units.
+    candidates = IdDict{Any,Nothing}(u => nothing for u in tied)
+    seen = IdDict{Any,Nothing}()
     for unit in tied
         s, f = get(strokes.scales, unit, nothing), get(fills.scales, unit, nothing)
         (isnothing(s) || isnothing(f) || haskey(seen, s)) && continue
-        seen[s] = true
-        all(u -> has(tied, u) && get(fills.scales, u, nothing) === f, s.units) || continue
-        length(f.units) == length(s.units) && all(u -> has(s.units, u), f.units) && continue
+        seen[s] = nothing
+        all(u -> haskey(candidates, u) && get(fills.scales, u, nothing) === f, s.units) || continue
+        # Every unit of the stroke's scale draws on the fill's, so equal counts are equal sets.
+        length(f.units) == length(s.units) && continue
         _vl_scope_sees(fills.parents, f.scope, s.scope) || continue
         for u in s.units
             enc = u["encoding"]
