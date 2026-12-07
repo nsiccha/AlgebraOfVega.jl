@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.135
+
+- A single view drawn while its container offers no width (a hidden tab
+  panel, such as an HTMXObjects `tabset` panel not shown yet, or a closed
+  `<details>`) logs no Vega-Lite warning. Such a plot kept `width:
+  "container"` beside the padded autosize AoV gives single views, so the
+  page logged `WARN Width "container" only works well with autosize "fit"
+  or "fit-x".` once per embed, which fails a page check that allows no
+  console warnings, and the plot was drawn 0px wide. While hidden it is now
+  drawn at the same 400px fallback as a layered or faceted plot, and it
+  still fills its container as soon as the container is shown. A single
+  view in a container that shrink-wraps it (an `inline-block`) keeps that
+  400px fallback too, as a layered plot there does, where it was drawn at
+  whatever width Vega-Lite read from the wrapper.
+
 ## 0.2.134
 
 - Heatmap cells are stroked in their own colour also when the colour scale
