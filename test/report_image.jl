@@ -274,6 +274,7 @@ nothing said so. The test env loads no Makie backend, so this pins the image
 `sdraw` returns (`_static_img`) and that `alt` is `sdraw`'s own keyword.
 """
 @testitem "sdraw image alt text" tags=[:static, :markdown, :regression] begin
+    import AlgebraOfGraphics   # with Makie, loads the static path (AlgebraOfVegaMakieExt)
     using AlgebraOfVega
     html(x) = sprint(show, MIME"text/html"(), x)
     @test html(AlgebraOfVega._static_img("fig.png", "Karte der Kreise.")) ==
