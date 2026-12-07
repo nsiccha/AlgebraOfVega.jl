@@ -204,6 +204,19 @@ end
     end
 end
 
+@testitem "sdraw: a named table draws what the unnamed one draws" setup=[AoVStaticShapes, AoVNamedTablesFixtures] tags=[:static, :named_tables] begin
+    import Makie
+    using .AoVStaticShapes: plots_of
+    # The name is for the browser's datasets; Makie draws the table's rows.
+    drawn(spec, T) = [p[1][] for p in only(plots_of(sdraw!(Makie.Figure()[1, 1], spec), T))]
+    named = loss_figure(losses(4), events(2))
+    unnamed = data(losses(4)) * mapping(:step, :loss) * visual(Lines) +
+        data(events(2)) * mapping(:transition; text=:event) * visual(VLines; color=:ink)
+    for T in (Makie.Lines, Makie.VLines)
+        @test !isempty(drawn(named, T)) && drawn(named, T) == drawn(unnamed, T)
+    end
+end
+
 @testitem "data(table; name) in the browser: a page fills each table by its name" setup=[AoVNamedTablesFixtures, AoVBrowserServer] tags=[:named_tables, :browser] begin
     sized = config(width=300, height=120)
     plain_figure = data(losses()) * mapping(:step, :loss) * visual(Lines) * sized

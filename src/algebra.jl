@@ -147,9 +147,10 @@ Vega dataset, so a page replaces exactly its rows in the browser with
 in every layer and panel that draws it. Unnamed, only a figure's top-level
 table has a dataset name a page can know (`"source_0"`). A name starts with a
 letter and holds letters, digits, `_` and `-`; `source_<n>`, `data_<n>` and
-`aov_…` are Vega-Lite's and AoV's own. A table whose rows AoV computes in
-Julia (an interval or ribbon summary, a faceted `density()`, a faceted figure
-over different tables, the channel picker) cannot be named.
+`aov_…` are Vega-Lite's and AoV's own. A table whose drawn rows AoV computes
+in Julia cannot be named, where [`by_url`](@ref) is refused too: interval and
+ribbon analyses, a faceted or ridgeline `density()`, `cell_charts`, the channel
+picker, and a faceted figure that would merge it with other layers' rows.
 """
 data(df; name=nothing) = Layer(data = Columns(_named_table(Tables.columns(df), name)))
 data(p::Pregrouped; name=nothing) = isnothing(name) ? Layer(data = p) :

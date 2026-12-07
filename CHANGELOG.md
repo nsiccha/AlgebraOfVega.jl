@@ -34,10 +34,12 @@ failing at run time with a `MethodError`.
   names are an `ArgumentError`, and so are two different tables under one
   name in a figure or a `vconcat` stack.
 - A table whose drawn rows AoV computes in Julia cannot be named
-  (`ArgumentError`, naming `update_spec`): `pointinterval`, `lineribbon` and
-  `ribbon` (also with `bands=`), `density()` with `y=` or facets, the channel
-  picker (`auto_remap`), `cell_charts`, and a faceted figure that would merge
-  the named table with other layers' rows.
+  (`ArgumentError`, naming `update_spec`), where `by_url` is refused too:
+  `pointinterval`, `gradient_interval`, `dotinterval`, `lineribbon`/`ribbon`
+  (also with `bands=`), a faceted or ridgeline `density()`, `cell_charts`, the
+  channel picker (`auto_remap`), and a faceted figure that would merge the
+  named table with other layers' rows. `sdraw` draws a named table as it draws
+  the table.
 - In a figure that names a table, an unnamed table whose rows equal a named
   one's (typed-empty ones do) gets a dataset name of its own, `aov_table_…`,
   so Vega-Lite does not merge them. A figure without names lowers as before.
