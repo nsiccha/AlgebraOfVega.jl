@@ -353,7 +353,7 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
     coloured = !isnothing(src.color_field)
     (marked[] && !(coloured && isnothing(color[]))) || return false
     by = coloured ? _vl_field_name(color[]["field"]) : nothing
-    domain = coloured ? _ribbon_dodge_domain(Any[c.color for c in src.cells], get(color[], "sort", nothing)) : Any[]
+    domain = coloured ? _ribbon_dodge_domain(Any[c.color for c in src.cells], _encoded_sort(color[])) : Any[]
     span = _RIBBON_DODGE_SPAN * gap
     expr = _ribbon_dodge_expr(src.x_field, by, domain, span, kind)
     xscale = _dodged_x_scale(scale, alt, src, kind, span)
@@ -468,8 +468,10 @@ end
 
 # The colour groups in the colour scale's order: a sort array's values first,
 # in its order, then the rest ascending (Vega-Lite's order for a nominal field).
+# `"sort": null` (`presorted`, `_DataOrder`) keeps the order of the rows.
 function _ribbon_dodge_domain(colors, sort)
     present = unique(c for c in colors if !(isnothing(c) || ismissing(c)))
+    sort isa _DataOrder && return Any[present...]
     lead = sort isa AbstractVector ? [s for s in sort if s in present] : Any[]
     rest = [c for c in present if !(c in lead)]
     Any[lead..., (all(c -> c isa Real, rest) ? Base.sort(rest) : Base.sort(rest; by=string))...]

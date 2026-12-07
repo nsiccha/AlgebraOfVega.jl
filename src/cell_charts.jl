@@ -76,10 +76,12 @@ _cell_value_missing(v) = ismissing(v) || isnothing(v)
 _cell_value_missing(v::Number) = !isfinite(v)
 
 # The categories of the main layer in the order the chart draws them: a
-# `sorter`'s order, otherwise ascending as Vega-Lite sorts a nominal axis.
+# `sorter`'s order, the rows' own for `presorted` (`"sort": null`), otherwise
+# ascending as Vega-Lite sorts a nominal axis.
 function _cell_category_order(sel, cats)
-    order = _selector_sort(sel)
+    order = _encoding_sort(sel)
     present = unique(c for c in cats if !_cell_value_missing(c))
+    order isa _DataOrder && return Any[present...]
     if !isnothing(order)
         present_set, ordered_set = Set(present), Set(order)
         return Any[[c for c in order if c in present_set];

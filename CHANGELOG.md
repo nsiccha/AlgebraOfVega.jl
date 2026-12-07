@@ -15,6 +15,29 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.132
+
+- `presorted` keeps a categorical column in the order its rows bring the
+  values, as its docstring and AlgebraOfGraphics say: `mapping(:q50,
+  :parameter => presorted)` lowers to Vega-Lite's `"sort": null`, so `vdraw`
+  and `vsave` draw `mu`, `log_tau`, `theta[1]` in that order, also for rows a
+  page sends later (`AoV.updateData`, a table filled by name, `update_spec`),
+  and also when those rows only reorder the categories the plot already draws:
+  Vega keeps the place of a category that is in the data before and after one
+  update, so for such a plot the runtime empties the dataset in an update of
+  its own before it inserts the new rows (both before the browser paints).
+  This holds on plain marks, on the interval analyses (their category axis,
+  colour, dodge offset and marker), on `row`/`col`/`layout` facets, on a
+  ribbon's colour (also when rows bring a new colour group) and in cell
+  charts. A numeric column under `presorted` is categorical, as in
+  AlgebraOfGraphics. Before, the Vega path dropped `presorted` and Vega-Lite
+  sorted the values ascending; `sdraw` already kept the order.
+- A summary AoV computes from draws (an interval, a ribbon, a faceted density)
+  writes its groups in the order the rows bring them, no longer in hash order,
+  which differed between Julia versions. A figure without `presorted` draws
+  its categories as before, sorted by Vega-Lite; only the order of the lowered
+  rows changes.
+
 ## 0.2.131
 
 - In the browser (`vdraw`), the labels of a categorical x axis that
