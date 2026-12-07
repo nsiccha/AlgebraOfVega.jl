@@ -1446,16 +1446,19 @@ window.AoV = window.AoV || {
         var inner = (spec.spec && typeof spec.spec === 'object') ? spec.spec : null;
 
         // Collect partition fields from facet config AND sublayer
-        // row/column encodings. Deliberately NOT color: a missing color
-        // value renders as one null group, never an "undefined" panel,
-        // so replicating rows across color values only overpaints
-        // identical geometry.
+        // row/column encodings, and a wrapped (`layout=`) facet's one
+        // field: the operator's `facet.field` or an `encoding.facet`
+        // (snag a-wrapped-facet-b4224030). Deliberately NOT color: a
+        // missing color value renders as one null group, never an
+        // "undefined" panel, so replicating rows across color values only
+        // overpaints identical geometry.
         var fields = [], self = this;
         var pushField = function(f) {
             var name = f && self._fieldName(f.field);
             if (name && fields.indexOf(name) === -1) fields.push(name);
         };
-        if (spec.facet) { pushField(spec.facet.row); pushField(spec.facet.column); }
+        if (spec.facet) { pushField(spec.facet); pushField(spec.facet.row); pushField(spec.facet.column); }
+        if (spec.encoding) pushField(spec.encoding.facet);
         if (spec.hconcat) {
             spec.hconcat.forEach(function(child) {
                 if (!child) return;
@@ -1469,7 +1472,7 @@ window.AoV = window.AoV || {
         var layers = inner && inner.layer ? inner.layer : (spec.layer || null);
         if (layers) {
             layers.forEach(function(l) {
-                if (l && l.encoding) { pushField(l.encoding.row); pushField(l.encoding.column); }
+                if (l && l.encoding) { pushField(l.encoding.row); pushField(l.encoding.column); pushField(l.encoding.facet); }
             });
         }
         if (!fields.length) return spec;

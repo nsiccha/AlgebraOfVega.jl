@@ -19,7 +19,9 @@ end
     _facet_fields(vl::Dict)
 
 Return the list of partition field names declared on a Vega-Lite spec via
-`facet.row/column`, top-level `encoding.row/column`, or sublayer `encoding.row/column`.
+`facet.row/column`, top-level `encoding.row/column`, or sublayer `encoding.row/column`,
+and a wrapped `layout=` facet's field (the operator's `facet.field`, or an
+`encoding.facet` channel).
 """
 # Push the `field` key from a Dict-shaped channel encoding, if present.
 _push_field!(args...) = nothing
@@ -39,6 +41,12 @@ function _facet_fields(vl::Dict)
     fields = String[]
     _push_channel_fields!(fields, get(vl, "facet", nothing), ("row", "column"))
     _push_channel_fields!(fields, get(vl, "encoding", nothing), ("row", "column"))
+    # A wrap facet partitions by one field: rows without it (a reference
+    # `VLines` that has no panel column) went into an "undefined" panel of
+    # their own and were drawn in none of the others (snag
+    # `a-wrapped-facet-b4224030`).
+    wrap = _wrap_facet(vl)
+    isnothing(wrap) || _push_field!(fields, wrap)
     # Per-column-Y concat: every child facet view carries the headerless
     # column facet (beside its column filter) and any row facet, and its
     # sublayers the encodings, so collect each child's fields too — a layer
@@ -64,7 +72,7 @@ function _facet_fields(vl::Dict)
             # Deliberately NOT "color": a missing color value renders as one
             # null group, never an "undefined" panel, so replicating rows
             # across color values only overpaints identical geometry.
-            _push_channel_fields!(fields, get(l, "encoding", nothing), ("row", "column"))
+            _push_channel_fields!(fields, get(l, "encoding", nothing), ("row", "column", "facet"))
         end
     end
     unique(fields)

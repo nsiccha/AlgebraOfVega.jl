@@ -13,6 +13,11 @@ function to_html(spec; id=nothing, width=nothing, height=nothing,
     !isnothing(width) && (vl["width"] = width)
     !isnothing(height) && (vl["height"] = height)
     id = _sanitize_id(something(id, "vega-" * string(abs(hash(_vl_json(vl))), base=16)))
+    # A layer without a facet field (a reference `VLines` with no panel column)
+    # is drawn in every panel, as `to_node` draws it; this bare page has no
+    # runtime to do it, so before, it drew an extra "undefined" panel (snag
+    # `a-wrapped-facet-b4224030`). Writes copies only (`_as_vl_dict` is shallow).
+    _broadcast_cross_source_layers!(vl)
     json = _vl_json(vl)
     scripts = join((sprint(show, MIME"text/html"(), n)
         for n in _vega_script_nodes(; source, base)), "\n")

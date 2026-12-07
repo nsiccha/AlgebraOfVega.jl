@@ -90,7 +90,7 @@ end
 function _vsave_render(vl, path::AbstractString, cmd::Cmd)
     mktempdir() do dir
         input = joinpath(dir, "figure.vl.json")
-        write(input, _vl_json(_vsave_inline_data(_vsave_aspect(_without_ribbon_view(vl)))))
+        write(input, _vl_json(_vsave_broadcast(_vsave_inline_data(_vsave_aspect(_without_ribbon_view(vl))))))
         err = IOBuffer()
         success(pipeline(`$cmd --input $input --output $path`; stdout=devnull, stderr=err)) ||
             error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err)))
@@ -155,6 +155,14 @@ end
 # geometry; data: URLs and other schemes stay. The walk copies the objects on its
 # way and never writes into the lowered spec, which `to_vegalite(::Dict)` returns
 # as the caller's own Dict; inline `values` payloads are shared, not walked.
+# A layer without a facet field (a reference `VLines` with no panel column) is
+# drawn in every panel, as the page draws it (`_broadcast_cross_source_layers!`,
+# which `to_node` runs on every embed). Before, a file drew it in an extra
+# "undefined" panel (snag `a-wrapped-facet-b4224030`). `_vsave_inline_data`
+# returns fresh Dicts, so the broadcast writes into no caller's spec.
+_vsave_broadcast(vl) = vl
+_vsave_broadcast(vl::Dict) = _broadcast_cross_source_layers!(vl)
+
 _vsave_inline_data(x) = x
 _vsave_inline_data(v::AbstractVector) = Any[_vsave_inline_data(e) for e in v]
 function _vsave_inline_data(d::AbstractDict)
