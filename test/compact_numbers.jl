@@ -31,7 +31,10 @@ end
 # bound (AoV writes `−5 (−8 – −2)`, HTMXObjects `-5 (-8 to -2)` in English and
 # `−5 (−8 bis −2)` in German), a width of zero (AoV two decimals), an infinite
 # bound and a number below 10⁻⁴ or from 10¹⁶ up (AoV in full, HTMXObjects `∞`
-# and powers of ten), and decimal halves (AoV rounds the binary value).
+# and powers of ten), and decimal halves (AoV rounds the binary value). An
+# estimate whose bounds are missing is compared from 10,000 on, where both write
+# it in its unit; below, AoV keeps four significant digits where HTMXObjects
+# writes every digit, and from 10¹⁵ AoV's four digits where it writes all.
 @testitem "hover estimates are written as format_interval writes them" tags=[:tooltips, :browser, :locale] begin
     using AlgebraOfVega, JSON, HTMXObjects
     import AlgebraOfGraphics
@@ -46,9 +49,17 @@ end
             (1.234, 1.1, 1.38), (5.55, 5.49, 5.62), (3.14159, 3.14101, 3.14222))
         rows = [(site="g$(k)_$i", q50=a * 10.0^k, q025=b * 10.0^k, q975=c * 10.0^k)
             for k in -3:13 for (i, (a, b, c)) in enumerate(shapes)]
+        # Estimates whose bounds are missing, from 10,000 on (decision
+        # `0n8bisj`): two significant digits in the unit, carries into the next
+        # digit (9,996,000 is 10M) and the next unit (999,700 is 1.0M).
+        mants = (1.437, 2.243517, 9.996, 9.9997, 9.4, 1.0, 5.55, 2.63456, 7.64, 9.995)
+        append!(rows, [(site="l$(k)_$i", q50=m * 10.0^k, q025=NaN, q975=NaN)
+            for k in 4:13 for (i, m) in enumerate(mants)])
+        append!(rows, [(site="l_$i", q50=x, q025=NaN, q975=NaN)
+            for (i, x) in enumerate((9996.0, 9999.7, 999_700.0, 999_400.0, 99_960.0, 9_996_000.0))])
         grid = data((; site=getindex.(rows, :site), q50=getindex.(rows, :q50), q025=getindex.(rows, :q025),
                 q975=getindex.(rows, :q975))) *
-            mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=900)
+            mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=1400)
         mktempdir(prefix="kb-compact-numbers-") do dir
             page = [vdraw(grid; id="cn-en"), vdraw(grid * locale_config(:de); id="cn-de")]
             head = join(html(n) for n in vega_head(; source=:inline))
@@ -61,7 +72,8 @@ end
                     (function walk(it) {
                         const d = it.datum;
                         if (d && d.__aov_estimate !== undefined && d.site !== undefined)
-                            got[d.site] = [d.__aov_estimate, AoV._readoutText(view, {median: d.q50, lo: d.q025, hi: d.q975}, words)];
+                            got[d.site] = [d.__aov_estimate, AoV._readoutText(view, d.q025 === null || d.q025 === undefined || isNaN(d.q025) ?
+                                {median: d.q50, lo: null, hi: null, banded: true} : {median: d.q50, lo: d.q025, hi: d.q975}, words)];
                         (it.items || []).forEach(walk);
                     })(view.scenegraph().root);
                     out[id] = got;

@@ -92,7 +92,9 @@ end
             # the unit of the largest number (todo `0qd62tu`; before,
             # `2.240.000 (1.960.000–2.550.000)`). `decade`: a width of exactly
             # 1,000 rounds to hundreds. `half`: halves away from zero. `lone`: no
-            # bounds, four significant digits, grouped, in full. `k22`, `k224`,
+            # bounds, from 10,000 on two significant digits in its unit, as
+            # `format_interval` writes it (decision `0n8bisj`; before, four
+            # significant digits in full, `1,437,000`). `k22`, `k224`,
             # `bn`, `tn`: thousands to trillions. `carry`: its upper bound rounds
             # up to 1,000,000, so all three take millions. `under`: the largest
             # rounds to 9,940, below 10,000, and stays in full.
@@ -161,8 +163,8 @@ end
                 @test r["te-hand"]["wide"] == "139,2 (134,8–144,4)"
                 @test r["te-en"]["decade"] == "1,200 (1,000–2,000)"
                 @test r["te-en"]["half"] == "−2,300 (−2,500 – −1,500)"
-                @test r["te-en"]["lone"] == "1,437,000"
-                @test r["te-de"]["lone"] == "1.437.000"
+                @test r["te-en"]["lone"] == "1.4M"
+                @test r["te-de"]["lone"] == "1,4\u00a0Mio."
                 @test r["te-en"]["k22"] == "22k (13–34k)"
                 @test r["te-de"]["k22"] == "22 Tsd. (13–34 Tsd.)"
                 @test r["te-en"]["k224"] == "22.4k (21.5–23.3k)"
