@@ -186,32 +186,106 @@ end
 # and a zero width writes two. `+ 1e-12` keeps an exact power of ten in its own
 # decade (`log(1000) / LN10` is 2.9999999999999996). An estimate without both
 # bounds is written to four significant digits, grouped like the others.
+#
+# From 10,000 on, counted once rounded, the three numbers are written in the
+# unit of the largest, thousands to trillions, in the words of the plot's
+# locale: `2.24M (1.96–2.55M)`, German `2,24 Mio. (1,96–2,55 Mio.)`, the unit
+# once on the estimate and once after the upper bound. The unit only moves the
+# decimal point: the digits are those the place above keeps. This is
+# HTMXObjects' `format_interval` default (user decision `028wwxo`); a value
+# without bounds stays in full, as a single number there does.
+#
+# Vega expressions bind no names, so four calculates build it, each reading the
+# one before: the place's exponent e, the largest number rounded at it, the unit
+# (`[power, before, after]`, `[0, '', '']` in full) and the text. Only the unit
+# depends on the locale; `_apply_estimate_units!` writes it once the spec's
+# config is final, the English words standing until then.
 # LOCKSTEP: `_readoutText` in vendor/aov-runtime.js (the same arithmetic).
 const _ESTIMATE_FIELD = "__aov_estimate"
+const _ESTIMATE_PLACE = "__aov_estimate_place"
+const _ESTIMATE_SIZE = "__aov_estimate_size"
+const _ESTIMATE_UNIT = "__aov_estimate_unit"
+_datum_expr(f) = "datum[" * _vl_json(string(f)) * "]"
+function _estimate_place_expr(lo, hi)
+    w = "(" * _datum_expr(hi) * " - " * _datum_expr(lo) * ")"
+    "(" * w * " > 0 && isFinite(" * w * ") ? max(-10, floor(log(" * w * ") / LN10 + 1e-12) - 1) : -2)"
+end
+function _estimate_size_expr(point, lo, hi)
+    e = _datum_expr(_ESTIMATE_PLACE)
+    a = "max(abs(" * _datum_expr(point) * "), abs(" * _datum_expr(lo) * "), abs(" * _datum_expr(hi) * "))"
+    "(" * e * " > 0 ? round(" * a * " / pow(10, " * e * ")) * pow(10, " * e * ") : round(" * a *
+        " * pow(10, -" * e * ")) / pow(10, -" * e * "))"
+end
+function _estimate_unit_expr(words)
+    full = "[0, '', '']"
+    isnothing(words) && return full
+    s = _datum_expr(_ESTIMATE_SIZE)
+    k = "floor(log(" * s * ") / LN10 + 1e-12)"
+    # Thousands innermost, so the test for trillions comes first.
+    picks = foldl(_COMPACT_UNITS; init=full) do rest, (power, key)
+        before, after = _compact_template(words, key)
+        k * " >= " * string(power) * " ? [" * string(power) * ", " * _vl_json(before) * ", " * _vl_json(after) *
+            "] : " * rest
+    end
+    from = get(words, "from", nothing)
+    from isa Real || throw(ArgumentError("config.locale.compact.from must be a number, such as 10000; got $(repr(from))"))
+    "isFinite(" * s * ") && " * s * " >= " * _vl_json(from) * " && " * s * " < 1e15 ? (" * picks * ") : " * full
+end
 function _estimate_expr(point, lo, hi)
-    d(f) = "datum[" * _vl_json(string(f)) * "]"
-    w = "(" * d(hi) * " - " * d(lo) * ")"
-    e = "(" * w * " > 0 && isFinite(" * w * ") ? floor(log(" * w * ") / LN10 + 1e-12) - 1 : -2)"
-    digits = "max(0, min(10, -" * e * "))"
-    place = "pow(10, " * e * ")"
-    rounded(f) = "(" * e * " > 0 ? (" * d(f) * " < 0 ? -1 : 1) * round(abs(" * d(f) * ") / " * place * ") * " *
-        place * " : " * d(f) * ")"
-    fmt(f) = "format(" * rounded(f) * ", ',.' + " * digits * " + 'f')"
+    d = _datum_expr
+    e, u = d(_ESTIMATE_PLACE), d(_ESTIMATE_UNIT)
+    power, before, after = u * "[0]", u * "[1]", u * "[2]"
+    # In full: rounded at the place, with its decimals.
+    rounded(f) = "(" * e * " > 0 ? (" * d(f) * " < 0 ? -1 : 1) * round(abs(" * d(f) * ") / pow(10, " * e *
+        ")) * pow(10, " * e * ") : " * d(f) * ")"
+    full(f) = "format(" * rounded(f) * ", ',.' + max(0, min(10, -" * e * ")) + 'f')"
+    # In the unit 10^power: the digits down to the place, the point moved.
+    digits(f) = "(" * e * " > 0 ? round(abs(" * d(f) * ") / pow(10, " * e * ")) : round(abs(" * d(f) *
+        ") * pow(10, -" * e * ")))"
+    unit(f) = "format((" * d(f) * " < 0 ? -1 : 1) * " * digits(f) * " * pow(10, " * e * " - " * power *
+        "), ',.' + max(0, " * power * " - " * e * ") + 'f')"
+    worded(f) = before * " + " * unit(f) * " + " * after
     sep = "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? ' – ' : '–')"
     ok(f) = "isValid(" * d(f) * ")"
-    ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? " * fmt(point) * " + ' (' + " * fmt(lo) * " + " * sep *
-        " + " * fmt(hi) * " + ')' : " * ok(point) * " ? format(" * d(point) * ", ',.4~r') : ''"
+    ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? (" * power * " > 0 ? " * worded(point) * " + ' (' + " *
+        unit(lo) * " + " * sep * " + " * worded(hi) * " + ')' : " * full(point) * " + ' (' + " * full(lo) *
+        " + " * sep * " + " * full(hi) * " + ')') : " * ok(point) * " ? format(" * d(point) * ", ',.4~r') : ''"
 end
 _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal", "title" => title)
-# First among the layer's transforms: a coloured ribbon's group filter stays last
-# (the runtime finds it there, `_regroupRibbons`), and a facet merge's `__src`
-# filter goes in front.
+# First among the layer's transforms, in order: a coloured ribbon's group filter
+# stays last (the runtime finds it there, `_regroupRibbons`), and a facet merge's
+# `__src` filter goes in front.
 function _push_estimate!(layer::Dict, point, lo, hi)
     t = get(layer, "transform", nothing)
-    calc = Dict{String,Any}("calculate" => _estimate_expr(point, lo, hi), "as" => _ESTIMATE_FIELD)
-    t isa AbstractVector ? pushfirst!(t, calc) : (layer["transform"] = Any[calc])
+    calcs = Any[Dict{String,Any}("calculate" => expr, "as" => as) for (expr, as) in (
+        (_estimate_place_expr(lo, hi), _ESTIMATE_PLACE), (_estimate_size_expr(point, lo, hi), _ESTIMATE_SIZE),
+        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi), _ESTIMATE_FIELD))]
+    t isa AbstractVector ? prepend!(t, calcs) : (layer["transform"] = calcs)
     layer
 end
+
+# The tooltip row's unit in the words of the spec's locale (`_spec_compact_words`),
+# on every layer that writes one; a finishing pass, since a locale composed onto
+# the figure (`locale_config`) is only in the spec's config once it is lowered.
+# Each ribbon drawing reads its own config (`_each_ribbon_view!`), so the walk
+# leaves `_aov` alone.
+function _apply_estimate_units!(spec::Dict)
+    words = _spec_compact_words(spec)
+    words == _COMPACT_WORDS[:en] && return spec
+    expr = _estimate_unit_expr(words)
+    walk(n::AbstractDict) = if get(n, "as", nothing) == _ESTIMATE_UNIT && haskey(n, "calculate")
+        n["calculate"] = expr
+    else
+        for (k, v) in n
+            k == "_aov" || walk(v)
+        end
+    end
+    walk(v::AbstractVector) = foreach(walk, v)
+    walk(_) = nothing
+    walk(spec)
+    spec
+end
+_apply_estimate_units!(spec) = spec
 _interval_estimate(point_field, probs) =
     (point_field, _vl_prob_field("lo", maximum(probs)), _vl_prob_field("hi", maximum(probs)))
 

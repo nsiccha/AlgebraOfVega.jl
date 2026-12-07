@@ -29,6 +29,8 @@ end
             @test bytes2hex(sha256(bytes)) == hashes[(package, name)]
             expected[kind] = JSON.parse(String(bytes); dicttype=Dict{String,Any})
         end
+        # The units an estimate's interval is written in (test/compact_numbers.jl).
+        expected["compact"] = AlgebraOfVega._COMPACT_WORDS[lang]
         cfg = locale_config(lang)
         @test cfg isa AlgebraOfVega.Config
         for interactive in (true, false)
