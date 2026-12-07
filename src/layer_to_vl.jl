@@ -979,11 +979,25 @@ end
 # are likewise not merged when every layer draws them: the merged rows would
 # carry a `__src` the browser's columns lack. The shared dataset is the
 # facet's data, as an address is.
+#
+# A table a page names (`data(table; name)`, src/named_tables.jl) is the same:
+# the facet's data when every layer draws it, and refused beside layers with
+# other rows, since the merge would leave no dataset of that name.
 _url_data(d) = d isa AbstractDict && haskey(d, "url") && !haskey(d, "values")
 _bound_data(d) = d isa AbstractDict && !isnothing(_bound_record(get(d, "values", nothing)))
+_named_data(d) = d isa AbstractDict && haskey(d, "name")
 function _facet_address(shared_data, layer_specs)
     datasets = Any[get(ls, "data", shared_data) for ls in layer_specs]
     _bound_data(shared_data) && all(d -> d === shared_data, datasets) && return shared_data
+    if !any(_url_data, datasets) && any(_named_data, datasets)
+        _named_data(shared_data) && all(d -> d === shared_data || isequal(d, shared_data), datasets) &&
+            return shared_data
+        names = unique(d["name"] for d in datasets if _named_data(d))
+        throw(ArgumentError("A faceted figure draws all its layers from one dataset, so AoV merges its layers' " *
+            "tables into one in Julia, and the table named $(join(("\"$n\"" for n in names), " and ")) would " *
+            "no longer be a dataset a page can fill. Give every layer that one named table, or leave the " *
+            "tables unnamed and refresh the figure with `update_spec(id, spec)`."))
+    end
     any(_url_data, datasets) || return nothing
     first_url = datasets[findfirst(_url_data, datasets)]
     all(d -> _url_data(d) && d == first_url, datasets) && return first_url

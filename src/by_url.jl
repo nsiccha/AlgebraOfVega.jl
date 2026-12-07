@@ -93,9 +93,11 @@ _is_by_url(t) = t isa AddressedColumns
 
 # A path that writes rows AoV computes in Julia refuses a table read from an
 # address: those rows are not the ones the address serves. `why` says what
-# computes them; `fix` what to write instead.
+# computes them; `fix` what to write instead. It refuses a named table too
+# (`data(table; name)`, src/named_tables.jl): its name would label those rows.
 function _refuse_by_url(table, why::AbstractString;
         fix::AbstractString="Pass this layer its table without `by_url`; its rows are then written into the plot.")
+    _refuse_named(table, why)
     _is_by_url(table) || return table
     throw(ArgumentError("$why, so they cannot be read from \"$(_by_url_address(table))\". $fix"))
 end

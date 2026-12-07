@@ -1822,7 +1822,7 @@ window.AoV = window.AoV || {
             var mapping = this._pickers[id] ? this._pickers[id]() : this._mappings[id];
             shown = (mapping && this._remappedSpec(id, mapping)) || pristine;
         }
-        var live = (this._liveRows[id] || {}).source_0;
+        var live = (this._liveRows[id] || {})[this._topDataset(pristine)];
         if (live) shown = this._withRibbonGroups(shown, live) || shown;
         this._embed(id, shown, this._embedOpts[id], true);
         this._origSpecs[id] = pristine;
@@ -3608,11 +3608,11 @@ window.AoV = window.AoV || {
         this._pending[id].push(fn);
     },
 
-    updateData: function(id, data, name) {
-        name = name || 'source_0';
+    updateData: function(id, data, given) {
         data = this._rowsFromColumns(data);
         var self = this;
         this.whenReady(id, function(view) {
+            var name = self._datasetName(id, given);
             if (self._refuseFramed('updateData', id) ||
                     self._refuseRawRows('updateData', id, view, name, data)) return;
             self._applyRows(id, view, name, data,
@@ -3620,11 +3620,11 @@ window.AoV = window.AoV || {
         });
     },
 
-    appendData: function(id, data, name, maxRows) {
-        name = name || 'source_0';
+    appendData: function(id, data, given, maxRows) {
         data = this._rowsFromColumns(data);
         var self = this;
         this.whenReady(id, function(view) {
+            var name = self._datasetName(id, given);
             if (self._refuseFramed('appendData', id) ||
                     self._refuseRawRows('appendData', id, view, name, data)) return;
             var rows = self._currentRows(id, name).concat(data);
@@ -3729,11 +3729,11 @@ window.AoV = window.AoV || {
     _hasKeyFields: function(row, fields) {
         return fields.every(function(f) { return Object.prototype.hasOwnProperty.call(row, f); });
     },
-    replaceData: function(id, data, key, name) {
-        name = name || 'source_0';
+    replaceData: function(id, data, key, given) {
         data = this._rowsFromColumns(data);
         var self = this, fields = [].concat(key);
         this.whenReady(id, function(view) {
+            var name = self._datasetName(id, given);
             if (self._refuseFramed('replaceData', id) ||
                     self._refuseRawRows('replaceData', id, view, name, data)) return;
             var keys = new Set(data.map(function(r) { return self._keyToken(r, fields); }));
@@ -3749,10 +3749,10 @@ window.AoV = window.AoV || {
     // Remove one explicitly named group without shipping replacement rows.
     // A missing key field is an error instead of a silent no-op (which would
     // be easy to mistake for a successful removal from a lowered dataset).
-    removeData: function(id, values, key, name) {
-        name = name || 'source_0';
+    removeData: function(id, values, key, given) {
         var self = this, fields = [].concat(key), token = JSON.stringify(values);
         this.whenReady(id, function(view) {
+            var name = self._datasetName(id, given);
             if (self._refuseFramed('removeData', id)) return;
             var current = self._currentRows(id, name);
             if (current.length && !current.some(function(r) { return self._hasKeyFields(r, fields); })) {
@@ -3767,6 +3767,22 @@ window.AoV = window.AoV || {
             self._applyRows(id, view, name, current.filter(function(r) { return !removed(r); }),
                 vega.changeset().remove(removed));
         });
+    },
+
+    // The name of a spec's top-level dataset: the name a page gave its table
+    // (`data(table; name)`), else Vega-Lite's own `source_0`.
+    _topDataset: function(spec) {
+        var d = spec && spec.data;
+        return (d && typeof d.name === 'string' && d.name) || 'source_0';
+    },
+    // The dataset a data operation addresses. No name, or `source_0`, is
+    // the figure's top-level table under whatever name it carries: one a
+    // page gave it, or one AoV gave an unnamed table whose rows equal a
+    // named table's, so that Vega-Lite keeps the two apart (`_name_tables!`
+    // in src/named_tables.jl). Vega-Lite's `source_0` is then another table.
+    _datasetName: function(id, name) {
+        if (name && name !== 'source_0') return name;
+        return this._topDataset((this._cur[id] || {}).spec);
     },
 
     // A dataset's rows as the plot shows them: those a data operation set,
@@ -3795,10 +3811,10 @@ window.AoV = window.AoV || {
     // `_lr_proto` template layers instead. Rows that bring a group with no
     // layers would not be drawn, so re-embed with layers for the groups of
     // the rows. Returns whether it did. Such layers read the plot's
-    // top-level rows, the `source_0` dataset.
+    // top-level rows, the `source_0` dataset (or the name a page gave it).
     _regroupRibbons: function(id, name) {
         var cur = this._cur[id];
-        if (name !== 'source_0' || !cur) return false;
+        if (!cur || name !== this._topDataset(cur.spec)) return false;
         var rows = this._currentRows(id, name);
         var spec = this._withRibbonGroups(cur.spec, rows);
         if (!spec) { this._warnUngrownRibbons(id, cur.spec, rows); return false; }
@@ -8416,7 +8432,7 @@ window.AoV = window.AoV || {
         var spec = this._remappedSpec(id, mapping);
         if (!spec) return;
         // Ribbon groups that rows sent since the first render brought.
-        var live = (this._liveRows[id] || {}).source_0;
+        var live = (this._liveRows[id] || {})[this._topDataset(this._origSpecs[id] || spec)];
         if (live) spec = this._withRibbonGroups(spec, live) || spec;
         var kept = Object.assign({}, mapping);
         delete kept._comboData;
