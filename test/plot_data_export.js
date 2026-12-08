@@ -77,7 +77,8 @@
 
     try {
         for (const id of ['x-map', 'x-coloured', 'x-outline', 'x-two', 'x-labelled', 'x-one', 'x-facet', 'x-sparse',
-                          'x-many', 'x-plain', 'x-change', 'x-bands', 'x-named', 'x-named-labelled',
+                          'x-many', 'x-plain', 'x-change', 'x-bands', 'x-draws-interval', 'x-draws-ribbon',
+                          'x-named', 'x-named-labelled',
                           'x-counted', 'x-names-line', 'x-all-context', 'x-facet-line']) await ready(id);
 
         // The reported map: its values are the last layer's, in a table of their own.
@@ -234,6 +235,20 @@
         same(counts(files), [2], 'bands: the sent rows');
         same(files[0].header.slice(0, given.length), given, 'bands: the sent rows\' column order');
         agree('x-bands', files, 'bands');
+
+        // Summaries computed from raw draws (todo `076s2fg`): the keys as mapped,
+        // the estimate, then each interval's lower and upper bound, on every
+        // Julia version, in the file and in the pane alike.
+        files = csvOf('x-draws-interval');
+        same(files.map(f => f.header), [['parameter', 'method', '__point__', 'lo_0_9_', 'hi_0_9_', 'lo_0_5_', 'hi_0_5_']],
+            'draws interval: the summary\'s columns');
+        same(counts(files), [4], 'draws interval: a row per parameter and method');
+        agree('x-draws-interval', files, 'draws interval');
+        files = csvOf('x-draws-ribbon');
+        same(files.map(f => f.header), [['t', 'g', '__median__', 'lo_0_9_', 'hi_0_9_', 'lo_0_5_', 'hi_0_5_']],
+            'draws ribbon: the summary\'s columns');
+        same(counts(files), [8], 'draws ribbon: a row per x and colour');
+        agree('x-draws-ribbon', files, 'draws ribbon');
 
         // Co-report e3a4661b: a table the page named (`data(rows; name)`) is headed
         // by its name, in its entry, its file and the pane; an unnamed one keeps

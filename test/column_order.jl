@@ -81,3 +81,72 @@ end
     @test all(r -> r["g"] == "b", marked)
     @test all(r -> collect(keys(r))[1:5] == ["x", "m", "lo", "hi", "g"], marked)
 end
+
+# Rows AoV computes itself have no given order to keep, so each builder writes
+# them in a reader's: the keys as mapped (position, colour, facets), the
+# estimate, then each interval's lower and upper bound, and a helper such as
+# `__single_x__` after them. They were `Dict`s, so ⬇ CSV and "Show data" listed
+# them in hash order, which differs between Julia 1.10 and 1.13 (todo `076s2fg`,
+# after snag export-column-or-b0b632be).
+@testitem "computed summaries write a reader's column order" tags=[:unit, :translation, :regression] begin
+    using AlgebraOfVega
+    import AlgebraOfGraphics
+    # The first row's columns of every dataset a lowered figure holds.
+    function columns_of(fig)
+        out = Vector{String}[]
+        walk(x) = if x isa AbstractDict
+            v = get(x, "values", nothing)
+            v isa AbstractVector && !isempty(v) && first(v) isa AbstractDict && push!(out, collect(keys(first(v))))
+            foreach(walk, values(x))
+        elseif x isa AbstractVector
+            foreach(walk, x)
+        end
+        walk(to_vegalite(fig))
+        out
+    end
+    has(fig, cols) = cols in columns_of(fig)
+
+    draws = (; parameter=repeat(["mu", "tau"]; inner=40), method=repeat(["z", "b"]; outer=40),
+        value=collect(range(-1.0, 1.0; length=80)))
+    @test has(data(draws) * mapping(:value; y=:parameter, color=:method) * pointinterval(probs=[0.9, 0.5]),
+        ["parameter", "method", "__point__", "lo_0_9_", "hi_0_9_", "lo_0_5_", "hi_0_5_"])
+    dots = data(draws) * mapping(:value; y=:parameter, color=:method) * dotinterval()
+    @test has(dots, ["parameter", "method", "quantile"])
+    @test has(dots, ["parameter", "method", "__point__", "lo_0_95_", "hi_0_95_", "lo_0_5_", "hi_0_5_"])
+    @test has(data(draws) * mapping(:value; col=:parameter) * density(), ["parameter", "val", "dens"])
+
+    # A ribbon over draws; with a colour group at a single x, its mark comes last.
+    ts = (; t=repeat(1.0:4.0; outer=20), y=collect(range(0.0, 3.0; length=80)), draw=repeat(1:20; inner=4),
+        g=repeat(["a", "b"]; inner=40))
+    ribbon = ["t", "g", "__median__", "lo_0_9_", "hi_0_9_", "lo_0_5_", "hi_0_5_"]
+    @test has(data(ts) * mapping(:t, :y; group=:draw, color=:g) * lineribbon(probs=[0.9, 0.5]), ribbon)
+    single = (; t=vcat(ts.t, fill(2.0, 4)), y=vcat(ts.y, [1.0, 1.1, 1.2, 1.3]), draw=vcat(ts.draw, 1:4),
+        g=vcat(ts.g, fill("c", 4)))
+    @test has(data(single) * mapping(:t, :y; group=:draw, color=:g) * lineribbon(probs=[0.9, 0.5]),
+        [ribbon..., "__single_x__"])
+
+    # `linear()` and `smooth()` bands: the colour, then the band.
+    xy = (; x=collect(1.0:10.0), y=collect(1.0:10.0) .+ repeat([0.1, -0.2], 5), g=repeat(["p", "q"]; inner=5))
+    @test has(data(xy) * mapping(:x, :y; color=:g) * linear(interval=:confidence), ["g", "x", "y_hat", "y_lo", "y_hi"])
+    @test has(data(xy) * mapping(:x, :y; color=:g) * smooth(interval=:confidence), ["g", "x", "y_hat", "y_lo", "y_hi"])
+    @test has(data(xy) * mapping(:x, :y) * linear(interval=:confidence), ["x", "y_hat", "y_lo", "y_hi"])
+    # A colour that shares a band column's name still sets that column, as before.
+    keyed = AlgebraOfVega._keyed_rows(AlgebraOfVega.compute_linear_ci([1.0, 2.0, 3.0], [1.0, 2.5, 2.9]; npoints=3),
+        "x", "k")
+    @test all(r -> collect(keys(r)) == ["x", "y_hat", "y_lo", "y_hi"] && r["x"] == "k", keyed)
+
+    # Pregrouped data: x, then y.
+    @test has(pregrouped(fill.(1:2, 5), [collect(1.0:5.0) for _ in 1:2]), ["x", "y"])
+
+    # The figure's Markdown summary counts these rows' columns, as it does a
+    # given table's (both `_Row`s; it counted only `Dict` rows).
+    @test occursin("- data: 4 rows × 7 columns (inline)",
+        plot_summary_md(to_vegalite(data(draws) * mapping(:value; y=:parameter, color=:method) *
+            pointinterval(probs=[0.9, 0.5]); interactive=false)))
+    @test occursin("- data: 2 rows × 2 columns (inline)",
+        plot_summary_md(to_vegalite(data((; a=[1.0, 2.0], b=[3.0, 4.0])) * mapping(:a, :b) * visual(Scatter))))
+
+    # The static path's column table keeps the rows' order.
+    rows = AlgebraOfVega.compute_ribbon_summary(ts, "t", "y", "draw", [0.9]; color_field="g")
+    @test keys(AlgebraOfVega._rows_to_columntable(rows)) == (:t, :g, :__median__, :lo_0_9_, :hi_0_9_)
+end

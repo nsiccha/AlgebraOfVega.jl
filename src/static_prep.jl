@@ -224,7 +224,8 @@ _analysis_in(_) = nothing
 
 _get_analysis(layer::Layer) = _analysis_in(layer.transformation)
 
-function _rows_to_columntable(rows::Vector{Dict{String,Any}})
+# Columns in the rows' order: a computed summary's rows are `_Row`s.
+function _rows_to_columntable(rows::AbstractVector{<:AbstractDict{String}})
     cols = collect(keys(rows[1]))
     col_syms = Tuple(Symbol.(cols))
     col_vals = Tuple([getindex.(rows, c) for c in cols])

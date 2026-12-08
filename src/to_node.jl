@@ -352,7 +352,8 @@ function plot_summary_md(vl::Dict; id=nothing)
     for d in datas
         vals = get(d, "values", nothing)
         vals isa AbstractVector && !isempty(vals) || continue
-        row = _as_dict(first(vals))
+        # Any row (`_as_row`): a table's rows and a computed summary's are `_Row`s.
+        row = _as_row(first(vals))
         isnothing(row) || (cols = max(cols, length(row)))
     end
     url = nothing
