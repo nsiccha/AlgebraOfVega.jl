@@ -4725,6 +4725,69 @@ window.AoV = window.AoV || {
         return vg;
     },
 
+    // A continuous scale whose rows all hold one value, v, is widened the
+    // way `sdraw` widens it. Vega keeps the domain [v, v]: it paints every
+    // mark in the colour of the middle of the scheme (all-zero counts read as
+    // "many"), puts v in the middle of its axis, and labels it with six
+    // decimals ('0.000000'), as a span of zero gives its tick format no step.
+    // - A colour (a scale a mark's fill or stroke reads) takes
+    //   AlgebraOfGraphics' `nonsingular_limits`: [0, v] or [v, 0], and [0, 1]
+    //   when v is 0, so the value takes the end of the scheme that zero takes.
+    // - A position (x, y and their companions), and a diverging colour whose
+    //   rows all hold its `mid`, are centred on v as Makie's axis centres a
+    //   singular limit: [v - |v|, v + |v|], and [-1, 1] when v is 0.
+    // A wider domain needs no special labels: its ticks are formatted at
+    // their step. Only a linear scale whose domain comes from the rows is
+    // widened; a domain the figure states (a list, `domainMin`, `domainMax`)
+    // is kept. The widening is a `domainMin`/`domainMax` signal that holds a
+    // value only while the rows hold one, read from a copy of the scale that
+    // keeps its natural domain (`<scale>_aov_natural`, with its `zero` and
+    // `domainMid`), so `updateData` rows re-decide it. A raw domain (the
+    // reader's pan/zoom, a legend zoom, a paint tie) still overrides it.
+    // LOCKSTEP: nonsingular_limits (AlgebraOfGraphics src/algebra/layers.jl),
+    // expandlimits (Makie src/makielayout/blocks/axis.jl).
+    _SINGULAR_POSITION: ['x', 'x2', 'xc', 'y', 'y2', 'yc'],
+    _SINGULAR_PAINT: ['fill', 'stroke'],
+    _singularDomainPatch: function(vg) {
+        var self = this, roles = {};
+        (function walk(g) {
+            (g.marks || []).forEach(function(m) {
+                if (m.type === 'group') walk(m);
+                var u = (m.encode && m.encode.update) || {};
+                [[self._SINGULAR_POSITION, 'position'], [self._SINGULAR_PAINT, 'paint']].forEach(function(r) {
+                    r[0].forEach(function(p) {
+                        [].concat(u[p] || []).forEach(function(e) {
+                            if (e && typeof e.scale === 'string' && !roles[e.scale]) roles[e.scale] = r[1];
+                        });
+                    });
+                });
+            });
+        })(vg);
+        (function walk(g) {
+            if (Array.isArray(g.scales)) g.scales = g.scales.reduce(function(out, s) {
+                var role = roles[s.name], d = s.domain;
+                if (role && (s.type || 'linear') === 'linear' && d && typeof d === 'object' && !Array.isArray(d) &&
+                        !('signal' in d) && s.domainMin == null && s.domainMax == null) {
+                    var natural = {name: s.name + '_aov_natural', type: 'linear', domain: JSON.parse(JSON.stringify(d)), range: [0, 1]};
+                    if ('zero' in s) natural.zero = s.zero;
+                    if (s.domainMid != null) natural.domainMid = s.domainMid;
+                    out.push(natural);
+                    var D = 'domain(' + JSON.stringify(natural.name) + ')', v = D + '[0]';
+                    var one = 'isFinite(' + v + ') && ' + v + ' === peek(' + D + ') ? ';
+                    var centred = role === 'position' || s.domainMid != null;
+                    var lo = centred ? '(' + v + ' === 0 ? -1 : ' + v + ' - abs(' + v + '))' : 'min(' + v + ', 0)';
+                    var hi = centred ? '(' + v + ' === 0 ? 1 : ' + v + ' + abs(' + v + '))' : '(' + v + ' === 0 ? 1 : max(' + v + ', 0))';
+                    s.domainMin = {signal: one + lo + ' : null'};
+                    s.domainMax = {signal: one + hi + ' : null'};
+                }
+                out.push(s);
+                return out;
+            }, []);
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg);
+        return vg;
+    },
+
     // AoV's automatic pan/zoom (the `grid` selection bound to the scales,
     // `add_auto_interactivity!`) makes Vega-Lite clip every mark of its view
     // to the frame. A plot then drew less than its `vsave` file before anyone
@@ -5214,6 +5277,7 @@ window.AoV = window.AoV || {
             if (typeof patch === 'function') vg = patch(vg);
             self._passiveMarks(vg);
             self._paintTiePatch(vg);
+            self._singularDomainPatch(vg);
             self._panZoomClip(vg);
             self._facetCellZoom(vg);
             if (self._legendClearOn(spec)) self._legendClearPatch(vg, spec);
