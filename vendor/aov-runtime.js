@@ -5489,13 +5489,15 @@ window.AoV = window.AoV || {
     // changes the zoom `z`, by the rule of the spec's wheel handler (Julia's
     // `_map_zoom_params`). A trackpad pinch arrives as a wheel with ctrlKey;
     // it stays the map's where the map cannot zoom further, as a two-finger
-    // touch does (_mapPinchMove), so the page never zooms under a map.
+    // touch does (_mapPinchMove), so the page never zooms under a map. A
+    // change below 1e-9 of the zoom is rounding, not a change a reader sees:
+    // one notch in and one out leave k at 1.0000000000000002.
     // LOCKSTEP: `_MAP_WHEEL_JS` (src/to_html.jl).
     _mapWheelTaken: function(z, event) {
         if (event.ctrlKey || !z) return true;
         var k = Math.min(Math.max(z.k * Math.pow(1.001, -event.deltaY * Math.pow(16, event.deltaMode)), 1),
             this._MAP_ZOOM_MAX);
-        return k !== z.k;
+        return Math.abs(k - z.k) > 1e-9 * z.k;
     },
     // The compiled map spec without Vega's cancel of the wheel (see
     // _mapZoom's notes); the handler still zooms. LOCKSTEP:

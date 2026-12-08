@@ -239,6 +239,18 @@
         turn = await wheel('mz-map', a.x, a.y, 120);
         check(!turn.cancelled && zoomOf(view).k === 1, 'limits: a turn down once back at the fitted view: cancelled ' +
             turn.cancelled);
+        // One notch in and one out leave k a rounding error above 1
+        // (1.001^120 · 1.001^-120 is not exactly 1): the next notch down
+        // changes nothing a reader sees, so it is the page's too.
+        await wheel('mz-map', a.x, a.y, -120);
+        turn = await wheel('mz-map', a.x, a.y, 120);
+        z = zoomOf(view);
+        check(turn.cancelled && Math.abs(z.k - 1) < 1e-12, 'limits: one notch in and out: cancelled ' + turn.cancelled +
+            ', zoom ' + JSON.stringify(z));
+        turn = await wheel('mz-map', a.x, a.y, 120);
+        check(!turn.cancelled, 'limits: the notch down after one notch in and out was cancelled (zoom was ' +
+            JSON.stringify(z) + ')');
+        await AoV.resetZoom('mz-map');
         await drag('mz-map', a.x, a.y, 25, 15);
         const dragged = zoomOf(view);
         check(dragged.k === 1 && near(dragged.x, 25) && near(dragged.y, 15), 'limits: drag at k = 1 ' + JSON.stringify(dragged));

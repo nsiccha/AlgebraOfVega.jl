@@ -80,7 +80,8 @@ function _uses_pan_zoom(d::AbstractDict)
 end
 # A bare map's wheel, by the runtime's rule: a turn the map cannot follow (out
 # at the fitted view, in at the closest zoom, a sideways swipe) scrolls the
-# page, and one that zooms never does. Vega's own cancel (the spec's
+# page, and one that zooms never does (a change below 1e-9 of the zoom is
+# rounding, which one notch in and one out leave). Vega's own cancel (the spec's
 # `consume`) cannot tell them apart and comes too late while a redraw runs, so
 # the patch drops it and a listener on the view's container decides in the
 # capture phase, before Vega's listener on the drawing applies the turn.
@@ -94,7 +95,7 @@ const _MAP_WHEEL_JS = "function (result) { var view = result.view; " *
     "if (!t || !t.closest || !t.closest('canvas.marks, svg.marks')) return; " *
     "try { z = view.signal('$_AOV_ZOOM'); } catch (err) { return; } " *
     "var k = Math.min(Math.max(z.k * Math.pow(1.001, -event.deltaY * Math.pow(16, event.deltaMode)), 1), $_MAP_ZOOM_MAX); " *
-    "if (event.ctrlKey || k !== z.k) event.preventDefault(); }, {capture: true, passive: false}); }"
+    "if (event.ctrlKey || Math.abs(k - z.k) > 1e-9 * z.k) event.preventDefault(); }, {capture: true, passive: false}); }"
 # Whether the spec carries a map's pan and zoom (`_add_map_zoom!`).
 function _uses_map_zoom(d::AbstractDict)
     ps = get(d, "params", nothing)
