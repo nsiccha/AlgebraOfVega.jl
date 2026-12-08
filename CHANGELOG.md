@@ -15,6 +15,23 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.138
+
+- A data address (a `geoshape(url)` geometry, a `geobox` box table at a URL,
+  a `by_url` table) is fetched, parsed and rewound once per page in the
+  browser: every layer and figure naming it, shown or hidden, and every
+  re-embed of a plot (a resize, `update_spec`, a fit correction) share that
+  load. Previously each view's dataset loaded the address again; with the
+  HTTP cache only the transfer was saved, and every copy was parsed and
+  rewound anew. OutbreakNow's page of three choropleths, each with three
+  layers naming one 1.5 MB boundary file, loaded it 7 times on opening,
+  with 3.86 MB transferred when the cache did not answer. Each view still
+  gets its own copy of the parsed objects (Vega writes into a dataset's
+  tuples); only GeoJSON coordinates are shared, so a copy takes about 0.2 ms
+  where a parse and rewind took about 18 ms. A load that fails is asked
+  again by the next embed. A saved card's preloaded JSON is parsed once too
+  (snag `geoshape-url-par-afecfe2d`).
+
 ## 0.2.137
 
 - A container-sized figure whose rows change while its container is hidden

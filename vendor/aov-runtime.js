@@ -2284,16 +2284,71 @@ window.AoV = window.AoV || {
     // The embed options with a loader that rewinds what it loads: the page's
     // own loader (a Vega loader, or loader options) or Vega's default. A data
     // URL a saved card carries (`_preload`) is answered from the card itself.
+    //
+    // One load per address and page (snag `geoshape-url-par-afecfe2d`). An
+    // address names one set of rows or one geometry (aov-use §2a), so every
+    // layer and figure that names it, and every re-embed of a plot, shares
+    // the first load's fetch, parse and rewind. Before, each view's dataset
+    // fetched it again: the HTTP cache, when it had the file, saved only the
+    // transfer, and each copy was parsed and rewound anew (three choropleths
+    // of three layers on a 1.5 MB boundary file: 7 loads of it on opening).
+    // A failed load is forgotten, so the next embed asks again. A page's own
+    // loader without `sanitize` loads each time, as before: there is no
+    // address to share by.
+    _loads: {},
     _withGeoLoader: function(opts) {
         var self = this, given = opts.loader;
         var base = given && typeof given.load === 'function' ? given : vega.loader(given);
         var loader = Object.create(base);
         loader.load = function(uri, options) {
-            var loading = Object.prototype.hasOwnProperty.call(self._preloaded, uri) ?
-                Promise.resolve(self._preloaded[uri]) : base.load.call(this, uri, options);
-            return loading.then(function(loaded) { return self._rewindLoaded(loaded); });
+            var that = this, response = (options && options.response) || 'text';
+            var load = function() {
+                var loading = Object.prototype.hasOwnProperty.call(self._preloaded, uri) ?
+                    Promise.resolve(self._preloaded[uri]) : base.load.call(that, uri, options);
+                return loading.then(function(loaded) { return self._rewindLoaded(self._asResponse(loaded, response)); });
+            };
+            if (typeof base.sanitize !== 'function') return load();
+            return Promise.resolve(base.sanitize(uri, options)).then(function(address) {
+                var key = response + ' ' + address.href;
+                var entry = self._loads[key];
+                if (!entry) {
+                    entry = self._loads[key] = load();
+                    entry.catch(function() { if (self._loads[key] === entry) delete self._loads[key]; });
+                }
+                return entry.then(function(loaded) { return self._loadedCopy(loaded); });
+            });
         };
         return Object.assign({}, opts, {loader: loader});
+    },
+    // A saved card's text for a dataset Vega reads as JSON, parsed as the
+    // fetch would have answered it, so it is parsed once, not in each view.
+    // Text that is not JSON stays text, for Vega to report as it did.
+    _asResponse: function(loaded, response) {
+        if (response !== 'json' || typeof loaded !== 'string') return loaded;
+        try { return JSON.parse(loaded); } catch (e) { return loaded; }
+    },
+    // Each load's own copy of what its address answered. Vega writes into
+    // the objects of a dataset (each tuple's id, the fields a transform
+    // computes), so two views, or two datasets of one view, must not hold
+    // the same objects: every object and array is new, except a GeoJSON
+    // geometry's `coordinates`, the bulk of a boundary file, which Vega and
+    // d3-geo only read and the load rewound once before any copy. Text (a
+    // CSV) and binary data are read whole, never written, and pass as they
+    // are. On the 1.5 MB file above (V8), a copy takes 0.2 ms where parsing
+    // and rewinding it again took 18 ms.
+    _loadedCopy: function(x) {
+        if (Array.isArray(x)) {
+            var a = new Array(x.length);
+            for (var i = 0; i < x.length; i++) a[i] = this._loadedCopy(x[i]);
+            return a;
+        }
+        if (!x || typeof x !== 'object' || Object.getPrototypeOf(x) !== Object.prototype) return x;
+        var out = {}, keys = Object.keys(x), geometry = typeof x.type === 'string';
+        for (var j = 0; j < keys.length; j++) {
+            var k = keys[j], v = x[k];
+            out[k] = geometry && k === 'coordinates' && Array.isArray(v) ? v : this._loadedCopy(v);
+        }
+        return out;
     },
 
     // Data URL → the text it answered, for a page with no server to ask: a
