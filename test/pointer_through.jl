@@ -108,12 +108,14 @@ end
     Test.@test_logs (:warn, r"inspectable") match_mode=:any to_vegalite(pts * mapping(:x, :y) * visual(Scatter; inspectable=1))
 
     # The bare `to_html(spec)` embed makes the marks non-interactive itself;
-    # a spec without a passive layer embeds without that patch (a map still
-    # gets the one that cuts its marks once zoomed, test/map_zoom.jl).
+    # a spec without a passive layer embeds without that patch. A map still
+    # gets the one that cuts its marks once zoomed and, since 0.2.142, the one
+    # that lets a wheel turn it cannot follow scroll the page (both in
+    # test/map_zoom.jl), applied after the clip: `(wheel)((clip)(vg))`.
     @test occursin("m.interactive = false", to_html(name_map(true); id="bare"))
     plain = to_html(name_map(false); id="bare")
     @test !occursin("interactive", plain)
-    @test occursin("patch: function (vg) { if (vg && (vg.signals", plain)
+    @test occursin("patch: function (vg) { return ($(AlgebraOfVega._MAP_WHEEL_PATCH_JS))(($(AlgebraOfVega._PAN_ZOOM_CLIP_JS))(vg)); }", plain)
 
     # Static path: Makie's own attribute reaches the Makie plot.
     fig = Makie.Figure()
