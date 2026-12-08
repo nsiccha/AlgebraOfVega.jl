@@ -3963,6 +3963,11 @@ _auto_zoom_param(channels) = Dict{String,Any}(
 # rule, and `_PAN_ZOOM_CLIP_JS` (src/to_html.jl).
 const _AOV_ZOOM = "aov_zoom"
 const _MAP_ZOOM_MAX = 1000
+# Whether the map is off its fitted view, as a Vega expression. Zooming back
+# seldom lands on `{k: 1, x: 0, y: 0}` exactly (one wheel notch in and one out
+# leave `k = 1.0000000000000002`), so a rounding error is still at rest.
+# LOCKSTEP: `_MAP_MOVED` and `_mapZoomAtRest` (vendor/aov-runtime.js).
+const _MAP_ZOOM_MOVED = "abs($_AOV_ZOOM.k - 1) > 1e-9 || abs($_AOV_ZOOM.x) > 1e-6 || abs($_AOV_ZOOM.y) > 1e-6"
 function _map_zoom_params()
     z, drag = _AOV_ZOOM, "$(_AOV_ZOOM)_drag"
     # The zoom about the pointer to scale k: the point under it stays put.

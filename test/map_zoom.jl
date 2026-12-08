@@ -81,7 +81,12 @@ end
     @test "grid" in [p["name"] for p in xy["params"]] && !("aov_zoom" in param_names(xy))
     # A bare `to_html` map gets the patch that cuts its marks once zoomed, as
     # the runtime does; a still map does not need it.
-    @test AlgebraOfVega._uses_pan_zoom(to_vegalite(regions)) && occursin("aov_zoom.k !== 1", to_html(regions))
+    @test AlgebraOfVega._uses_pan_zoom(to_vegalite(regions)) &&
+        occursin("var moved = '$(AlgebraOfVega._MAP_ZOOM_MOVED)'", to_html(regions))
+    # Both cut by the runtime's test of rest, which allows for rounding (todo
+    # `0lnn0mq`): the bare page's expression is the runtime's.
+    runtime = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "aov-runtime.js"), String)
+    @test occursin("_MAP_MOVED: '$(AlgebraOfVega._MAP_ZOOM_MOVED)',", runtime)
     @test !AlgebraOfVega._uses_pan_zoom(to_vegalite(regions; interactive=false))
     # A bare `to_html` map also gets the runtime's wheel rule; other plots do not.
     @test occursin("delete e.consume", to_html(regions)) &&

@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.143
+
+- A map zoomed back to its fitted view is at rest again, also when rounding
+  leaves the zoom a hair off it: after one wheel notch in and one out the
+  zoom is `k = 1.0000000000000002`, `x`, `y` about 1e-14 px, and the "Reset
+  zoom" button stayed shown, the map's marks stayed cut at its frame, and a
+  re-embed kept that zoom, until a further notch down. A zoom with `k`
+  within 1e-9 of 1 and `x`, `y` within 1e-6 px of 0 now counts as the fitted
+  view for the button, the kept zoom and the cut (`_mapZoomAtRest`,
+  `_MAP_MOVED`), on a bare `to_html` map's cut too (`_MAP_ZOOM_MOVED`). The
+  wheel rule of 0.2.142 already left a turn down there to the page. The
+  `aov_zoom` signal itself still holds the rounded value (todo `0lnn0mq`).
+
 ## 0.2.142
 
 - A wheel turn over a map that the map cannot follow scrolls the page: a turn
