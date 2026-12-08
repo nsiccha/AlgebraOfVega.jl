@@ -60,7 +60,7 @@ one dict per row, preserving values by column name.
     # Regression: the element type must be concretely Dict{String,Any} even for
     # an EMPTY table or a column whose eltype is `Any`.
     # An untyped comprehension infers `Any` there and
-    # returns a `Vector{Any}`, which misses `_ribbon_to_vl(::Vector{<:Dict{String}})`
+    # returns a `Vector{Any}`, which misses `_ribbon_to_vl(::AbstractVector{<:AbstractDict{String}})`
     # and 500s a pre-aggregated lineribbon over an empty study.
     empty_rows = AlgebraOfVega.table_to_rows((x=Float64[], median=Float64[], lo=Float64[]))
     @test empty_rows isa Vector{Dict{String,Any}}

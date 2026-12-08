@@ -38,6 +38,10 @@ end
 # Used by Vega-Lite spec walkers that previously tested `x isa Dict` / `x isa AbstractString`.
 _as_dict(d::Dict) = d
 _as_dict(_) = nothing
+# A row of `data.values`: any `AbstractDict`, as a given table's rows are
+# `_Row`s (`data_to_vl`), not `Dict`s; `_as_dict` would skip them.
+_as_row(r::AbstractDict) = r
+_as_row(_) = nothing
 _as_str(s::AbstractString) = s
 _as_str(_) = nothing
 

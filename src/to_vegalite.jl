@@ -1274,7 +1274,7 @@ function _densify_facet_sort!(spec::Dict)
     rowvals = Any[]
     colvals = Any[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         (isnothing(rd) || !isvalidrow(rd)) && continue
         haskey(rd, row_field) && !any(u -> isequal(u, rd[row_field]), rowvals) && push!(rowvals, rd[row_field])
         haskey(rd, col_field) && !any(u -> isequal(u, rd[col_field]), colvals) && push!(colvals, rd[col_field])
@@ -1624,7 +1624,7 @@ function _facet_column_values(spec::Dict, coldef::Dict)
     vals isa AbstractVector || return String[]
     seen = Any[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) && continue
         haskey(rd, field) || continue
         v = rd[field]
@@ -1745,9 +1745,9 @@ function _pad_sparse_hconcat_rows!(spec::Dict, colfield::String, rowfield::Strin
     data = _as_dict(get(spec, "data", nothing))
     vals = isnothing(data) ? nothing : _as_vec(get(data, "values", nothing))
     (vals isa AbstractVector && !isempty(vals)) || return 0
-    rows = Dict[]
+    rows = AbstractDict[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) || push!(rows, rd)
     end
     isempty(rows) && return 0
@@ -1814,8 +1814,8 @@ end
 
 """One pad row: donor clone with facet fields set, `__src` removed, marker
 set, and `corner` (field => value overwrites, or `nothing`) applied."""
-function _pad_row(donor::Dict, rowfield::String, rv, colfield::String, cv, corner)
-    pad = Dict{String,Any}(donor)
+function _pad_row(donor::AbstractDict, rowfield::String, rv, colfield::String, cv, corner)
+    pad = _Row(donor)
     pad[rowfield] = rv
     pad[colfield] = cv
     delete!(pad, "__src")
@@ -1837,7 +1837,7 @@ function _padded_hconcat_columns(spec::Dict, colfield::String)
     isnothing(vals) && return Any[]
     out = Any[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) && continue
         get(rd, _AOV_PAD_FIELD, false) === true || continue
         haskey(rd, colfield) || continue

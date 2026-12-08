@@ -102,14 +102,14 @@ end
     @test title_exprs(vl) == ["isValid($pick) && $pick !== '' ? '' + $pick : \"Median\""]
     @test !haskey(vl["facet"], "header") || vl["facet"]["header"] != Dict("labelExpr" => "''", "labelFontSize" => 0, "labelPadding" => 0, "title" => nothing)
     # The population lines' and the reference rows' panels state their quantity too.
-    filled = [r for set in rows(vl) for r in set if r isa Dict && haskey(r, "panel")]
+    filled = [r for set in rows(vl) for r in set if r isa AbstractDict && haskey(r, "panel")]
     @test !isempty(filled) && all(r -> get(r, "quantity", nothing) == QUANTITY[r["panel"]], filled)
     @test vl["_aov"]["panelLabels"]["y"]["field"] == "quantity"
 
     # A summary computed from raw draws keeps only its key columns: its rows get the panel's quantity.
     raw = to_vegalite(data(draws) * mapping(:dose => "Dose (mg)", :value => "Median"; facet()...) *
         lineribbon() * config(facet=(; linkyaxes=:none, ylabels=:quantity)))
-    summary = [r for set in rows(raw) for r in set if r isa Dict && haskey(r, "panel")]
+    summary = [r for set in rows(raw) for r in set if r isa AbstractDict && haskey(r, "panel")]
     @test !isempty(summary) && all(r -> get(r, "quantity", nothing) == QUANTITY[r["panel"]], summary)
 end
 

@@ -15,6 +15,23 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.142
+
+- ⬇ CSV and "Show data" list a table's columns in the order its rows give
+  them, and both list the same columns in the same order. A table given in
+  Julia keeps its column order (`data(table)`, `by_url` rows written inline,
+  `bands=` tables); rows a page sends with `AoV.updateData` keep their keys'
+  order; a column only a later row has comes after the others. Previously
+  each row of a Julia table became a `Dict`, so its columns left in hash
+  order, which changed with the set of columns and between Julia versions
+  (a map's `(geokey, name, value, value_text, last_case, zoom)` exported as
+  `name,geokey,zoom,value_text,value,last_case`), and "Show data" sorted
+  them, text columns first, each group alphabetical, so the pane and the
+  file disagreed. The rows `data_to_vl` writes are now `OrderedDict`s
+  (OrderedCollections, already loaded through Tables). The summary pane
+  ("Show summary", `plot_summary_table`) keeps its order, and rows AoV
+  computes itself (interval, ribbon and density summaries) are unchanged.
+
 ## 0.2.141
 
 - A data address (a `geoshape(url)` geometry, a `geobox` box table at a URL,

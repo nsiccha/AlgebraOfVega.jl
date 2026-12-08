@@ -62,12 +62,22 @@
             rows: [...body.querySelectorAll('table tbody')].map(t => t.children.length),
         };
     }
+    // The column headings of each table the "Show data" pane lists.
+    function paneColumnsOf(id) {
+        const details = document.getElementById(id).closest('figure').querySelector('details.aov-data-preview');
+        const body = details.querySelector('.aov-data-raw-body');
+        delete body.dataset.aovRendered;
+        AoV._lazyRenderDataView(details, 'raw');
+        return [...body.querySelectorAll('table')].map(t => [...t.querySelectorAll('thead th')].map(th => th.textContent));
+    }
+    // The pane and the files list the same columns, in the same order.
+    const agree = (id, files, message) => same(paneColumnsOf(id), files.map(f => f.header), message + ': pane and CSV columns');
     const names = files => files.map(f => f.filename);
     const counts = files => files.map(f => f.rows);
 
     try {
         for (const id of ['x-map', 'x-coloured', 'x-outline', 'x-two', 'x-labelled', 'x-one', 'x-facet', 'x-sparse',
-                          'x-many', 'x-plain', 'x-change']) await ready(id);
+                          'x-many', 'x-plain', 'x-change', 'x-bands']) await ready(id);
 
         // The reported map: its values are the last layer's, in a table of their own.
         same(wordsOf('x-map'), ['⬇ CSV'], 'map: one CSV entry');
@@ -79,6 +89,11 @@
         check(!files[0].header.includes('geometry'), 'map: no looked-up geometry: ' + files[0].header);
         check(files[0].text.includes('4.5'), 'map: the values themselves');
         same(paneOf('x-map'), {headings: [], rows: [4]}, 'map: the pane lists the same rows');
+        // The columns come in the table's order (snag export-column-or-b0b632be: a
+        // Julia table's rows were Dicts, so the file listed them in hash order,
+        // and the pane sorted them, text first).
+        same(files[0].header.slice(0, 4), ['point_key', 'lon', 'lat', 'value'], 'map: the table\'s column order');
+        agree('x-map', files, 'map');
         // Without a summary, the summary pane gives the same rows too.
         const pretty = document.createElement('div');
         AoV.renderPrettySummary('x-map', pretty, {});
@@ -122,8 +137,9 @@
         files = csvOf('x-two');
         same(names(files), ['x-two__s1.csv', 'x-two__s2.csv'], 'two layers: a file each');
         same(counts(files), [3, 4], 'two layers: rows');
-        // Sorted: a row's column order follows Julia's hash order, which versions change.
-        same(files.map(f => [...f.header].sort()), [['x', 'y'], ['m', 'x']], 'two layers: each its own columns');
+        // Each table's own columns, in its order.
+        same(files.map(f => f.header), [['x', 'y'], ['x', 'm']], 'two layers: each its own columns');
+        agree('x-two', files, 'two layers');
         same(paneOf('x-two'), {headings: ['_s1', '_s2'], rows: [3, 4]}, 'two layers: the pane');
 
         // App code calling the runtime without a dataset still gets every file.
@@ -150,7 +166,8 @@
         files = csvOf('x-one');
         same(names(files), ['x-one.csv'], 'one layer: its name');
         same(counts(files), [3], 'one layer: rows');
-        same([...files[0].header].sort(), ['x', 'y'], 'one layer: columns');
+        same(files[0].header, ['x', 'y'], 'one layer: columns');
+        agree('x-one', files, 'one layer');
         same(paneOf('x-one'), {headings: [], rows: [3]}, 'one layer: the pane');
 
         // Facets: a merged dataset, its sources apart. The text layer's source is a
@@ -159,6 +176,9 @@
         same(names(files), ['x-facet__s1.csv', 'x-facet__s2.csv'], 'facets: the sources that draw values');
         same(counts(files), [3, 2], 'facets: rows');
         check(files.every(f => !f.header.includes('__src')), 'facets: no __src column');
+        // Merged into one dataset, each source keeps its own table's order.
+        same(files.map(f => f.header), [['x', 'y', 'g'], ['x', 'y', 'g']], 'facets: each source in its table\'s order');
+        agree('x-facet', files, 'facets');
         same(paneOf('x-facet').rows, [3, 2], 'facets: the pane');
 
         // A sparse grid's pad rows only hold its cells.
@@ -193,6 +213,26 @@
         await sleep(50);
         same(wordsOf('x-change'), ['⬇ CSV · _s1', '⬇ CSV · _s2'], 'data change: rows back, an entry each');
         same(counts(csvOf('x-change')), [3, 2], 'data change: the new rows');
+        // Rows a page sends keep their keys' order, and a key a later row adds
+        // comes after the others, in the file and in the pane alike.
+        AoV.updateData('x-change', [{m: 5, x: 1}, {m: 6, x: 2, note: 'late'}], model);
+        await sleep(50);
+        files = csvOf('x-change');
+        same(files[1].header, ['m', 'x', 'note'], 'data change: the sent rows\' columns');
+        check(files[1].text.split('\n')[1] === '5,1,', 'data change: a row without the later column: ' + files[1].text);
+        agree('x-change', files, 'data change');
+
+        // The report's interval rows, sent to a typed-empty named `bands=` table
+        // in the order a person writes them.
+        const given = ['location', 'date', 'median', 'lo95', 'hi95', 'lo50', 'hi50'];
+        AoV.updateData('x-bands', [
+            {location: 'Wien', date: '2026-12-01', median: 1.1, lo95: 0.7, hi95: 1.6, lo50: 0.9, hi50: 1.3},
+            {location: 'Graz', date: '2026-12-01', median: 0.9, lo95: 0.5, hi95: 1.4, lo50: 0.7, hi50: 1.1}], 'R');
+        await sleep(50);
+        files = csvOf('x-bands');
+        same(counts(files), [2], 'bands: the sent rows');
+        same(files[0].header.slice(0, given.length), given, 'bands: the sent rows\' column order');
+        agree('x-bands', files, 'bands');
 
         // A view that is gone gives nothing, and says so.
         const warned = [], warn = console.warn;

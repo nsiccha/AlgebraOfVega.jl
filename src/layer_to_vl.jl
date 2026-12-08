@@ -866,7 +866,9 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         # VL facet only filters inherited (outer) data — per-sublayer data is NOT filtered.
         # Fix: merge all sublayer data into one outer dataset tagged with __source__,
         # then add filter transforms to each sublayer so they only see their own rows.
-        merged_values = Dict{String,Any}[]
+        # Rows go in as they are: a `Dict{String,Any}[]` would turn a given
+        # table's ordered rows (`_Row`) back into hash-ordered copies.
+        merged_values = AbstractDict{String,Any}[]
         src_id = 0
         seen_data = Dict{UInt,String}()  # objectid(values) → source tag
 

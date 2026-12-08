@@ -164,7 +164,7 @@ _dim_first(d::Pair) = string(first(d))
 _dim_first(d) = string(d)
 
 _collect_field_value!(args...) = nothing
-function _collect_field_value!(uniques, seen, v::Dict, field)
+function _collect_field_value!(uniques, seen, v::AbstractDict, field)
     haskey(v, field) || return
     u = v[field]
     if !(u in seen)
@@ -175,7 +175,7 @@ end
 
 # When `v` lacks the facet field, replicate it across `uniques`. Otherwise keep as-is.
 _replicate_or_keep!(new_vals, v, args...) = (push!(new_vals, v); nothing)
-function _replicate_or_keep!(new_vals, v::Dict, field, uniques)
+function _replicate_or_keep!(new_vals, v::AbstractDict, field, uniques)
     if haskey(v, field)
         push!(new_vals, v)
     else

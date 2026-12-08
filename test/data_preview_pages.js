@@ -95,7 +95,9 @@
             'the paged table\'s parts');
         const frame = pages.querySelector('.aov-table-frame'), table = frame.querySelector('table');
         const cols = [...table.querySelectorAll('th')].map(th => th.textContent);
-        same(cols, ['code', 'label', 'note', 'score', 'x', 'y'], 'the columns');
+        // The table's own column order, as ⬇ CSV gives it (snag export-column-or-b0b632be;
+        // before, text columns came first, each group alphabetical).
+        same(cols, ['x', 'y', 'score', 'label', 'code', 'note'], 'the columns');
         const expected = rows.map(r => cols.map(c => r[c] === null || r[c] === undefined ? '' : String(r[c])).join('|'));
         check(table.className === 'striped' && table.getAttribute('role') === 'grid', 'the paged table\'s class/role');
         same(shown(body), expected.slice(0, 1000), 'page 1 rows');
@@ -184,6 +186,7 @@
             expected.slice(0, 5), 'the plot\'s rows after sorting');
         const csv = csvOf('dp-pages');
         check(csv.length === 1 && csv[0].lines.length === 2501, 'the CSV gives ' + (csv[0] && csv[0].lines.length) + ' lines');
+        check(csv.length === 1 && csv[0].lines[0] === cols.join(','), 'the CSV heads its columns ' + (csv[0] && csv[0].lines[0]) + ', the preview ' + cols.join(','));
 
         // German words and numbers.
         const deBody = await open('dp-de');

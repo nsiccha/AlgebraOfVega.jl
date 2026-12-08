@@ -8150,9 +8150,24 @@ window.AoV = window.AoV || {
         return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     },
 
+    // The columns of a table's rows, in the order the rows give them: the first
+    // row's keys as they come, then each key a later row adds, where it first
+    // appears. ⬇ CSV and "Show data" both list these, so they agree with each
+    // other and with the rows the figure was given (a Julia table's column order,
+    // `data_to_vl`; rows sent with `updateData` in their keys' order).
+    _rowColumns: function(rows) {
+        var cols = [], seen = new Set();
+        (rows || []).forEach(function(r) {
+            if (r && typeof r === 'object') Object.keys(r).forEach(function(k) {
+                if (!seen.has(k)) { seen.add(k); cols.push(k); }
+            });
+        });
+        return cols;
+    },
+
     _rowsToCsv: function(rows) {
         if (!rows || !rows.length) return '';
-        var cols = Object.keys(rows[0]);
+        var cols = this._rowColumns(rows);
         var self = this;
         var header = cols.map(self._csvEscape).join(',');
         var body = rows.map(function(r) {
@@ -8549,9 +8564,10 @@ window.AoV = window.AoV || {
     // them a page at a time (`_pagedTable`).
     _TABLE_PAGE: 1000,
 
-    // The rows as a table, sortable by a click on a column heading. `host` is
-    // the element the table goes into, for the words of a paged table's pager
-    // (`_texts`); without it they are English.
+    // The rows as a table, sortable by a click on a column heading. Without
+    // `cols`, its columns are the rows' own, in their order (`_rowColumns`), as
+    // ⬇ CSV lists them. `host` is the element the table goes into, for the words
+    // of a paged table's pager (`_texts`); without it they are English.
     _buildSortableTable: function(rows, cols, host) {
         var table = document.createElement('table');
         table.className = 'striped';
@@ -8560,23 +8576,7 @@ window.AoV = window.AoV || {
             table.innerHTML = '<tbody><tr><td>(empty)</td></tr></tbody>';
             return table;
         }
-        if (!cols) {
-            var rawCols = Object.keys(rows[0]);
-            var stringCols = [], numericCols = [];
-            rawCols.forEach(function(c) {
-                var isNumeric = false;
-                for (var i = 0; i < rows.length; i++) {
-                    var v = rows[i][c];
-                    if (v === null || v === undefined || v === '') continue;
-                    isNumeric = (typeof v === 'number');
-                    break;
-                }
-                (isNumeric ? numericCols : stringCols).push(c);
-            });
-            stringCols.sort();
-            numericCols.sort();
-            cols = stringCols.concat(numericCols);
-        }
+        if (!cols) cols = this._rowColumns(rows);
         if (rows.length > this._TABLE_PAGE) return this._pagedTable(table, rows, cols, host);
         table.appendChild(this._tableHead(cols, function(i, th) {
             if (typeof window.sortTable === 'function') window.sortTable(i, th);

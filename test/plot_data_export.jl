@@ -54,6 +54,13 @@ using TestItemRunner
             mapping(:x, :y; group=:draw, row=:r, col=:c) * lineribbon() *
             config(scales=scales(Y=(; scale=Dict("c1" => log10))))
 
+        # The interval rows of snag export-column-or-b0b632be: a typed-empty table
+        # the page fills by name, in the order a person writes the columns.
+        estimates = (; location=String[], date=String[], median=Float64[], lo95=Float64[], hi95=Float64[],
+            lo50=Float64[], hi50=Float64[])
+        bands = data(estimates; name="R") * mapping(:median; y=:location) *
+            pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.95, 0.5])
+
         # Twelve layers, each with its own table: more than the ten downloads
         # Chromium lets a page start within a second.
         many = reduce(+, [data((; x=[1.0, 2.0], y=[k, k + 1.0])) * mapping(:x, :y) * visual(Lines) for k in 1:12])
@@ -71,7 +78,8 @@ using TestItemRunner
                 card("x-sparse", sparse),
                 card("x-many", many),
                 card("x-plain", two_layers; download_menu=false),
-                card("x-change", two_layers))
+                card("x-change", two_layers),
+                card("x-bands", bands))
             style = sprint(show, MIME"text/html"(), HTMXObjects.caption_style())
             page = to_html(cards; title="Export", source=:inline, head_extra=style)
             driver = read(joinpath(@__DIR__, "plot_data_export.js"), String)
@@ -87,7 +95,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 69
+                @test report["checks"] >= 83
                 @test isempty(report["failures"])
                 @info "plot data export browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
