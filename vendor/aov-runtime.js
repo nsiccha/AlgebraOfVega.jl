@@ -291,6 +291,17 @@ window.AoV = window.AoV || {
         return true;
     },
 
+    // Marks a fitted plot whose drawing is not laid out (a `display: none`
+    // ancestor: hidden sibling div, closed `<details>`, inactive tab) as
+    // unmeasured, clearing its stale sizing record so `_measurableAgain`
+    // re-sizes it afresh once its container is shown.
+    _deferUnmeasured: function(id) {
+        if (this._computedWidths) delete this._computedWidths[id];
+        if (this._corrections) delete this._corrections[id];
+        if (this._correctedRegime) delete this._correctedRegime[id];
+        this._unmeasured[id] = true;
+    },
+
     // `budget` pins the sizing budget instead of measuring the container: the
     // post-embed correction re-sizes for the budget it measured its overshoot
     // against (see _fitCorrection).
@@ -311,7 +322,7 @@ window.AoV = window.AoV || {
         var el = this._elOf(id);
         if (!el) return asWritten ? this._withAspect(unsized(), ratio) : unsized();
         var containerWidth = budget;
-        if (containerWidth === undefined) {
+        if (containerWidth === undefined || !el.parentElement || !el.parentElement.clientWidth) {
             containerWidth = this._sizingBudget(el, spec);
             if (containerWidth === null) {
                 self._unmeasured[id] = true;
@@ -607,14 +618,26 @@ window.AoV = window.AoV || {
     _fitCorrection: function(id, reembed) {
         var self = window.AoV || {};
         var info = (self._computedWidths || {})[id];
+        var el = self._elOf(id);
+        var drawing = el && el.querySelector('canvas.marks, svg.marks');
         if (!info) {
-            if (self._fitLabelAngles) self._fitLabelAngles(id, function() { reembed(); });
+            if (!self._unmeasured[id] || (drawing && drawing.clientWidth)) {
+                if (self._fitLabelAngles) self._fitLabelAngles(id, function() { reembed(); });
+            }
+            return;
+        }
+        if (!drawing) return;
+        // A drawing inside a `display: none` ancestor has `clientWidth === 0`.
+        // Measuring it would read `over = -info.budget` and widen the plot back
+        // to its uncorrected width (pushing its legend past the frame once
+        // shown), or miss an overflow/reflow from rows updated while hidden
+        // (snag hidden-geoshape-50930aa6). Defer until the container is laid
+        // out again (`_measurableAgain`).
+        if (!drawing.clientWidth) {
+            self._deferUnmeasured(id);
             return;
         }
         var corrected = self._correctedRegime && self._correctedRegime[id] === info.regime;
-        var el = self._elOf(id);
-        var drawing = el && el.querySelector('canvas.marks, svg.marks');
-        if (!drawing) return;
         if (self._fitLabelAngles(id, function() { reembed(info.budget, true); })) return;
         // Authored panel widths keep their row while it fits the frame; a
         // row that runs past it reflows (_applyFitRemedy). Nothing else of
@@ -1192,6 +1215,11 @@ window.AoV = window.AoV || {
             var redo = self._reembeds[id];
             if (self.views[id] !== view || self._inFlight[id] || !redo) return;
             var info = (self._computedWidths || {})[id];
+            var el = self._elOf(id), drawing = el && el.querySelector('canvas.marks, svg.marks');
+            if (!drawing || !drawing.clientWidth) {
+                if (info) self._deferUnmeasured(id);
+                if (info || self._unmeasured[id]) return;
+            }
             self._fitLabelAngles(id, function() { redo(info ? info.budget : undefined); });
         });
     },
@@ -2923,13 +2951,18 @@ window.AoV = window.AoV || {
                     if (self._measurableAgain(id, el)) {
                         lastWidth = newWidth;
                         clearTimeout(timer);
-                        self._resizeReembed(id);
+                        // Re-embedding replaces the drawing synchronously, changing
+                        // the observed container's height mid-delivery and firing a
+                        // `ResizeObserver loop completed with undelivered
+                        // notifications` error event. A 0 ms task runs right after
+                        // the pass completes, still without the 200 ms debounce.
+                        timer = setTimeout(function() { if (self._observers[id] === ro) self._resizeReembed(id); }, 0);
                         return;
                     }
                     if (newWidth === lastWidth || newWidth < 50) return;
                     lastWidth = newWidth;
                     clearTimeout(timer);
-                    timer = setTimeout(function() { self._resizeReembed(id); }, 200);
+                    timer = setTimeout(function() { if (self._observers[id] === ro) self._resizeReembed(id); }, 200);
                 });
                 ro.observe(el.parentElement);
                 // Clean up on element removal
@@ -3079,7 +3112,8 @@ window.AoV = window.AoV || {
         var budget = row && el ? this._sizingBudget(el, spec) : null;
         if (budget === null) return false;
         var info = (this._computedWidths || {})[id];
-        var reflowed = !!info && info.kind === 'wrap';
+        if (!info) return true;
+        var reflowed = info.kind === 'wrap';
         if (this._remedyFor(id, 'reflow', budget))
             return !reflowed || this._wrapColumns(this._reflowed(spec, row), budget, false) !== info.estimate;
         if (reflowed) return true;

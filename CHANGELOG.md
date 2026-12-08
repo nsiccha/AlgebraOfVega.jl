@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.137
+
+- A container-sized figure whose rows change while its container is hidden
+  (`display: none`, such as a `hidden` sibling panel or an inactive tab) is
+  fitted to its frame once shown again, with its legend inside the figure,
+  and revealing a hidden plot fires no `ResizeObserver loop completed with
+  undelivered notifications` error event. Previously, a relayout while
+  hidden ran `_fitCorrection` against a `clientWidth` of `0`, which read as
+  a `-budget` shortfall and widened a previously fitted plot back to its
+  uncorrected width (pushing its continuous colour legend past the right
+  edge, with later data updates unable to restore it once shown), or missed
+  a new overflow; and revealing a hidden plot called `_resizeReembed`
+  synchronously inside the `ResizeObserver` callback, mutating the observed
+  container's height mid-delivery. `_fitCorrection` (and `_refitLabelAngles`)
+  now treat a `0`-width drawing as unmeasured and clear its stale sizing
+  record so `_measurableAgain` re-sizes it afresh once shown, and
+  `_observeResize` schedules that reveal re-embed on a `0 ms` task after
+  the observer pass completes (snag `hidden-geoshape-50930aa6`).
+
 ## 0.2.136
 
 - A figure in the browser is fitted to its frame also on a page whose
