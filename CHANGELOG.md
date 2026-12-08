@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.138
+
+- On a touch screen, the tooltip a tap opens lets touches through: a tap or
+  long press where it covers another mark means that mark, as if the tooltip
+  were not drawn (a tap moves the tooltip and hover there, a long press sends
+  that mark's `aov:click`), and elsewhere it is a tap on empty plot space or
+  a press outside the plot. Previously the finger landed on the tooltip
+  itself, which closed it and sent nothing, so on a map of small neighbouring
+  regions a long press on the region just above the last tapped one usually
+  had to be repeated. The runtime's `_placeTouchTip` sets
+  `pointer-events: none` on vega-tooltip's element; a mouse's tooltip sits
+  beside the pointer and is unaffected (snag `touch-tooltip-ta-73201237`).
+
 ## 0.2.137
 
 - A container-sized figure whose rows change while its container is hidden

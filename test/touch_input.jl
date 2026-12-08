@@ -6,6 +6,9 @@ using TestItemRunner
 # drill-down) and no `aov:hover`, and a tooltip showed only while a finger
 # dragged, under the finger. A tap now opens the mark's tooltip above the
 # finger and hovers its row until a tap elsewhere; a long press is its click.
+# The open tooltip takes no touch: where it covers another mark, a finger on
+# it presses that mark (snag touch-tooltip-ta-73201237: a long press there hit
+# the tooltip's `td`, closed it, and sent no `aov:click`).
 @testitem "touch input in the browser: a tap opens the tooltip and hovers, a long press clicks" tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
@@ -53,7 +56,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 41
+                @test report["checks"] >= 47
                 @test isempty(report["failures"])
                 @info "touch input browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
