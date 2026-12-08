@@ -76,11 +76,11 @@ it the output keeps its English texts and carries no texts attribute.
 
     german = html(with_plot_caption(spec, CaptionSpec(; title="Laufzeiten", long="Erläuterung");
         plot_id="texts-de", auto_remap=remap, share_url="/p/x?force=1", texts=de))
-    for text in ("<summary>Mehr</summary>", "⬇ Export", "⬇ CSV", "⬇ PNG", "⬇ SVG", "⬇ HTML", ">Teilen<", "Kopiert!", ">Kennzahlen anzeigen</summary>",
+    for text in (">Mehr</summary>", "⬇ Export", "⬇ CSV", "⬇ PNG", "⬇ SVG", "⬇ HTML", ">Teilen<", "Kopiert!", ">Kennzahlen anzeigen</summary>",
                  ">Übersicht<", ">Rohdaten<", "Farbe: ", "Zeile: ", "Spalte: ", "Ungruppiert: ")
         @test occursin(text, german)
     end
-    for text in ("<summary>More</summary>", ">Share<", "Copied!", "Show data", ">Pretty<", ">Raw<", "Color: ", "Row: ", "Column: ", "Ungrouped: ")
+    for text in (">More</summary>", ">Share<", "Copied!", "Show data", ">Pretty<", ">Raw<", "Color: ", "Row: ", "Column: ", "Ungrouped: ")
         @test !occursin(text, german)
     end
     attr = match(r"data-aov-texts=\"([^\"]*)\"", german)
@@ -92,7 +92,7 @@ it the output keeps its English texts and carries no texts attribute.
     # Without `texts=`: the English texts, and no attribute for the runtime.
     english = html(with_plot_caption(spec, CaptionSpec(; title="Run times", long="Notes");
         plot_id="texts-en", auto_remap=remap, share_url="/p/x"))
-    for text in ("<summary>More</summary>", "⬇ CSV", ">Share<", "Copied!", ">Show data</summary>", ">Pretty<", ">Raw<", "Color: ", "Ungrouped: ")
+    for text in (">More</summary>", "⬇ CSV", ">Share<", "Copied!", ">Show data</summary>", ">Pretty<", ">Raw<", "Color: ", "Ungrouped: ")
         @test occursin(text, english)
     end
     @test !occursin("data-aov-texts", english)
