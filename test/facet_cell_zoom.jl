@@ -55,9 +55,13 @@ end
     # it is the outer call, `(cell zoom)((clip)(…))`, so it comes first in the text.
     o = opts(colfig)
     @test occursin("($(AlgebraOfVega._FACET_CELL_ZOOM_JS))(($(AlgebraOfVega._PAN_ZOOM_CLIP_JS))(", o)
-    # The runtime runs the same patch right after its clip (LOCKSTEP `_facetCellZoom`).
+    # The runtime runs the same patch after its clip (LOCKSTEP `_facetCellZoom`),
+    # once each. Other patches may run in between (the map's wheel patch,
+    # 0.2.142, does), so the pin is the order, not the adjacency.
     runtime = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "aov-runtime.js"), String)
-    @test occursin("self._panZoomClip(vg);\n            self._facetCellZoom(vg);", runtime)
+    clip, cell = "self._panZoomClip(vg);", "self._facetCellZoom(vg);"
+    @test count(clip, runtime) == 1 && count(cell, runtime) == 1
+    @test first(findfirst(clip, runtime)) < first(findfirst(cell, runtime))
 end
 
 @testitem "facet cell zoom: each panel zooms its own unlinked axes in the browser" setup=[AoVFacetCellZoomFixtures] tags=[:regression, :browser, :interactive] begin
