@@ -55,13 +55,16 @@ opens a menu of them, so they leave the caption's title its room. A figure with
 a single download shows it as a plain button, and `download_menu=false` shows
 each as its own button. The downloads, in order:
 - "⬇ CSV" download (when `data_download=true`): the rows of each dataset that
-  draws values. A text layer, an uncoloured region or outline and geometry
-  looked up by key draw none, so they get no file of their own, unless the
-  figure draws nothing else. When the plot draws several such datasets, the
-  menu (or the caption row, with `download_menu=false`) has one
-  "⬇ CSV · <name>" entry per dataset in its place, named by source (`_s1`,
-  `_s2`, … in layer order, or `layer_labels`), and each entry downloads that
-  dataset's file, `<filename_base>__s1.csv` (or `<filename_base>_<label>.csv`).
+  draws values. A text layer, an uncoloured region or outline, geometry
+  looked up by key and a layer marked `config(data_export=false)` (context
+  such as a reference line) draw none, so they get no file of their own,
+  unless the figure draws nothing else. When the plot draws several such
+  datasets, the menu (or the caption row, with `download_menu=false`) has one
+  "⬇ CSV · <name>" entry per dataset in its place, named by the name the page
+  gave the table (`data(rows; name="R")`), else by source (`_s1`, `_s2`, … in
+  layer order), or by `layer_labels`, and each entry downloads that dataset's
+  file, `<filename_base>_R.csv` or `<filename_base>__s1.csv` (or
+  `<filename_base>_<label>.csv`).
   One click starts one download because browsers limit the downloads a page
   starts at once: Chromium drops every download after the tenth within a
   second, and desktop Chrome asks the reader before a second download from one
@@ -104,9 +107,11 @@ who don't want that should not set the VL title.
   `false` shows each as its own button in the caption row
 - `share_url=nothing`: when given, append a "Share" clipboard button for this URL
 - `filename_base`: base for downloaded filenames (defaults to `plot_id`)
-- `layer_labels::Union{Nothing,Dict}=nothing`: map from source (`_s1`, `_s2`, … in
+- `layer_labels::Union{Nothing,Dict}=nothing`: map from a dataset (the name the
+  page gave its table with `data(rows; name)`, or its source: `_s1`, `_s2`, … in
   layer order, a merged dataset's raw `__src` value) → human label, used in
-  download filenames, the CSV entries' names and preview headings
+  download filenames, the CSV entries' names and preview headings. A named
+  table is found by its name or by its `_sN` place.
 - `extra_actions`: iterable of additional action nodes for the caption row,
   beside the menu
 - `texts::PlotTexts=plot_texts()`: the words of the caption's "More" toggle,

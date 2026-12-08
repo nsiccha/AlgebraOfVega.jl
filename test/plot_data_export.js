@@ -77,7 +77,8 @@
 
     try {
         for (const id of ['x-map', 'x-coloured', 'x-outline', 'x-two', 'x-labelled', 'x-one', 'x-facet', 'x-sparse',
-                          'x-many', 'x-plain', 'x-change', 'x-bands']) await ready(id);
+                          'x-many', 'x-plain', 'x-change', 'x-bands', 'x-named', 'x-named-labelled',
+                          'x-counted']) await ready(id);
 
         // The reported map: its values are the last layer's, in a table of their own.
         same(wordsOf('x-map'), ['⬇ CSV'], 'map: one CSV entry');
@@ -233,6 +234,42 @@
         same(counts(files), [2], 'bands: the sent rows');
         same(files[0].header.slice(0, given.length), given, 'bands: the sent rows\' column order');
         agree('x-bands', files, 'bands');
+
+        // Co-report e3a4661b: a table the page named (`data(rows; name)`) is headed
+        // by its name, in its entry, its file and the pane; an unnamed one keeps
+        // its place, `_s3`. The reference line marked `config(data_export=false)`
+        // is drawn, but is no table of its own.
+        same(wordsOf('x-named'), ['⬇ CSV · R', '⬇ CSV · obs', '⬇ CSV · _s3'], 'named tables: the entries');
+        files = csvOf('x-named');
+        same(names(files), ['x-named_R.csv', 'x-named_obs.csv', 'x-named__s3.csv'], 'named tables: file names');
+        same(counts(files), [3, 2, 2], 'named tables: rows');
+        same(files.map(f => f.header), [['x', 'm'], ['x', 'y'], ['x', 'z']], 'named tables: columns');
+        same(paneOf('x-named'), {headings: ['R', 'obs', '_s3'], rows: [3, 2, 2]}, 'named tables: the pane');
+        agree('x-named', files, 'named tables');
+        same(callOf('x-named', 'x-named', {}, 'obs').got, ['x-named_obs.csv'], 'named tables: a direct call by name');
+        const contextMarks = [];
+        (function walk(marks) {
+            (marks || []).forEach(m => { if (AoV._isContextStyle(m.style)) contextMarks.push(m.type); walk(m.marks); });
+        })(AoV._results['x-named'].vgSpec.marks);
+        same(contextMarks, ['rule'], 'named tables: the reference line is drawn, as context');
+        // The name the pane shows is the one a page fills the table by.
+        AoV.updateData('x-named', [{x: 1, y: 2}, {x: 2, y: 3}, {x: 3, y: 4}, {x: 4, y: 5}], 'obs');
+        await sleep(50);
+        same(counts(csvOf('x-named')), [3, 4, 2], 'named tables: rows sent by name');
+        // Without the mark the reference line counts, as a table of its own.
+        same(wordsOf('x-counted'), ['⬇ CSV · R', '⬇ CSV · obs', '⬇ CSV · _s3', '⬇ CSV · _s4'],
+            'an unmarked reference line: an entry of its own');
+        // `layer_labels` finds a named table by its name or by its place.
+        same(wordsOf('x-named-labelled'), ['⬇ CSV · Modell', '⬇ CSV · Beobachtet', '⬇ CSV · _s3'],
+            'named tables: labels by place and by name');
+        files = csvOf('x-named-labelled');
+        same(names(files), ['x-named-labelled_Modell.csv', 'x-named-labelled_Beobachtet.csv', 'x-named-labelled__s3.csv'],
+            'named tables: labelled file names');
+        same(paneOf('x-named-labelled').headings, ['Modell', 'Beobachtet', '_s3'], 'named tables: labelled pane');
+        const summary = document.createElement('div');
+        AoV.renderPrettySummary('x-named-labelled', summary, {labels: {obs: 'Beobachtet', _s1: 'Modell'}});
+        same([...summary.querySelectorAll('h6')].map(h => h.textContent), ['Modell', 'Beobachtet', '_s3'],
+            'named tables: labelled summary pane');
 
         // A view that is gone gives nothing, and says so.
         const warned = [], warn = console.warn;

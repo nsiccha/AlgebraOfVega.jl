@@ -8029,12 +8029,18 @@ window.AoV = window.AoV || {
         return rows.filter(function(r) { return !r || r.__aov_pad !== true; });
     },
 
-    // Whether a mark draws values from its rows: it is not a text mark, and a
-    // channel that shows values reads a column. Names on a map, an uncoloured
-    // region and an outline draw none.
+    // Whether a mark draws values from its rows: it is not a text mark, not
+    // context, and a channel that shows values reads a column. Names on a map,
+    // an uncoloured region and an outline draw none. A layer marked
+    // `config(data_export=false)` is context, such as a reference line, though
+    // it reads a column for its position: the server styles its marks
+    // `aov-context`. LOCKSTEP: `_AOV_CONTEXT` (src/to_vegalite.jl).
     _NOT_VALUE_CHANNELS: {text: 1, tooltip: 1, description: 1, ariaRoleDescription: 1, href: 1, url: 1, cursor: 1},
+    _isContextStyle: function(style) {
+        return style === 'aov-context' || (Array.isArray(style) && style.indexOf('aov-context') !== -1);
+    },
     _markDrawsValues: function(mark) {
-        if (mark.type === 'text') return false;
+        if (mark.type === 'text' || this._isContextStyle(mark.style)) return false;
         var update = (mark.encode && mark.encode.update) || {}, skip = this._NOT_VALUE_CHANNELS;
         return Object.keys(update).some(function(channel) {
             return !skip[channel] && [].concat(update[channel]).some(function(e) {
@@ -8093,9 +8099,12 @@ window.AoV = window.AoV || {
     // The rows a plot's CSV download and data preview give, [{label, rows}, ...]:
     // one group per dataset that draws values, a merged dataset's sources apart
     // (`_splitBySource`). A figure that draws no values, such as a plain outline
-    // map, gives what it draws. With several datasets, those without `__src` are
-    // labelled as a merged dataset's would be, `_s1`, `_s2`, … in layer order, so
-    // `layer_labels` reads the same on a faceted figure and on one without facets.
+    // map, gives what it draws. With several datasets, a table the page named
+    // (`data(rows; name)`, the name `AoV.updateData` fills) is labelled by that
+    // name, and the others as a merged dataset's would be, `_s1`, `_s2`, … in
+    // layer order, so `layer_labels` reads the same on a faceted figure and on
+    // one without facets. A named table also keeps its place as `position`, so
+    // a `layer_labels` entry keyed `_s2` still finds it (`_groupHeading`).
     _plotGroups: function(id) {
         var view = this.views[id];
         if (!view) return null;
@@ -8108,7 +8117,7 @@ window.AoV = window.AoV || {
         var all = [], values = [];
         drawn.forEach(function(d, i) {
             self._splitBySource(self._selectFiltered(id, self._withoutPads(view.data(d.name)))).forEach(function(g) {
-                var group = {label: g.label, rows: g.rows, place: i + 1};
+                var group = {label: g.label, rows: g.rows, place: i + 1, dataset: d.name};
                 all.push(group);
                 if (d.untagged || (g.label !== null && d.tags[g.label])) values.push(group);
             });
@@ -8117,9 +8126,29 @@ window.AoV = window.AoV || {
         if (!groups.length) groups = all.filter(nonEmpty);
         if (!groups.length) return [{label: null, rows: []}];
         return groups.map(function(g) {
-            var label = g.label === null && groups.length > 1 ? '_s' + g.place : g.label;
-            return {label: label, rows: g.rows};
+            if (g.label !== null || groups.length < 2) return {label: g.label, rows: g.rows};
+            var position = '_s' + g.place;
+            return self._givenTableName(g.dataset) ?
+                {label: g.dataset, position: position, rows: g.rows} : {label: position, rows: g.rows};
         });
+    },
+
+    // Whether a dataset's name is one a page gave its table (`data(rows; name)`)
+    // rather than one Vega-Lite (`source_0`, `data_1`) or AoV (`aov_…`) gave it.
+    // A page cannot give those (`_check_table_name`, src/named_tables.jl).
+    // LOCKSTEP: `_RESERVED_TABLE_NAME` (src/named_tables.jl).
+    _givenTableName: function(name) {
+        return typeof name === 'string' && !/^(source|data)_[0-9]+$/.test(name) && name.indexOf('aov_') !== 0;
+    },
+
+    // The words a dataset of `_plotGroups` is headed with, in its "⬇ CSV · …"
+    // entry, its file name and the data preview: its `layer_labels` entry,
+    // keyed by its label (a table's name, a merged source or `_s1`, `_s2`, …)
+    // or, for a named table, by its place too, else the label itself.
+    _groupHeading: function(g, labels) {
+        if (g.label === null) return null;
+        labels = labels || {};
+        return labels[g.label] || (g.position && labels[g.position]) || g.label;
     },
 
     // Split rows by a discriminator column (e.g. "__src" for multi-source layered specs).
@@ -8245,6 +8274,8 @@ window.AoV = window.AoV || {
         var groups = this._plotGroups(id);
         if (!groups) return;
         var parts = groups.length > 1 ? groups.map(function(g) { return g.label; }) : [null];
+        var headings = {};
+        groups.forEach(function(g) { if (g.label !== null) headings[g.label] = g; });
         var have = [].map.call(buttons, function(b) {
             return b.hasAttribute('data-aov-csv-part') ? b.getAttribute('data-aov-csv-part') : null;
         });
@@ -8263,7 +8294,7 @@ window.AoV = window.AoV || {
                 b.setAttribute('onclick', 'AoV.downloadPlotData(' + args + ')');
             } else {
                 b.setAttribute('data-aov-csv-part', part);
-                b.textContent = word + ' · ' + (labels[part] || part);
+                b.textContent = word + ' · ' + self._groupHeading(headings[part], labels);
                 b.setAttribute('onclick', 'AoV.downloadPlotData(' + args + ', ' + JSON.stringify(part) + ')');
             }
             model.parentNode.insertBefore(b, model);
@@ -8273,9 +8304,9 @@ window.AoV = window.AoV || {
     },
 
     // Public: download the plot's data as CSV (`_plotGroups`). With `part`, the
-    // name of one of its datasets (`_s1`, `_s2`, … or a merged dataset's source,
-    // as a CSV entry carries it), that dataset's file only; without it, one file
-    // per dataset, as before.
+    // label of one of its datasets (a table's name, `_s1`, `_s2`, … or a merged
+    // dataset's source, as a CSV entry carries it), that dataset's file only;
+    // without it, one file per dataset, as before.
     // labels: optional {srcValue: humanLabel} override map.
     downloadPlotData: function(id, filenameBase, labels, part) {
         filenameBase = filenameBase || id;
@@ -8289,7 +8320,7 @@ window.AoV = window.AoV || {
         }
         var self = this;
         groups.forEach(function(g) {
-            var label = g.label === null ? '' : '_' + (labels[g.label] || g.label).replace(/[^A-Za-z0-9_-]+/g, '_');
+            var label = g.label === null ? '' : '_' + self._groupHeading(g, labels).replace(/[^A-Za-z0-9_-]+/g, '_');
             var fname = filenameBase + label + '.csv';
             self._triggerDownload(self._rowsToCsv(g.rows), fname);
         });
@@ -8504,7 +8535,7 @@ window.AoV = window.AoV || {
         groups.forEach(function(g) {
             if (g.label !== null) {
                 var h = document.createElement('h6');
-                h.textContent = labels[g.label] || g.label;
+                h.textContent = self._groupHeading(g, labels);
                 h.style.margin = '0.5rem 0 0.25rem';
                 container.appendChild(h);
             }
@@ -8830,7 +8861,7 @@ window.AoV = window.AoV || {
         groups.forEach(function(g) {
             if (g.label !== null) {
                 var heading = document.createElement('h6');
-                heading.textContent = labels[g.label] || g.label;
+                heading.textContent = self._groupHeading(g, labels);
                 heading.style.margin = '0.5rem 0 0.25rem';
                 container.appendChild(heading);
             }

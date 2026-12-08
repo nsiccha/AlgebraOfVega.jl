@@ -31,6 +31,19 @@ failing at run time with a `MethodError`.
   (OrderedCollections, already loaded through Tables). The summary pane
   ("Show summary", `plot_summary_table`) keeps its order, and rows AoV
   computes itself (interval, ribbon and density summaries) are unchanged.
+- A figure that draws several tables heads a table the page named
+  (`data(rows; name="R")`, the name `AoV.updateData` fills it by) by that
+  name: its "⬇ CSV · R" entry, its file `<plot>_R.csv` and its "Show data"
+  heading, where it was `_s1`, `_s2`, … by place. `layer_labels` takes the
+  name as a key too, and still takes the place (`"_s2"`). Unnamed tables keep
+  their place. A page that downloads `<plot>__s1.csv` from such a figure
+  looks for `<plot>_<name>.csv` now (co-report `e3a4661b` of snag
+  `export-column-or-b0b632be`, decision `1u1i2e5`).
+- `config(data_export=false)` on a layer marks it as context, such as a
+  reference line: it is drawn as before, but ⬇ CSV and "Show data" give no
+  table of its own, which they did because it maps a column onto a position:
+  `spec + data(ref) * mapping(:level) * visual(HLines) * config(data_export=false)`.
+  On a whole figure it marks every layer. Static rendering ignores it.
 
 ## 0.2.141
 

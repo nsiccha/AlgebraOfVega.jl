@@ -61,6 +61,19 @@ using TestItemRunner
         bands = data(estimates; name="R") * mapping(:median; y=:location) *
             pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.95, 0.5])
 
+        # Co-report e3a4661b of that snag: tables the page named are headed by
+        # their names, an unnamed one keeps its place, and a reference line marked
+        # `config(data_export=false)` is context, not a table of its own.
+        estimate = (; x=[1.0, 2.0, 3.0], m=[1.0, 1.5, 2.0])
+        observed = (; x=[1.0, 2.0], y=[1.2, 1.4])
+        other = (; x=[1.0, 2.0], z=[0.5, 0.7])
+        reference = data((; level=[1.0])) * mapping(:level) * visual(HLines)
+        named_layers(ref) = data(estimate; name="R") * mapping(:x, :m) * visual(Lines) +
+            data(observed; name="obs") * mapping(:x, :y) * visual(Scatter) +
+            data(other) * mapping(:x, :z) * visual(Scatter) + ref
+        named = named_layers(reference * config(data_export=false))
+        counted = named_layers(reference)
+
         # Twelve layers, each with its own table: more than the ten downloads
         # Chromium lets a page start within a second.
         many = reduce(+, [data((; x=[1.0, 2.0], y=[k, k + 1.0])) * mapping(:x, :y) * visual(Lines) for k in 1:12])
@@ -79,7 +92,10 @@ using TestItemRunner
                 card("x-many", many),
                 card("x-plain", two_layers; download_menu=false),
                 card("x-change", two_layers),
-                card("x-bands", bands))
+                card("x-bands", bands),
+                card("x-named", named),
+                card("x-named-labelled", named; layer_labels=Dict("obs" => "Beobachtet", "_s1" => "Modell")),
+                card("x-counted", counted))
             style = sprint(show, MIME"text/html"(), HTMXObjects.caption_style())
             page = to_html(cards; title="Export", source=:inline, head_extra=style)
             driver = read(joinpath(@__DIR__, "plot_data_export.js"), String)
@@ -95,7 +111,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 83
+                @test report["checks"] >= 100
                 @test isempty(report["failures"])
                 @info "plot data export browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
