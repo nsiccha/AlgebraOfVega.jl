@@ -24,6 +24,48 @@ function clean_share_url(url::AbstractString)
     path_query[1] * (isempty(query) ? "" : "?" * query) * fragment
 end
 
+# --- The accessible names of a figure's controls ---
+#
+# A page of several figures shows the same row of controls on each ("⬇ Export",
+# "Show intervals", …), so a screen reader that lists the page's buttons, or
+# reads the one a keyboard reaches, could not tell which figure each acts on
+# (snag `aov-figure-chrom-1490d03d`, WCAG 2.4.6 and 4.1.2). Each control AoV
+# draws for a figure is named "<its words>: <the figure's name>", the words
+# without the symbols that decorate them, so "⬇ Export ▾" reads "Export:
+# Weekly cases" and not "down arrow Export". The figure's name is its caption's
+# title (`with_plot_caption`). The runtime names the controls it adds the same
+# way, from the figure's `data-aov-name`. LOCKSTEP: `_controlWords`,
+# `_controlLabel` and `_nameControl` in vendor/aov-runtime.js.
+
+# Decoration around a control's words: spaces, symbols (Unicode category S:
+# arrows, triangles, emoji) and the joiners and variation selectors of emoji.
+_control_decoration(c::Char) = isspace(c) || c in ('︎', '️', '‍') ||
+    startswith(Base.Unicode.category_abbrev(c), 'S')
+
+# A control's words without their decoration: "⬇ Export" → "Export". Words
+# that are nothing but symbols ("🔗") stay as they are.
+function _control_words(word::AbstractString)
+    words = strip(_control_decoration, word)
+    isempty(words) ? String(word) : String(words)
+end
+
+# The accessible name of a control showing `word` in a figure named `name`, or
+# `nothing` when that is just its own text (no decoration, no figure name).
+function _control_label(word::AbstractString, name::Union{Nothing,AbstractString})
+    words = _control_words(word)
+    if !isnothing(name) && !all(isspace, name)
+        words * ": " * strip(name)
+    else
+        words == word ? nothing : words
+    end
+end
+
+# The control's `aria-label` as keyword attributes, none when it would only
+# repeat the control's text.
+_control_aria(word::AbstractString, name) = let label = _control_label(word, name)
+    isnothing(label) ? (;) : (; aria_label=label)
+end
+
 """
     caption_action_inject(rv, action_js) -> Node
 
@@ -86,8 +128,14 @@ A first-class caption-row Share button: copies the absolute card URL (see
 `with_plot_caption(...; share_url=...)`, which wires this for you). `texts` is
 a [`PlotTexts`](@ref) (`plot_texts(:de)` for German).
 """
-function caption_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEXTS,
-                              label::AbstractString=texts.share)
+caption_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEXTS,
+                     label::AbstractString=texts.share) =
+    _caption_share_button(url, texts, label, nothing)
+
+# The Share button of the figure named `name` (`with_plot_caption`), which
+# names it after that figure.
+function _caption_share_button(url::AbstractString, texts::PlotTexts, label::AbstractString,
+                               name::Union{Nothing,AbstractString})
     clean = clean_share_url(url)
     lab = _vl_json(label)
     copied = _vl_json(texts.copied)
@@ -96,7 +144,7 @@ function caption_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEX
     # and `new URL(...)` threw "URL is not a constructor" (snag
     # `caption-share-ur-6256f7c2`). Hence `window.URL`.
     h.button(label;
-        type="button", class="outline caption-action",
+        type="button", class="outline caption-action", _control_aria(label, name)...,
         data_url=clean,
         onclick="var b=this;var full=new window.URL(b.dataset.url,window.location.href).href;" *
                 "navigator.clipboard.writeText(full).then(function(){b.textContent=$(copied);" *

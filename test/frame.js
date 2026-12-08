@@ -199,7 +199,8 @@
         // --- German texts on a captioned figure; the HTML download leaves the live controls out.
         await ready('fr-de');
         p = parts('fr-de');
-        check(p.play.getAttribute('aria-label') === 'Abspielen', 'German play button: ' + p.play.getAttribute('aria-label'));
+        // Its word, then the figure it plays (snag aov-figure-chrom-1490d03d).
+        check(p.play.getAttribute('aria-label') === 'Abspielen: Karte', 'German play button: ' + p.play.getAttribute('aria-label'));
         let saved = null;
         const trigger = AoV._triggerDownload;
         AoV._triggerDownload = function (page) { saved = page; };
