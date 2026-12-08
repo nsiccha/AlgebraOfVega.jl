@@ -57,7 +57,11 @@
             # The second map is hidden, as OutbreakNow hides the maps it does not show.
             body = join((id == "load-b" ? "<div hidden>" * html(vdraw(spec; id)) * "</div>" : html(vdraw(spec; id)))
                 for (id, spec) in figures)
-            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" *
+            # Counts each request as the page makes it (Vega calls the global `fetch`).
+            counter = "<script>window.AOV_FETCHES = {}; (function(f) { window.fetch = function(u) {" *
+                " var k = String(u && u.url || u).split('/').pop(); AOV_FETCHES[k] = (AOV_FETCHES[k] || 0) + 1;" *
+                " return f.apply(this, arguments); }; })(window.fetch);</script>"
+            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * counter * "<body>" *
                 preload * body *
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")

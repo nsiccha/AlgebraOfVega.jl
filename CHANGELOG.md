@@ -21,16 +21,19 @@ failing at run time with a `MethodError`.
   a `by_url` table) is fetched, parsed and rewound once per page in the
   browser: every layer and figure naming it, shown or hidden, and every
   re-embed of a plot (a resize, `update_spec`, a fit correction) share that
-  load. Previously each view's dataset loaded the address again; with the
-  HTTP cache only the transfer was saved, and every copy was parsed and
-  rewound anew. OutbreakNow's page of three choropleths, each with three
-  layers naming one 1.5 MB boundary file, loaded it 7 times on opening,
-  with 3.86 MB transferred when the cache did not answer. Each view still
-  gets its own copy of the parsed objects (Vega writes into a dataset's
-  tuples); only GeoJSON coordinates are shared, so a copy takes about 0.2 ms
-  where a parse and rewind took about 18 ms. A load that fails is asked
-  again by the next embed. A saved card's preloaded JSON is parsed once too
-  (snag `geoshape-url-par-afecfe2d`).
+  load. Previously each view's dataset loaded the address again, and each
+  load parsed the file twice (the rewind parsed Vega's text, then Vega
+  parsed it again); the HTTP cache, when it answered, saved only the
+  transfer. A page like OutbreakNow's, three choropleths of three layers
+  each on one 1.5 MB boundary file (two of them hidden), loaded it 6 times
+  to draw them and 8 times after one switch of the map shown: 16 parses and
+  8 rewinds, 0.25 s of main-thread work (0.7–0.8 s at a 4× CPU slowdown),
+  and 8 requests when the cache did not answer. Now it is 1 request, 1 parse
+  and 1 rewind. Each view still gets its own copy of the parsed objects
+  (Vega writes into a dataset's tuples); only GeoJSON coordinates are
+  shared, so a copy of that file takes about 1 ms. A load that fails is
+  asked again by the next embed. A saved card's preloaded JSON is parsed
+  once too (snag `geoshape-url-par-afecfe2d`).
 
 ## 0.2.137
 

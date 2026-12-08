@@ -2270,10 +2270,10 @@ window.AoV = window.AoV || {
         }
     },
     // What a data URL's load returned, with any GeoJSON polygons rewound: a
-    // JSON dataset arrives parsed (Vega asks the fetch for JSON), a file read
-    // or another format as text. Text with no polygon type, and text that is
-    // not JSON (a CSV, say), comes back as it was, for Vega to read in the
-    // dataset's own format.
+    // JSON dataset arrives parsed (`_asResponse`), a file read or another
+    // format as text. Text with no polygon type, and text that is not JSON (a
+    // CSV, say), comes back as it was, for Vega to read in the dataset's own
+    // format.
     _rewindLoaded: function(loaded) {
         if (loaded && typeof loaded === 'object') { this._rewindGeoJSON(loaded); return loaded; }
         if (typeof loaded !== 'string' || !/"(Multi)?Polygon"/.test(loaded)) return loaded;
@@ -2290,8 +2290,9 @@ window.AoV = window.AoV || {
     // layer and figure that names it, and every re-embed of a plot, shares
     // the first load's fetch, parse and rewind. Before, each view's dataset
     // fetched it again: the HTTP cache, when it had the file, saved only the
-    // transfer, and each copy was parsed and rewound anew (three choropleths
-    // of three layers on a 1.5 MB boundary file: 7 loads of it on opening).
+    // transfer, and each copy was parsed twice and rewound (three choropleths
+    // of three layers on a 1.5 MB boundary file: 6 loads to draw them, 8
+    // after one switch of the map shown, 0.25 s of parsing and rewinding).
     // A failed load is forgotten, so the next embed asks again. A page's own
     // loader without `sanitize` loads each time, as before: there is no
     // address to share by.
@@ -2320,9 +2321,12 @@ window.AoV = window.AoV || {
         };
         return Object.assign({}, opts, {loader: loader});
     },
-    // A saved card's text for a dataset Vega reads as JSON, parsed as the
-    // fetch would have answered it, so it is parsed once, not in each view.
-    // Text that is not JSON stays text, for Vega to report as it did.
+    // The text a load answered for a dataset Vega reads as JSON, parsed here
+    // once. Vega asks for `response: 'json'`, but its loader passes `http`
+    // only, not `response`, to the fetch, so a fetched file arrives as text
+    // too, as a saved card's does; before, the rewind parsed that text and
+    // Vega parsed it again, in every view. Text that is not JSON stays text,
+    // for Vega to report as it did.
     _asResponse: function(loaded, response) {
         if (response !== 'json' || typeof loaded !== 'string') return loaded;
         try { return JSON.parse(loaded); } catch (e) { return loaded; }
@@ -2334,8 +2338,8 @@ window.AoV = window.AoV || {
     // geometry's `coordinates`, the bulk of a boundary file, which Vega and
     // d3-geo only read and the load rewound once before any copy. Text (a
     // CSV) and binary data are read whole, never written, and pass as they
-    // are. On the 1.5 MB file above (V8), a copy takes 0.2 ms where parsing
-    // and rewinding it again took 18 ms.
+    // are. On the 1.5 MB file above, a copy takes about 1 ms in Chrome where
+    // each load's two parses and rewind took about 30 ms.
     _loadedCopy: function(x) {
         if (Array.isArray(x)) {
             var a = new Array(x.length);

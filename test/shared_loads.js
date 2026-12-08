@@ -15,8 +15,10 @@
         }
         throw new Error(id + ': embed did not complete');
     }
-    const fetches = file => performance.getEntriesByType('resource')
-        .filter(e => new URL(e.name).pathname.endsWith('/' + file)).length;
+    // Requests the page made, counted as they are made (the page wraps
+    // `fetch` before any plot embeds): Resource Timing lists a 404 whose
+    // body Vega never reads only later.
+    const fetches = file => window.AOV_FETCHES[file] || 0;
     function shapes(view) {
         const out = [];
         (function walk(item) {
