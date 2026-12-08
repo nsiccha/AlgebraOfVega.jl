@@ -247,6 +247,12 @@
         z = zoomOf(view);
         check(turn.cancelled && Math.abs(z.k - 1) < 1e-12, 'limits: one notch in and out: cancelled ' + turn.cancelled +
             ', zoom ' + JSON.stringify(z));
+        // ... and the map is back at rest for the reader: no reset control,
+        // no zoom kept for a re-embed, marks drawn whole (todo `0lnn0mq`).
+        check(button('mz-map').hidden, 'rest: the reset button shows after one notch in and out, zoom ' + JSON.stringify(z));
+        check(!AoV._mapZooms.hasOwnProperty('mz-map'), 'rest: a zoom is kept after one notch in and out: ' +
+            JSON.stringify(AoV._mapZooms['mz-map']));
+        check(!clipped(view, 'shape') && !clipped(view, 'symbol'), 'rest: marks are cut after one notch in and out');
         turn = await wheel('mz-map', a.x, a.y, 120);
         check(!turn.cancelled, 'limits: the notch down after one notch in and out was cancelled (zoom was ' +
             JSON.stringify(z) + ')');
@@ -266,6 +272,23 @@
         turn = await wheel('mz-map', a.x, a.y, 120);
         check(turn.cancelled && zoomOf(view).k < AoV._MAP_ZOOM_MAX, 'limits: a turn down at the closest zoom: cancelled ' +
             turn.cancelled + ', zoom ' + JSON.stringify(zoomOf(view)));
+        await AoV.resetZoom('mz-map');
+        // Rest allows for rounding and no more: k within 1e-9 of 1, x and y
+        // within 1e-6 px of 0.
+        const restAt = async (zoom) => {
+            view.signal('aov_zoom', zoom);
+            await view.runAsync();
+            return {hidden: button('mz-map').hidden, kept: AoV._mapZooms.hasOwnProperty('mz-map'),
+                cut: clipped(view, 'shape')};
+        };
+        let restState = await restAt({k: 1 + 1e-12, x: 3e-8, y: -3e-8});
+        check(restState.hidden && !restState.kept && !restState.cut,
+            'rest: a rounding error off the fitted view is not at rest: ' + JSON.stringify(restState));
+        for (const zoom of [{k: 1 + 1e-6, x: 0, y: 0}, {k: 1, x: 0.01, y: 0}, {k: 1, x: 0, y: -0.01}]) {
+            restState = await restAt(zoom);
+            check(!restState.hidden && restState.kept && restState.cut,
+                'rest: ' + JSON.stringify(zoom) + ' counts as the fitted view: ' + JSON.stringify(restState));
+        }
         await AoV.resetZoom('mz-map');
 
         // A plain click on a polygon is still the region's aov:click.

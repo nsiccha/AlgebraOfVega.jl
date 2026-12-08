@@ -42,7 +42,7 @@ const _PASSIVE_PATCH_JS = "function (vg) { (function walk(marks) { (marks || [])
 # (vendor/aov-runtime.js).
 const _PAN_ZOOM_CLIP_JS = "function (vg) { " *
     "if (vg && (vg.signals || []).some(function (s) { return s.name === 'aov_zoom'; })) { " *
-    "var moved = 'aov_zoom.k !== 1 || aov_zoom.x !== 0 || aov_zoom.y !== 0'; " *
+    "var moved = '$_MAP_ZOOM_MOVED'; " *
     "(function walk(group) { var marks = group.marks || []; " *
     "var map = marks.some(function (m) { return m.type === 'shape' || [].concat(m.style || []).indexOf('aov-geobox') !== -1; }); " *
     "marks.forEach(function (m) { if (m.type === 'group') return walk(m); " *
