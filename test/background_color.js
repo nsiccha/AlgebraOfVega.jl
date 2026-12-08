@@ -44,13 +44,21 @@
         check(points(views['bg-color']).every(i => same(i.fill, surface)), theme + ': color');
         for (const [id, bg, paint = bg] of [['bg-points', surface], ['bg-panel', panel], ['bg-own', '#456789'], ['bg-view', '#445566', '#aabbcc']]) {
             const before = views[id].background();
-            const png = await AoV.plotImageURL(id, 'png');
+            const png = await AoV.plotImageURL(id, 'png', {theme: 'page'});
             check(JSON.stringify((await pixel(png)).slice(0, 3)) === JSON.stringify(rgba(bg).slice(0, 3)), theme + ': PNG ' + id);
-            const svg = await (await fetch(await AoV.plotImageURL(id, 'svg'))).text();
+            const svg = await (await fetch(await AoV.plotImageURL(id, 'svg', {theme: 'page'}))).text();
             const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
             const marks = [...doc.querySelectorAll('[aria-roledescription="point"]')];
             check(marks.length === 24 && marks.every(m => same(m.getAttribute('stroke'), paint)), theme + ': SVG ' + id);
             check(views[id].background() === before, theme + ': download restores ' + id);
+        }
+        // By default a dark page's image is light: its background paint is white.
+        if (theme !== 'light') {
+            check(JSON.stringify((await pixel(await AoV.plotImageURL('bg-points', 'png'))).slice(0, 3)) === '[255,255,255]',
+                theme + ': light PNG background');
+            const svg = await (await fetch(await AoV.plotImageURL('bg-points', 'svg'))).text();
+            const marks = [...new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('[aria-roledescription="point"]')];
+            check(marks.length === 24 && marks.every(m => same(m.getAttribute('stroke'), 'white')), theme + ': light SVG outlines');
         }
         states[theme] = {surface, panel, points: p.map(i => ({fill:i.fill, stroke:i.stroke, width:i.strokeWidth, size:i.size, opacity:i.opacity}))};
     }

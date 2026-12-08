@@ -68,6 +68,11 @@ each as its own button. The downloads, in order:
   click.
 - "⬇ PNG" / "⬇ SVG" image download per format in `images` (default `(:png, :svg)`).
   Pass `images=()` or `images=nothing` to disable, or e.g. `images=(:png,)` for one.
+  A downloaded image is made for use outside the page: the PNG has twice the
+  drawn size, and on a dark page both are drawn in the plot's light look (black
+  text on white, the light category colours, the page's font and `--aov-*`
+  look), with the plot's zoom, selections and rows as shown
+  (`AoV.plotImageURL` in the browser).
 - "⬇ HTML" standalone-page download (when `html_download=true`): the whole
   card as one `.html` file via `AoV.downloadPlotHtml`, client-side, no server
   round-trip.

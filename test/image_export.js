@@ -1,0 +1,200 @@
+(async function () {
+    const failures = [];
+    let checks = 0;
+    const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
+    const pause = () => new Promise(r => setTimeout(r, 10));
+    const PAGE_DARK = [20, 24, 31], TEXT_DARK = 'rgba(200,210,220,1)';
+    const PAGE_LIGHT = [250, 248, 240], TEXT_LIGHT = 'rgba(30,40,50,1)';
+    async function ready(id, previous) {
+        for (let i = 0; i < 400; i++) {
+            const view = AoV.views[id];
+            if (view && view !== previous && !AoV._inFlight[id]) { await view.runAsync(); return view; }
+            await pause();
+        }
+        throw new Error('embed timeout: ' + id);
+    }
+    async function decode(url) {
+        const image = new Image();
+        await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+        return {w: canvas.width, h: canvas.height, data: ctx.getImageData(0, 0, canvas.width, canvas.height).data};
+    }
+    const at = (img, x, y) => Array.from(img.data.slice((y * img.w + x) * 4, (y * img.w + x) * 4 + 3));
+    const count = (img, test) => {
+        let n = 0;
+        for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 3] === 255 && test(img.data[i], img.data[i + 1], img.data[i + 2])) n++;
+        return n;
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const drawn = id => { const c = document.querySelector('#' + id + ' canvas.marks'); return [c.width, c.height]; };
+    async function svgOf(id, options) {
+        const text = await (await fetch(await AoV.plotImageURL(id, 'svg', options))).text();
+        return {text, doc: new DOMParser().parseFromString(text, 'image/svg+xml')};
+    }
+    const labels = svg => [...svg.doc.querySelectorAll('text')].map(t => t.textContent);
+    const textFills = svg => [...new Set([...svg.doc.querySelectorAll('text')].map(t => t.getAttribute('fill')))];
+    const points = svg => svg.doc.querySelectorAll('[aria-roledescription="point"]').length;
+    function livePoints(view) {
+        let n = 0;
+        (function walk(item) {
+            if (item.mark?.marktype === 'symbol' && item.datum?.x !== undefined) n++;
+            (item.items || []).forEach(walk);
+        })(view.scenegraph().root);
+        return n;
+    }
+    async function rejects(promise, pattern, message) {
+        let error = null;
+        try { await promise; } catch (err) { error = String(err); }
+        check(error !== null && pattern.test(error), message + ': ' + error);
+    }
+    try {
+        const views = {};
+        for (const id of ['ie-caption', 'ie-rows', 'ie-none', 'ie-look']) views[id] = await ready(id);
+        const live = views['ie-caption'];
+        const [w, h] = drawn('ie-caption');
+        check(w > 600 && h > 150, 'drawn size ' + w + 'x' + h);
+
+        // Before: the page's own look on screen (control for the colour checks).
+        const pageSvg = await svgOf('ie-caption', {theme: 'page'});
+        check(pageSvg.text.includes('rgb(20,24,31)'), 'page svg lacks the dark background');
+        check(textFills(pageSvg).every(f => f === TEXT_DARK), 'page svg text not in the page colour: ' + textFills(pageSvg));
+        check(pageSvg.text.includes('#4893e2'), 'page svg lacks the dark-page first category colour');
+
+        // The default PNG: 2x, white, dark text, no page colour.
+        const keyBefore = AoV._themeKeys['ie-caption'], widthsBefore = (AoV._computedWidths || {})['ie-caption'];
+        check(widthsBefore !== undefined, 'the captioned plot has no sizing record to keep');
+        const specRowsBefore = AoV._specRows['ie-caption'];
+        const png = await decode(await AoV.plotImageURL('ie-caption', 'png'));
+        check(png.w === 2 * w && png.h === 2 * h, 'png size ' + png.w + 'x' + png.h + ' for drawn ' + w + 'x' + h);
+        check(same(at(png, 1, 1), [255, 255, 255]), 'png background ' + JSON.stringify(at(png, 1, 1)));
+        check(count(png, (r, g, b) => same([r, g, b], PAGE_DARK)) === 0, 'png has the dark page colour');
+        check(count(png, (r, g, b) => Math.max(r, g, b) < 60) > 100, 'png has no dark text');
+
+        // The shown plot is unchanged.
+        check(AoV.views['ie-caption'] === live, 'export replaced the view');
+        check(live.background() === 'transparent', 'export left the live background ' + live.background());
+        check(AoV._themeKeys['ie-caption'] === keyBefore, 'export changed the theme key');
+        check((AoV._computedWidths || {})['ie-caption'] === widthsBefore, 'export replaced the sizing record');
+        check(AoV._specRows['ie-caption'] === specRowsBefore, 'export replaced the spec rows');
+        check(same(drawn('ie-caption'), [w, h]), 'export resized the drawing');
+
+        // The default SVG: unscaled, light look.
+        const svg = await svgOf('ie-caption');
+        check(svg.doc.documentElement.getAttribute('width') === String(w) &&
+            svg.doc.documentElement.getAttribute('height') === String(h),
+            'svg size ' + svg.doc.documentElement.getAttribute('width') + 'x' + svg.doc.documentElement.getAttribute('height'));
+        check(!svg.text.includes('rgb(20,24,31)'), 'svg has the dark page background');
+        check(svg.text.includes('rgb(255,255,255)'), 'svg lacks the white background');
+        check(textFills(svg).every(f => f === 'rgba(0,0,0,1)'), 'svg text not black: ' + textFills(svg));
+        check(!svg.text.includes('#4893e2') && svg.text.includes('#4c78a8'), 'svg category colour is not the light one');
+        check(same(labels(svg).sort(), labels(pageSvg).sort()), 'light and page svg differ in their texts');
+        check(points(svg) === 40 && points(pageSvg) === 40, 'svg point counts ' + points(svg) + ', ' + points(pageSvg));
+
+        // Page colours and other scales on request.
+        const page = await decode(await AoV.plotImageURL('ie-caption', 'png', {theme: 'page'}));
+        check(page.w === 2 * w && page.h === 2 * h, 'page png size ' + page.w + 'x' + page.h);
+        check(same(at(page, 1, 1), PAGE_DARK), 'page png background ' + JSON.stringify(at(page, 1, 1)));
+        const one = await decode(await AoV.plotImageURL('ie-caption', 'png', {scale: 1}));
+        check(one.w === w && one.h === h, 'scale 1 size ' + one.w + 'x' + one.h);
+        check(same(at(one, 1, 1), [255, 255, 255]), 'scale 1 background ' + JSON.stringify(at(one, 1, 1)));
+        const three = await decode(await AoV.plotImageURL('ie-caption', 'png', {scale: 3, theme: 'light'}));
+        check(three.w === 3 * w && three.h === 3 * h, 'scale 3 size ' + three.w + 'x' + three.h);
+
+        // The zoom carries into the image. Control: unzoomed, the x axis reads to 40.
+        check(labels(svg).includes('30') && labels(svg).includes('40'), 'unzoomed labels ' + labels(svg));
+        // A wheel zoom sets both extents; the zoom (`grid`) follows them.
+        check(['grid_x', 'grid_y'].every(n => n in (live.getState().signals || {})), 'no zoom signals grid_x, grid_y');
+        live.signal('grid_x', [10, 20]).signal('grid_y', [-0.5, 0.5]); await live.runAsync();
+        check(same(live.scale('x').domain(), [10, 20]), 'live zoom not applied (control) ' + live.scale('x').domain());
+        const zoomed = await svgOf('ie-caption');
+        check(!labels(zoomed).includes('30') && !labels(zoomed).includes('40') &&
+            labels(zoomed).includes('10') && labels(zoomed).includes('20'), 'zoomed image labels ' + labels(zoomed));
+        check(same(live.scale('x').domain(), [10, 20]), 'export changed the live zoom ' + live.scale('x').domain());
+
+        // So does a legend selection: the other series fades, in the image too.
+        const looks = svg => new Set([...svg.doc.querySelectorAll('[aria-roledescription="point"]')]
+            .map(m => (m.getAttribute('opacity') || '') + '|' + (m.getAttribute('fill-opacity') || ''))).size;
+        check(looks(zoomed) === 1, 'points differ before a selection (control): ' + looks(zoomed));
+        // A click on the legend's "a" sets this signal (Vega-Lite's legend binding).
+        live.signal('legend_selection_g_legend', 'a');
+        await live.runAsync();
+        check(live.data('legend_selection_store').length === 1, 'live legend selection not applied (control)');
+        const selected = await svgOf('ie-caption');
+        check(looks(selected) === 2, 'image points do not show the legend selection: ' + looks(selected));
+        check(live.data('legend_selection_store').length === 1 && same(live.scale('x').domain(), [10, 20]),
+            'export changed the live selection');
+
+        // Rows appended to the shown plot are in the image; the plot keeps its own.
+        AoV.appendData('ie-rows', [41, 42, 43, 44, 45].map(x => ({x, y: 0.5})));
+        for (let i = 0; i < 400 && livePoints(AoV.views['ie-rows']) !== 45; i++) await pause();
+        check(livePoints(AoV.views['ie-rows']) === 45, 'appended rows not drawn: ' + livePoints(AoV.views['ie-rows']));
+        const rowsLive = AoV.views['ie-rows'], liveRows = AoV._liveRows['ie-rows'], rowSpec = AoV._specRows['ie-rows'];
+        const name = Object.keys(liveRows || {})[0], firstRow = name && liveRows[name][0];
+        const rowKeys = firstRow && JSON.stringify(Object.keys(firstRow).concat(Object.getOwnPropertySymbols(firstRow).map(String)));
+        const rowsSvg = await svgOf('ie-rows');
+        check(points(rowsSvg) === 45, 'image point count ' + points(rowsSvg));
+        check(!rowsSvg.text.includes('rgb(20,24,31)'), 'rows svg has the dark page background');
+        check(AoV._liveRows['ie-rows'] === liveRows && AoV._specRows['ie-rows'] === rowSpec, 'export replaced the live rows');
+        check(firstRow && JSON.stringify(Object.keys(firstRow).concat(Object.getOwnPropertySymbols(firstRow).map(String))) === rowKeys,
+            'export wrote onto the live rows');
+        check(AoV.views['ie-rows'] === rowsLive && livePoints(rowsLive) === 45, 'export changed the shown rows');
+
+        // A plot drawn without the host theme is its own view's image, at 2x.
+        const [nw, nh] = drawn('ie-none');
+        const none = await decode(await AoV.plotImageURL('ie-none', 'png'));
+        check(none.w === 2 * nw && none.h === 2 * nh, 'theme none size ' + none.w + 'x' + none.h);
+        check(same(at(none, 1, 1), [255, 255, 255]), 'theme none background ' + JSON.stringify(at(none, 1, 1)));
+
+        // The page's look stays in the light image: its font and category
+        // colours, with a light-dark() colour taking its light side.
+        const lookPage = await svgOf('ie-look', {theme: 'page'}), lookLight = await svgOf('ie-look');
+        check(lookPage.text.includes('rgb(4, 5, 6)') && !lookPage.text.includes('rgb(1, 2, 3)'),
+            'page look image: light-dark() not dark (control)');
+        check(lookLight.text.includes('rgb(1, 2, 3)') && !lookLight.text.includes('rgb(4, 5, 6)'),
+            'light look image: light-dark() not light');
+        check(lookPage.text.includes('rgb(192, 255, 238)') && lookLight.text.includes('rgb(192, 255, 238)'),
+            'look image lacks the second category colour');
+        check(lookPage.text.includes('Courier New') && lookLight.text.includes('Courier New'), 'look image lacks the look font');
+        check(textFills(lookLight).every(f => f === 'rgba(0,0,0,1)'), 'light look image text ' + textFills(lookLight));
+
+        // Wrong options are refused, not guessed.
+        await rejects(AoV.plotImageURL('ie-caption', 'png', {theme: 'dark'}), /theme must be 'light' or 'page'/, 'theme dark');
+        await rejects(AoV.plotImageURL('ie-caption', 'png', {scale: 0}), /scale must be a positive number/, 'scale 0');
+        await rejects(AoV.plotImageURL('ie-caption', 'png', {scale: 'big'}), /scale must be a positive number/, 'scale big');
+        await rejects(AoV.plotImageURL('ie-missing', 'png'), /no view for ie-missing/, 'missing plot');
+
+        // downloadPlotImage passes its options on and saves under the given name.
+        const calls = [], saved = [], url = AoV.plotImageURL, click = HTMLAnchorElement.prototype.click;
+        AoV.plotImageURL = function () { calls.push([...arguments]); return Promise.resolve('data:,'); };
+        HTMLAnchorElement.prototype.click = function () { saved.push(this.download); };
+        try {
+            await AoV.downloadPlotImage('ie-caption', 'PNG', 'figure', {scale: 3, theme: 'page'});
+            await AoV.downloadPlotImage('ie-caption', 'svg');
+        } finally { AoV.plotImageURL = url; HTMLAnchorElement.prototype.click = click; }
+        check(same(calls, [['ie-caption', 'png', {scale: 3, theme: 'page'}], ['ie-caption', 'svg', undefined]]),
+            'download calls ' + JSON.stringify(calls));
+        check(same(saved, ['figure.png', 'ie-caption.svg']), 'saved names ' + JSON.stringify(saved));
+
+        // On a light page the image is the shown view's, on the page background, at 2x.
+        const before = {...AoV.views};
+        document.documentElement.dataset.theme = 'light';
+        AoV.refreshTheme();
+        const lightView = await ready('ie-caption', before['ie-caption']);
+        const [lw, lh] = drawn('ie-caption');
+        const light = await decode(await AoV.plotImageURL('ie-caption', 'png'));
+        check(light.w === 2 * lw && light.h === 2 * lh, 'light page png size ' + light.w + 'x' + light.h);
+        check(same(at(light, 1, 1), PAGE_LIGHT), 'light page png background ' + JSON.stringify(at(light, 1, 1)));
+        const lightSvg = await svgOf('ie-caption');
+        check(textFills(lightSvg).every(f => f === TEXT_LIGHT), 'light page svg text ' + textFills(lightSvg));
+        check(lightSvg.text.includes('rgb(250,248,240)'), 'light page svg lacks the page background');
+        check(lightView.background() === 'transparent', 'light page export left the live background ' + lightView.background());
+    } catch (err) {
+        failures.push('driver error: ' + (err && err.stack || err));
+    }
+    const pre = document.createElement('pre');
+    pre.id = 'image-export-results';
+    pre.textContent = JSON.stringify({checks, failures});
+    document.body.appendChild(pre);
+})();
