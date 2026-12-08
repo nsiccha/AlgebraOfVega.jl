@@ -8086,10 +8086,16 @@ window.AoV = window.AoV || {
                 }
                 var source = from.data && scope[from.data];
                 if (!source) return;
-                var d = drawn[source.root] = drawn[source.root] || {name: source.root, tags: {}, untagged: false};
-                var values = self._markDrawsValues(m);
-                if (source.tag === undefined) d.untagged = d.untagged || values;
-                else d.tags[source.tag] = d.tags[source.tag] || values;
+                var d = drawn[source.root] = drawn[source.root] ||
+                    {name: source.root, tags: {}, untagged: false, shownTags: {}, shown: false};
+                var values = self._markDrawsValues(m), shown = !self._isContextStyle(m.style);
+                if (source.tag === undefined) {
+                    d.untagged = d.untagged || values;
+                    d.shown = d.shown || shown;
+                } else {
+                    d.tags[source.tag] = d.tags[source.tag] || values;
+                    d.shownTags[source.tag] = d.shownTags[source.tag] || shown;
+                }
             });
         })(vg, {});
         return (vg.data || []).filter(function(d) { return !d.source && drawn[d.name]; })
@@ -8099,7 +8105,10 @@ window.AoV = window.AoV || {
     // The rows a plot's CSV download and data preview give, [{label, rows}, ...]:
     // one group per dataset that draws values, a merged dataset's sources apart
     // (`_splitBySource`). A figure that draws no values, such as a plain outline
-    // map, gives what it draws. With several datasets, a table the page named
+    // map, gives what it draws. A layer marked as context
+    // (`config(data_export=false)`) is given in neither case, so a figure of
+    // nothing but context gives no rows; it keeps its place, so the `_sN` of
+    // the tables after it do not depend on the mark. With several datasets, a table the page named
     // (`data(rows; name)`, the name `AoV.updateData` fills) is labelled by that
     // name, and the others as a merged dataset's would be, `_s1`, `_s2`, … in
     // layer order, so `layer_labels` reads the same on a faceted figure and on
@@ -8118,7 +8127,7 @@ window.AoV = window.AoV || {
         drawn.forEach(function(d, i) {
             self._splitBySource(self._selectFiltered(id, self._withoutPads(view.data(d.name)))).forEach(function(g) {
                 var group = {label: g.label, rows: g.rows, place: i + 1, dataset: d.name};
-                all.push(group);
+                if (d.shown || (g.label !== null && d.shownTags[g.label])) all.push(group);
                 if (d.untagged || (g.label !== null && d.tags[g.label])) values.push(group);
             });
         });

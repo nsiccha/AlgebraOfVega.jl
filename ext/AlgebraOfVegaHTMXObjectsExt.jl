@@ -58,12 +58,13 @@ each as its own button. The downloads, in order:
   draws values. A text layer, an uncoloured region or outline, geometry
   looked up by key and a layer marked `config(data_export=false)` (context
   such as a reference line) draw none, so they get no file of their own,
-  unless the figure draws nothing else. When the plot draws several such
-  datasets, the menu (or the caption row, with `download_menu=false`) has one
-  "⬇ CSV · <name>" entry per dataset in its place, named by the name the page
-  gave the table (`data(rows; name="R")`), else by source (`_s1`, `_s2`, … in
-  layer order), or by `layer_labels`, and each entry downloads that dataset's
-  file, `<filename_base>_R.csv` or `<filename_base>__s1.csv` (or
+  unless the figure draws nothing else; a marked layer gets none even then.
+  When the plot draws several such datasets, the menu (or the caption row,
+  with `download_menu=false`) has one "⬇ CSV · <name>" entry per dataset in
+  its place, named by the name the page gave the table
+  (`data(rows; name="R")`), else by source (`_s1`, `_s2`, … in layer order),
+  or by `layer_labels`, and each entry downloads that dataset's file,
+  `<filename_base>_R.csv` or `<filename_base>__s1.csv` (or
   `<filename_base>_<label>.csv`).
   One click starts one download because browsers limit the downloads a page
   starts at once: Chromium drops every download after the tenth within a

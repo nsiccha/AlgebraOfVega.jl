@@ -78,7 +78,7 @@
     try {
         for (const id of ['x-map', 'x-coloured', 'x-outline', 'x-two', 'x-labelled', 'x-one', 'x-facet', 'x-sparse',
                           'x-many', 'x-plain', 'x-change', 'x-bands', 'x-named', 'x-named-labelled',
-                          'x-counted']) await ready(id);
+                          'x-counted', 'x-names-line', 'x-all-context', 'x-facet-line']) await ready(id);
 
         // The reported map: its values are the last layer's, in a table of their own.
         same(wordsOf('x-map'), ['⬇ CSV'], 'map: one CSV entry');
@@ -270,6 +270,28 @@
         AoV.renderPrettySummary('x-named-labelled', summary, {labels: {obs: 'Beobachtet', _s1: 'Modell'}});
         same([...summary.querySelectorAll('h6')].map(h => h.textContent), ['Modell', 'Beobachtet', '_s3'],
             'named tables: labelled summary pane');
+
+        // Context is given by neither rule. Names draw no values, so the figure
+        // gives what it draws, without the line.
+        same(wordsOf('x-names-line'), ['⬇ CSV'], 'names and a context line: one entry');
+        files = csvOf('x-names-line');
+        same(files.map(f => [f.filename, f.header, f.rows]), [['x-names-line.csv', ['SN_L', 'label_lon', 'label_lat', 'label_text'], 1]],
+            'names and a context line: the names only');
+        same(paneOf('x-names-line'), {headings: [], rows: [1]}, 'names and a context line: the pane');
+        // A figure of nothing but context gives no rows, as an empty figure does.
+        files = csvOf('x-all-context');
+        same(files.map(f => [f.filename, f.rows]), [['x-all-context.csv', 0]], 'all context: an empty file');
+        paneOf('x-all-context');
+        same([...document.getElementById('x-all-context').closest('figure')
+            .querySelectorAll('.aov-data-raw-body tbody')].map(t => t.textContent), ['(empty)'], 'all context: an empty pane');
+        // A faceted figure merges the line's rows into its dataset as a source of
+        // their own; that source is left out.
+        const facetLine = AoV._drawnDatasets('x-facet-line');
+        same(facetLine.map(d => Object.keys(d.shownTags).sort()), [['_s1', '_s2']], 'faceted context: one merged dataset');
+        same(wordsOf('x-facet-line'), ['⬇ CSV'], 'faceted context: one entry');
+        files = csvOf('x-facet-line');
+        same(counts(files), [3], 'faceted context: the points only');
+        check(!files[0].header.includes('level'), 'faceted context: not the line: ' + files[0].header);
 
         // A view that is gone gives nothing, and says so.
         const warned = [], warn = console.warn;

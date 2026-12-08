@@ -43,7 +43,11 @@ failing at run time with a `MethodError`.
   reference line: it is drawn as before, but ⬇ CSV and "Show data" give no
   table of its own, which they did because it maps a column onto a position:
   `spec + data(ref) * mapping(:level) * visual(HLines) * config(data_export=false)`.
-  On a whole figure it marks every layer. Static rendering ignores it.
+  A marked layer is left out also where a figure draws no values and gives
+  what it draws, and it keeps its place, so the `_sN` of the tables after it
+  stay as they were. On a whole figure it marks every layer, and the figure
+  gives an empty file, as one without rows does (`data_download=false`
+  removes the entry). Static rendering ignores it.
 
 ## 0.2.141
 

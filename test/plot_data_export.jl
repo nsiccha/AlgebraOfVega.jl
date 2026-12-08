@@ -73,6 +73,13 @@ using TestItemRunner
             data(other) * mapping(:x, :z) * visual(Scatter) + ref
         named = named_layers(reference * config(data_export=false))
         counted = named_layers(reference)
+        # Context is given by neither rule: beside names that draw no values, the
+        # names are given and the line is not; a figure of nothing but context
+        # gives no rows; in a faceted figure the line's source is left out.
+        context = reference * config(data_export=false)
+        names_and_line = data(names) * mapping(:label_lon, :label_lat; text=:label_text) * visual(Text) + context
+        all_context = two_layers * config(data_export=false)
+        faceted_line = data(facet_obs) * mapping(:x, :y; col=:g) * visual(Scatter) + context
 
         # Twelve layers, each with its own table: more than the ten downloads
         # Chromium lets a page start within a second.
@@ -95,7 +102,10 @@ using TestItemRunner
                 card("x-bands", bands),
                 card("x-named", named),
                 card("x-named-labelled", named; layer_labels=Dict("obs" => "Beobachtet", "_s1" => "Modell")),
-                card("x-counted", counted))
+                card("x-counted", counted),
+                card("x-names-line", names_and_line),
+                card("x-all-context", all_context),
+                card("x-facet-line", faceted_line))
             style = sprint(show, MIME"text/html"(), HTMXObjects.caption_style())
             page = to_html(cards; title="Export", source=:inline, head_extra=style)
             driver = read(joinpath(@__DIR__, "plot_data_export.js"), String)
@@ -111,7 +121,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 100
+                @test report["checks"] >= 112
                 @test isempty(report["failures"])
                 @info "plot data export browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
