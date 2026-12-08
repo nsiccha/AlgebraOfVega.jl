@@ -2272,10 +2272,10 @@ window.AoV = window.AoV || {
         }
     },
     // What a data URL's load returned, with any GeoJSON polygons rewound: a
-    // JSON dataset arrives parsed (Vega asks the fetch for JSON), a file read
-    // or another format as text. Text with no polygon type, and text that is
-    // not JSON (a CSV, say), comes back as it was, for Vega to read in the
-    // dataset's own format.
+    // JSON dataset arrives parsed (`_asResponse`), a file read or another
+    // format as text. Text with no polygon type, and text that is not JSON (a
+    // CSV, say), comes back as it was, for Vega to read in the dataset's own
+    // format.
     _rewindLoaded: function(loaded) {
         if (loaded && typeof loaded === 'object') { this._rewindGeoJSON(loaded); return loaded; }
         if (typeof loaded !== 'string' || !/"(Multi)?Polygon"/.test(loaded)) return loaded;
@@ -2286,16 +2286,83 @@ window.AoV = window.AoV || {
     // The embed options with a loader that rewinds what it loads: the page's
     // own loader (a Vega loader, or loader options) or Vega's default. A data
     // URL a saved card carries (`_preload`) is answered from the card itself.
+    //
+    // One load per address and page (snag `geoshape-url-par-afecfe2d`). An
+    // address names one set of rows or one geometry (aov-use §2a), so every
+    // layer and figure that names it, and every re-embed of a plot, shares
+    // the first load's fetch, parse and rewind. Before, each view's dataset
+    // fetched it again: the HTTP cache, when it had the file, saved only the
+    // transfer, and each copy was parsed twice and rewound (three choropleths
+    // of three layers on a 1.5 MB boundary file: 6 loads to draw them, 8
+    // after one switch of the map shown, 0.25 s of parsing and rewinding).
+    // A failed load is forgotten, so the next embed asks again. A page's own
+    // loader without `sanitize` loads each time, as before: there is no
+    // address to share by.
+    _loads: {},
     _withGeoLoader: function(opts) {
         var self = this, given = opts.loader;
         var base = given && typeof given.load === 'function' ? given : vega.loader(given);
         var loader = Object.create(base);
         loader.load = function(uri, options) {
-            var loading = Object.prototype.hasOwnProperty.call(self._preloaded, uri) ?
-                Promise.resolve(self._preloaded[uri]) : base.load.call(this, uri, options);
-            return loading.then(function(loaded) { return self._rewindLoaded(loaded); });
+            var that = this, response = (options && options.response) || 'text';
+            var load = function() {
+                var loading = Object.prototype.hasOwnProperty.call(self._preloaded, uri) ?
+                    Promise.resolve(self._preloaded[uri]) : base.load.call(that, uri, options);
+                return loading.then(function(loaded) { return self._rewindLoaded(self._asResponse(loaded, response)); });
+            };
+            if (typeof base.sanitize !== 'function') return load();
+            return Promise.resolve(base.sanitize(uri, options)).then(function(address) {
+                var key = response + ' ' + address.href;
+                var entry = self._loads[key];
+                if (!entry) {
+                    entry = self._loads[key] = load();
+                    entry.catch(function() { if (self._loads[key] === entry) delete self._loads[key]; });
+                }
+                // Each view takes its copy in a task of its own, as each took
+                // its own load's answer before: handed over in one go, every
+                // view waiting on the address would draw in one long task
+                // (0.6-0.7 s for the three maps above, against 0.5 s each).
+                return entry.then(function(loaded) {
+                    return new Promise(function(resolve) {
+                        setTimeout(function() { resolve(self._loadedCopy(loaded)); }, 0);
+                    });
+                });
+            });
         };
         return Object.assign({}, opts, {loader: loader});
+    },
+    // The text a load answered for a dataset Vega reads as JSON, parsed here
+    // once. Vega asks for `response: 'json'`, but its loader passes `http`
+    // only, not `response`, to the fetch, so a fetched file arrives as text
+    // too, as a saved card's does; before, the rewind parsed that text and
+    // Vega parsed it again, in every view. Text that is not JSON stays text,
+    // for Vega to report as it did.
+    _asResponse: function(loaded, response) {
+        if (response !== 'json' || typeof loaded !== 'string') return loaded;
+        try { return JSON.parse(loaded); } catch (e) { return loaded; }
+    },
+    // Each load's own copy of what its address answered. Vega writes into
+    // the objects of a dataset (each tuple's id, the fields a transform
+    // computes), so two views, or two datasets of one view, must not hold
+    // the same objects: every object and array is new, except a GeoJSON
+    // geometry's `coordinates`, the bulk of a boundary file, which Vega and
+    // d3-geo only read and the load rewound once before any copy. Text (a
+    // CSV) and binary data are read whole, never written, and pass as they
+    // are. On the 1.5 MB file above, a copy takes about 1 ms in Chrome where
+    // each load's two parses and rewind took about 30 ms.
+    _loadedCopy: function(x) {
+        if (Array.isArray(x)) {
+            var a = new Array(x.length);
+            for (var i = 0; i < x.length; i++) a[i] = this._loadedCopy(x[i]);
+            return a;
+        }
+        if (!x || typeof x !== 'object' || Object.getPrototypeOf(x) !== Object.prototype) return x;
+        var out = {}, keys = Object.keys(x), geometry = typeof x.type === 'string';
+        for (var j = 0; j < keys.length; j++) {
+            var k = keys[j], v = x[k];
+            out[k] = geometry && k === 'coordinates' && Array.isArray(v) ? v : this._loadedCopy(v);
+        }
+        return out;
     },
 
     // Data URL → the text it answered, for a page with no server to ask: a
