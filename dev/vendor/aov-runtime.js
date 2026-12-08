@@ -4929,7 +4929,7 @@ window.AoV = window.AoV || {
     _isZoomSignal: function(name) { return /^grid(_p\d+)?$/.test(name || ''); },
     _panZoomClip: function(vg) {
         if (vg && (vg.signals || []).some(function(s) { return s.name === 'aov_zoom'; })) {
-            var moved = 'aov_zoom.k !== 1 || aov_zoom.x !== 0 || aov_zoom.y !== 0';
+            var moved = this._MAP_MOVED;
             (function walk(group) {
                 var marks = group.marks || [];
                 var map = marks.some(function(m) {
@@ -5558,7 +5558,20 @@ window.AoV = window.AoV || {
         view.signal(this._AOV_ZOOM, {k: k, x: mx - k / p.z.k * (p.x - p.z.x), y: my - k / p.z.k * (p.y - p.z.y)});
         view.runAsync();
     },
-    _mapZoomAtRest: function(z) { return !z || (z.k === 1 && z.x === 0 && z.y === 0); },
+    // Whether the zoom `z` shows the fitted view, {k: 1, x: 0, y: 0}, up to
+    // rounding. Zooming back to the fitted view seldom lands on it exactly:
+    // one wheel notch in and one out leave k = 1.0000000000000002 and x, y
+    // some 1e-14 px off 0, and a pinch back leaves the like. So k within 1e-9
+    // of 1 (where _mapWheelTaken leaves a turn down to the page) and x, y
+    // within 1e-6 px of 0 are at rest: the reset control hides, no zoom is
+    // kept for a re-embed, and marks are drawn whole (_MAP_MOVED, the same
+    // test as a Vega expression, for _panZoomClip). LOCKSTEP:
+    // `_MAP_ZOOM_MOVED` (src/to_vegalite.jl), which the bare `to_html(spec)`
+    // embed's `_PAN_ZOOM_CLIP_JS` uses.
+    _MAP_MOVED: 'abs(aov_zoom.k - 1) > 1e-9 || abs(aov_zoom.x) > 1e-6 || abs(aov_zoom.y) > 1e-6',
+    _mapZoomAtRest: function(z) {
+        return !z || (Math.abs(z.k - 1) <= 1e-9 && Math.abs(z.x) <= 1e-6 && Math.abs(z.y) <= 1e-6);
+    },
     _mapZoomChanged: function(id, value) {
         var rest = this._mapZoomAtRest(value);
         if (rest) delete this._mapZooms[id]; else this._mapZooms[id] = {k: value.k, x: value.x, y: value.y};
