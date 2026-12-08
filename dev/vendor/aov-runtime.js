@@ -31,6 +31,9 @@ window.AoV = window.AoV || {
     // the re-embed that applies a changed one (see refreshTheme).
     _themeKeys: {},
     _reembeds: {},
+    // Per plot, a function that builds the spec and embed options of its
+    // shown drawing in the colours of a given element (see _lightImageURL).
+    _redraws: {},
     // Work in progress, not plot state: like _inFlight, a job outlives
     // dispose until its embed settles, so a replacement cannot overlap it.
     // One active render and at most one (newest) requested render per id.
@@ -95,7 +98,7 @@ window.AoV = window.AoV || {
     _perPlotState: ['views', '_results', '_els', '_embedTok', '_gens', '_pending',
         '_signals', '_liveRows', '_specRows', '_origSpecs', '_droppedLegends',
         '_embedOpts', '_observers', '_computedWidths', '_corrections', '_correctedRegime',
-        '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_frames',
+        '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_redraws', '_frames',
         '_highlights', '_hovers', '_touches', '_unmeasured', '_ribbonViews', '_scrollFrames',
         '_mapZooms', '_mapPinches', '_readouts', '_refPending', '_adopting', '_legendZooms', '_intervalsHidden',
         '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects', '_bandFloors'],
@@ -2885,27 +2888,42 @@ window.AoV = window.AoV || {
                 return Promise.resolve(done).catch(function(err) { self._renderError(id, el, tok, err); });
             });
         };
+        // The spec and embed options of a drawing of the current spec at
+        // `budget`, in the colours of the plot element, or of `look`: the
+        // light stand-in a light image of a plot on a dark page takes its
+        // colours from (_lightImageURL). A drawing for `look` leaves the
+        // plot's sizing record and its theme key as they were.
+        var build = function(budget, plan, look) {
+            var widths = self._computedWidths || {}, sized = widths[id], unmeasured = self._unmeasured[id];
+            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget))))))));
+            if (look) {
+                if (sized === undefined) delete widths[id]; else widths[id] = sized;
+                if (unmeasured === undefined) delete self._unmeasured[id]; else self._unmeasured[id] = unmeasured;
+            }
+            return {spec: s, opts: self._withFrame(id, self._themedOpts(id, s, opts, look), plan)};
+        };
         var embedNow = function(budget, plan) {
             // Superseded by a newer embed of this id, or disposed: a resize or
             // fit re-embed scheduled earlier must not resurrect the old spec.
             if (self._embedTok[id] !== tok) return Promise.resolve();
-            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget))))))));
             // Host theme, read now: a theme change re-runs this embed.
-            var embedOpts = self._withFrame(id, self._themedOpts(id, s, opts), plan);
+            var built = build(budget, plan, null), s = built.spec, embedOpts = built.opts;
+            // The same drawing in other colours, for the image download.
+            var again = function(look) { return build(budget, plan, look); };
             var fonts = self._fontsPending((s.config && s.config.font) || (embedOpts.config && embedOpts.config.font));
             // Per-panel axis titles (src/panel_labels.jl): the tooltip names
             // each panel's title, through a handler vega-embed installs
             // before the view first draws (setting one later resets the
             // renderer). Other plots embed as before, in the same tick.
             var labels = self._panelLabelsOf(s);
-            var draw = !labels ? function() { return render(s, embedOpts); } : function() {
+            var draw = !labels ? function() { return render(s, embedOpts, again); } : function() {
                 return self._tooltipHandler(embedOpts.tooltip).then(function(base) {
-                    return render(s, base ? Object.assign({}, embedOpts, {tooltip: self._panelTooltip(base, labels)}) : embedOpts);
+                    return render(s, base ? Object.assign({}, embedOpts, {tooltip: self._panelTooltip(base, labels)}) : embedOpts, again);
                 });
             };
             return fonts ? fonts.then(draw) : draw();
         };
-        var render = function(s, embedOpts) {
+        var render = function(s, embedOpts, again) {
             // Superseded while its font loaded.
             if (self._embedTok[id] !== tok) return Promise.resolve();
             // Replace (not leak) the previous view
@@ -2940,6 +2958,7 @@ window.AoV = window.AoV || {
                     return result;
                 }
                 self._results[id] = result;
+                self._redraws[id] = again;
                 var notice = el && el.querySelector('.aov-render-error');
                 if (notice) notice.remove();
                 var view = self.views[id] = result.view;
@@ -3616,11 +3635,14 @@ window.AoV = window.AoV || {
         }, this);
         return out;
     },
-    _themedOpts: function(id, spec, opts) {
-        if (!this._themeOn(spec)) { delete this._themeKeys[id]; return opts; }
-        var el = this._elOf(id);
-        var cfg = this.hostThemeConfig(el), tip = this._tooltipTheme(el);
-        this._themeKeys[id] = this._themeKey(cfg, tip);
+    // With `look`, an element an image takes its colours from instead of
+    // the plot element (_lightImageURL): the plot's theme key stays, and an
+    // image has no tooltip.
+    _themedOpts: function(id, spec, opts, look) {
+        if (!this._themeOn(spec)) { if (!look) delete this._themeKeys[id]; return opts; }
+        var el = look || this._elOf(id);
+        var cfg = this.hostThemeConfig(el), tip = look ? null : this._tooltipTheme(el);
+        if (!look) this._themeKeys[id] = this._themeKey(cfg, tip);
         // Resolve neutral config colours for both SVG and canvas. Keep
         // authored colours and caller-owned options intact; each render
         // reads currentColor again from its host.
@@ -3628,7 +3650,8 @@ window.AoV = window.AoV || {
         if (spec.config) spec.config = this._configInk(spec.config, cfg.title.color);
         this._hostInk(spec, cfg, el, this._deepMerge(own || {}, spec.config));
         var themed = Object.assign({}, opts, {config: this._deepMerge(cfg, own)});
-        if (opts.tooltip === undefined) themed.tooltip = {theme: tip};
+        if (look) themed.tooltip = false;
+        else if (opts.tooltip === undefined) themed.tooltip = {theme: tip};
         return themed;
     },
     // What a themed drawing depends on: its config and its tooltip's look.
@@ -5377,7 +5400,10 @@ window.AoV = window.AoV || {
 
     // The raw rows of datasets changed via updateData/appendData are kept per plot, and
     // re-embeds (resize, remapEncoding) compile the spec with them in place of its own.
-    _withLiveRows: function(id, opts, gen, spec) {
+    // An `image` (_lightImageURL) is a second view beside the plot's own:
+    // it takes copies of those rows, because Vega writes its own fields
+    // onto the rows it draws, and records none of the spec's rows.
+    _withLiveRows: function(id, opts, gen, spec, image) {
         var self = this, patch = opts.patch;
         return Object.assign({}, opts, {patch: function(vg) {
             if (typeof patch === 'function') vg = patch(vg);
@@ -5391,8 +5417,9 @@ window.AoV = window.AoV || {
             if (self._legendZoomOn(spec)) self._legendZoomPatch(vg);
             self._bindTicks(vg);
             // An embed superseded or disposed while compiling still compiles;
-            // it must not re-create the plot's state.
-            if (self._gens[id] !== gen) return vg;
+            // it must not re-create the plot's state. An image is drawn
+            // whole whatever embed runs meanwhile.
+            if (!image && self._gens[id] !== gen) return vg;
             self._legendColumnsPatch(id, vg);
             self._labelsUprightPatch(id, vg);
             self._labelsLevelPatch(id, vg);
@@ -5401,12 +5428,17 @@ window.AoV = window.AoV || {
             self._titleBreaksPatch(id, vg);
             var zoom = self._mapZooms[id];
             if (zoom) (vg.signals || []).forEach(function(s) { if (s.name === self._AOV_ZOOM) s.value = zoom; });
-            var live = self._liveRows[id] || {}, specRows = self._specRows[id] = {};
+            var live = self._liveRows[id] || {}, specRows = image ? {} : (self._specRows[id] = {});
             (vg.data || []).forEach(function(d) {
                 if (Array.isArray(d.values)) specRows[d.name] = d.values;
-                if (live[d.name]) d.values = live[d.name];
+                var rows = live[d.name];
+                if (rows) d.values = image ? rows.map(function(r) { return r && typeof r === 'object' ? Object.assign({}, r) : r; }) : rows;
             });
-            self._dropEmptyLegends(id, vg);
+            if (!image) self._dropEmptyLegends(id, vg);
+            else {
+                var empty = self._emptyLegends(vg);
+                vg.legends = (vg.legends || []).filter(function(L) { return empty.indexOf(L) === -1; });
+            }
             return vg;
         }});
     },
@@ -8331,15 +8363,14 @@ window.AoV = window.AoV || {
         });
     },
 
-    // Public: download the plot as a PNG/SVG image via vega view.toImageURL.
-    // A host-themed plot is transparent on screen; its image is painted
-    // on the host's background so its text stays legible as a file.
-    downloadPlotImage: function(id, format, filenameBase) {
+    // Public: download the plot as a PNG/SVG image (plotImageURL).
+    // `options` as plotImageURL's.
+    downloadPlotImage: function(id, format, filenameBase, options) {
         filenameBase = filenameBase || id;
         format = (format || 'png').toLowerCase();
         var view = this.views[id];
         if (!view) { console.warn('AoV.downloadPlotImage: no view for', id); return; }
-        return this.plotImageURL(id, format).then(function(url) {
+        return this.plotImageURL(id, format, options).then(function(url) {
             var a = document.createElement('a');
             a.href = url; a.download = filenameBase + '.' + format;
             document.body.appendChild(a); a.click();
@@ -8348,17 +8379,102 @@ window.AoV = window.AoV || {
             console.warn('AoV.downloadPlotImage failed:', err);
         });
     },
-    // The image URL the PNG/SVG download saves.
-    plotImageURL: function(id, format) {
+    // Public: the image the PNG/SVG download saves, as a promise of its URL.
+    // A downloaded image is for use outside the page (a document, a slide,
+    // print), so by default:
+    // - a PNG has 2 pixels per drawn pixel (`options.scale`, any positive
+    //   number; an SVG is drawn at 1, as it scales without loss);
+    // - a plot on a dark page is drawn in its light look, as on a white
+    //   page: black text, Vega's own greys, the light category colours, the
+    //   page's font and `--aov-*` look, on white (_lightImageURL).
+    //   `options.theme = 'page'` keeps the page's colours instead.
+    // A host-themed plot is transparent on screen; its image is painted on
+    // the background it is drawn for, so its text stays legible as a file.
+    // A plot on a light page, and one drawn without the host theme
+    // (`theme=:none`), is its own view's image.
+    plotImageURL: function(id, format, options) {
+        format = (format || 'png').toLowerCase();
+        options = options || {};
         var view = this.views[id];
         if (!view) return Promise.reject(new Error('AoV.plotImageURL: no view for ' + id));
-        if (!(id in this._themeKeys)) return view.toImageURL(format || 'png');
+        var scale = options.scale === undefined || options.scale === null ? (format === 'png' ? 2 : 1) : +options.scale;
+        if (!(scale > 0)) return Promise.reject(new Error('AoV.plotImageURL: scale must be a positive number, got ' + options.scale));
+        if (options.theme !== undefined && options.theme !== 'light' && options.theme !== 'page')
+            return Promise.reject(new Error("AoV.plotImageURL: theme must be 'light' or 'page', got " + options.theme));
+        if (!(id in this._themeKeys)) return view.toImageURL(format, scale);
+        var el = this._els[id];
+        if (options.theme !== 'page' && this._darkPage(el)) {
+            try { return this._lightImageURL(id, format, scale); } catch (err) { return Promise.reject(err); }
+        }
+        return this._paintedImageURL(view, this._solidBackground(view.background(), el), format, scale);
+    },
+    // A plot element whose text colour is light: it sits on a dark page.
+    _darkPage: function(el) {
+        var c = el && el.isConnected && this._rgba(getComputedStyle(el).color);
+        return !!c && this._lightText(c);
+    },
+    // `view`'s image on `background`, leaving the view as it was.
+    _paintedImageURL: function(view, background, format, scale) {
         var prev = view.background();
-        view.background(this._solidBackground(prev, this._els[id]));
+        view.background(background);
         var restore = function() { view.background(prev); return view.runAsync(); };
-        return view.toImageURL(format || 'png').then(function(url) {
+        return view.toImageURL(format, scale).then(function(url) {
             return restore().then(function() { return url; });
         }, function(err) { return restore().then(function() { throw err; }); });
+    },
+    // The image of plot `id` in its light look: a second view, drawn off the
+    // page from the same spec as the shown one (embedNow's build, at its
+    // size, with its live rows, frame, selections and fit remedies), whose
+    // colours come from a hidden child of the plot element that is light:
+    // `color-scheme: light` (so a `light-dark()` look resolves light), black
+    // text and a white background. It then takes the shown view's signals
+    // (a corrected width, a map's zoom, the frame) and selection stores (a
+    // zoom or pan, a legend selection), draws the image and is finalized.
+    // The plot's own state is not changed.
+    _lightImageURL: function(id, format, scale) {
+        var self = this, live = this.views[id], again = this._redraws[id], el = this._els[id];
+        if (!again) return Promise.reject(new Error('AoV.plotImageURL: no drawing of ' + id + ' to redraw'));
+        var look = document.createElement('span');
+        look.style.cssText = 'display:none;color-scheme:light;color:#000;background-color:#fff';
+        el.appendChild(look);
+        var drawing;
+        try { drawing = again(look); } finally { look.remove(); }
+        var opts = Object.assign({}, this._withViewLog(id, this._withLiveRows(id, drawing.opts, this._gens[id], drawing.spec, true)),
+            {renderer: 'none', actions: false, tooltip: false, hover: false});
+        // The shown view's signals, and copies of its selection stores
+        // (`<param>_store`), which hold a zoom (`grid`) or a legend selection
+        // that its signals follow. Not its rows: the drawing has its own.
+        var signals = live.getState();
+        (function signalsOnly(st) { delete st.data; (st.subcontext || []).forEach(signalsOnly); })(signals);
+        var stores = live.getState({signals: vega.falsy, recurse: true,
+            data: function(name) { return /_store$/.test(name); }});
+        (function copies(st) {
+            Object.keys(st.data || {}).forEach(function(name) { st.data[name] = self._storeCopy(st.data[name]); });
+            (st.subcontext || []).forEach(copies);
+        })(stores);
+        return Promise.resolve(vegaEmbed(document.createElement('div'), drawing.spec, opts)).then(function(result) {
+            var view = result.view;
+            var image = Promise.resolve().then(function() {
+                view.setState(signals);
+                view.setState(stores);
+                view.background(self._solidBackground(view.background(), null, 'rgb(255,255,255)'));
+                return view.runAsync();
+            }).then(function() { return view.toImageURL(format, scale); });
+            return image.then(function(url) { result.finalize(); return url; },
+                function(err) { result.finalize(); throw err; });
+        });
+    },
+    // A copy of a selection store's tuples for another view: new tuples
+    // without Vega's tuple id (a symbol key), so neither view writes onto
+    // the other's. Their parts are shared: Vega-Lite's field entries carry
+    // accessor functions, which no structured copy takes.
+    _storeCopy: function(tuples) {
+        return (tuples || []).map(function(t) {
+            if (!t || typeof t !== 'object') return t;
+            var copy = {};
+            Object.keys(t).forEach(function(k) { copy[k] = t[k]; });
+            return copy;
+        });
     },
 
     // A same-origin vendored <script src> / <link href> (`data-aov-vendor`,
