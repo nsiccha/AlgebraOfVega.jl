@@ -141,6 +141,17 @@
             'export wrote onto the live rows');
         check(AoV.views['ie-rows'] === rowsLive && livePoints(rowsLive) === 45, 'export changed the shown rows');
 
+        // A picker remap is in the image too: the rows plot with its axes swapped.
+        AoV.remapEncoding('ie-rows', {x: 'y', y: 'x'});
+        const remapped = await ready('ie-rows', rowsLive);
+        const remapPage = await svgOf('ie-rows', {theme: 'page'}), remapLight = await svgOf('ie-rows');
+        check(!same(labels(remapPage), labels(rowsSvg)), 'remap changed no label (control): ' + labels(remapPage).join(','));
+        check(same(labels(remapLight), labels(remapPage)),
+            'remapped image labels ' + labels(remapLight).join(',') + ' vs shown ' + labels(remapPage).join(','));
+        check(points(remapLight) === 45 && livePoints(remapped) === 45, 'remapped image points ' + points(remapLight));
+        check(!remapLight.text.includes('rgb(20,24,31)') && textFills(remapLight).every(f => f === 'rgba(0,0,0,1)'),
+            'remapped image is not in the light look: ' + textFills(remapLight));
+
         // The shown frame of an animated figure is the image's frame.
         const framed = await ready('ie-frame');
         await AoV.setFrame('ie-frame', 0);
