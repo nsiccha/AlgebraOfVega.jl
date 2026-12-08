@@ -2084,6 +2084,7 @@ window.AoV = window.AoV || {
         if (group && group.classList.contains('aov-ribbon-view')) group.setAttribute('aria-label', text('ribbon_view'));
         buttons.forEach(function(b) {
             b.textContent = text(b.dataset.view);
+            self._nameControl(b, b.textContent);
             if (tip) b.title = tip; else b.removeAttribute('title');
             b.setAttribute('aria-pressed', String(b.dataset.view === st.view));
         });
@@ -2189,6 +2190,7 @@ window.AoV = window.AoV || {
         var text = this._texts(buttons[0]);
         buttons.forEach(function(b) {
             b.textContent = text('show_intervals');
+            self._nameControl(b, b.textContent);
             b.setAttribute('aria-pressed', String(!self._intervalsHidden[id]));
         });
     },
@@ -3071,6 +3073,43 @@ window.AoV = window.AoV || {
         var figure = el.closest('figure');
         var caption = figure && figure.querySelector('figcaption .caption-header strong');
         return caption && caption.textContent.trim();
+    },
+    // --- The accessible names of a figure's controls ---
+    // A page of several figures shows the same controls on each, so a screen
+    // reader listing the page's buttons could not tell which figure a "Show
+    // intervals" or "Reset zoom" acts on (snag aov-figure-chrom-1490d03d). A
+    // control the runtime adds to a figure is named "<its words>: <the
+    // figure's name>", its words without the symbols that decorate them, as
+    // `with_plot_caption` names the controls Julia draws. LOCKSTEP:
+    // `_control_words` and `_control_label` in src/caption_actions.jl.
+    _CONTROL_DECORATION: /^[\s\p{S}\uFE0E\uFE0F\u200D]+|[\s\p{S}\uFE0E\uFE0F\u200D]+$/gu,
+    // A control's words without spaces, symbols ("⬇", "▾") or emoji joiners
+    // at either end; words of symbols alone stay as they are.
+    _controlWords: function(word) {
+        word = String(word);
+        return word.replace(this._CONTROL_DECORATION, '') || word;
+    },
+    // The name of a control showing `word` in a figure named `name`, or null
+    // when that is just its own text.
+    _controlLabel: function(word, name) {
+        var words = this._controlWords(word);
+        if (name && name.trim()) return words + ': ' + name.trim();
+        return words === String(word) ? null : words;
+    },
+    // The name of the figure around `el`: its `data-aov-name`, which
+    // `with_plot_caption` writes (the caption's title, else the figure's
+    // alt or short summary), else its caption's title.
+    _figureName: function(el) {
+        var named = el.closest('[data-aov-name]');
+        return named ? named.getAttribute('data-aov-name') : this._captionTitle(el);
+    },
+    // Names control `b`, which is in the page and shows `word`. A control
+    // whose text is not its words (the frame player's ▶) keeps `word` as its
+    // name; one that would only repeat its own text has none.
+    _nameControl: function(b, word) {
+        var label = this._controlLabel(word, this._figureName(b));
+        if (label === null && b.textContent !== String(word)) label = String(word);
+        if (label === null) b.removeAttribute('aria-label'); else b.setAttribute('aria-label', label);
     },
     // "Scrollable plot", then what the reader knows the plot by: its caption's
     // title, or else the spec's own title.
@@ -5472,6 +5511,7 @@ window.AoV = window.AoV || {
             self.resetZoom(id);
         });
         el.appendChild(b);
+        self._nameControl(b, b.textContent);
     },
 
     onSignal: function(id, signal, callback) {
@@ -5747,7 +5787,7 @@ window.AoV = window.AoV || {
         st.box = box;
         var range = box.querySelector('.aov-frame-slider');
         range.max = String(st.values.length - 1);
-        range.setAttribute('aria-label', st.meta.field);
+        this._nameControl(range, st.meta.field);
         this._frameRender(id);
     },
     // A frame value as the player shows it: a midnight timestamp as its date.
@@ -5763,7 +5803,7 @@ window.AoV = window.AoV || {
         var range = st.box.querySelector('.aov-frame-slider');
         var out = st.box.querySelector('.aov-frame-value');
         play.textContent = st.playing ? '⏸︎' : '▶︎';
-        play.setAttribute('aria-label', word);
+        this._nameControl(play, word);
         play.title = word;
         var label = this._frameLabel(st.values[st.index]);
         range.value = String(st.index);
@@ -8109,6 +8149,7 @@ window.AoV = window.AoV || {
     // dataset's name in `data-aov-csv-part`, and its words without the name in
     // `data-aov-csv-text`, so a saved page rebuilds them the same way.
     _syncCsvEntries: function(id) {
+        var self = this;
         var esc = window.CSS && CSS.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, '\\$&');
         var buttons = document.querySelectorAll('button[data-aov-csv="' + esc + '"]');
         if (!buttons.length || !this.views[id]) return;
@@ -8137,6 +8178,7 @@ window.AoV = window.AoV || {
                 b.setAttribute('onclick', 'AoV.downloadPlotData(' + args + ', ' + JSON.stringify(part) + ')');
             }
             model.parentNode.insertBefore(b, model);
+            self._nameControl(b, b.textContent);
         });
         [].forEach.call(buttons, function(b) { b.remove(); });
     },

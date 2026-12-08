@@ -15,7 +15,7 @@ import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
                       _static_img, _MarkdownView, _ReportImage, _figure_sources,
                       cell_charts, CellColumn,
                       _cell_column, _wire_spec, _vl_safe, _inline_script,
-                      _bound_binding, _bound_attrs
+                      _bound_binding, _bound_attrs, _caption_share_button, _control_aria
 
 # HTMX 1.0 escapes attribute values itself (`&`, `"`, `'`, `<`, `>`), and the
 # HTML parser decodes them back before JS/`dataset` ever sees them — so JSON
@@ -78,6 +78,13 @@ Also added:
   1,000 at a time when there are more.
 - "Share" clipboard button (when `share_url` is given): copies the absolute
   card URL; appended after `extra_actions` in the caption row.
+
+Each of these controls, and those the browser adds to the figure (the "Show
+intervals" switch, the Ribbons | Intervals switch, a map's "Reset zoom", the
+frame player), is named after the figure for screen readers: its words without
+their symbols, then the caption's title, so on a page of several figures the
+Export button reads "Export: Weekly cases" and not "down arrow Export". A
+caption without a title lends the figure's `alt`, or else its short summary.
 
 The plot's own Vega-Lite title (if set) is preserved so PNG/SVG exports retain
 it; the figcaption sits above the plot, which may visually duplicate. Callers
@@ -162,13 +169,14 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
     fname = something(filename_base, plot_id)
     labels_js = isnothing(layer_labels) ? "{}" : _vl_json(Dict(string(k) => string(v) for (k, v) in layer_labels))
 
+    name = _controls_name(caption, alt)
     downloads = _downloads(plot_id, fname, labels_js, texts; data_download, images, html_download)
-    actions = Any[_download_actions(downloads, plot_id, texts, download_menu)...]
+    actions = Any[_download_actions(downloads, plot_id, texts, download_menu, name)...]
     for ea in extra_actions
         push!(actions, ea)
     end
     if !isnothing(share_url)
-        push!(actions, caption_share_button(share_url; texts))
+        push!(actions, _caption_share_button(share_url, texts, texts.share, name))
     end
 
     body = Any[render_caption(caption; actions=tuple(actions...), id, kind, _caption_texts_kw(texts)...),
@@ -180,15 +188,15 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
         if has_pretty && data_preview
             details = h.details(; class="aov-data-preview", data_mode="pretty",
                                 ontoggle="if(this.open) AoV._lazyRenderDataView(this, 'pretty')")(
-                h.summary(texts.show_data),
+                h.summary(texts.show_data; _control_aria(texts.show_data, name)...),
                 # Browser-only: the markdown view has no raw pane to switch to,
                 # and would read the pressed button as "Pretty (pressed)".
                 html_only(h.div(; role="group")(
                     h.button(texts.pretty; type="button", class="outline",
-                        data_view="pretty", aria_pressed="true",
+                        data_view="pretty", aria_pressed="true", _control_aria(texts.pretty, name)...,
                         onclick="AoV.toggleDataView(this, 'pretty')"),
                     h.button(texts.raw; type="button", class="outline",
-                        data_view="raw",
+                        data_view="raw", _control_aria(texts.raw, name)...,
                         onclick="AoV.toggleDataView(this, 'raw')"),
                 )),
                 h.div(; data_view="pretty")(summary_table),
@@ -202,14 +210,14 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
         elseif has_pretty
             details = h.details(; class="aov-data-preview",
                                 ontoggle="if(this.open) AoV._lazyRenderDataView(this, 'pretty')")(
-                h.summary(texts.show_summary),
+                h.summary(texts.show_summary; _control_aria(texts.show_summary, name)...),
                 summary_table,
             )
             push!(body, details)
         else
             details = h.details(; class="aov-data-preview",
                                 ontoggle="if(this.open) AoV._lazyRenderDataView(this, 'raw')")(
-                h.summary(texts.show_data),
+                h.summary(texts.show_data; _control_aria(texts.show_data, name)...),
                 h.div(; class="aov-data-raw-body", id=preview_id,
                       data_aov_plot_id=plot_id,
                       data_aov_labels=labels_js)(),
@@ -219,7 +227,8 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
     end
     # The figure carries non-English `texts` for the runtime, which writes the
     # preview contents and the HTML download's `lang` and title.
-    h.figure(; _figure_attrs(id)..., _plot_name_attrs(caption, alt)..., _runtime_texts_attrs(texts)...)(body...)
+    h.figure(; _figure_attrs(id)..., _plot_name_attrs(caption, alt)..., _controls_name_attrs(name)...,
+               _runtime_texts_attrs(texts)...)(body...)
 end
 
 # The figure encloses the plot, so a figure with the plot's id is the element
@@ -276,7 +285,7 @@ function with_plot_caption(::Nothing, caption::CaptionSpec;
     plot_id = _sanitize_id(plot_id)
     _check_figure_id(id, plot_id)
     actions = Any[extra_actions...]
-    isnothing(share_url) || push!(actions, caption_share_button(share_url; texts))
+    isnothing(share_url) || push!(actions, _caption_share_button(share_url, texts, texts.share, _controls_name(caption, alt)))
     h.figure(; _figure_attrs(id)...)(
         render_caption(caption; actions=tuple(actions...), id, kind, _caption_texts_kw(texts)...),
         h.p(texts.no_data; id=plot_id, class="aov-no-data"))
@@ -292,6 +301,22 @@ end
 _plot_name_attrs(caption, alt) = let name = _report_alt(caption, alt)
     isnothing(name) ? (;) : (; data_aov_description=name)
 end
+
+# The name a figure gives the controls AoV draws for it, so a page of several
+# figures has no two "Export" buttons alike (snag `aov-figure-chrom-1490d03d`;
+# the naming rule is `_control_label` in src/caption_actions.jl): the caption's
+# title, else the figure's text alternative (`alt`, or the caption's short
+# summary). The figure carries it as `data-aov-name` for the controls the
+# runtime adds (Show intervals, Ribbons | Intervals, Reset zoom, the frame
+# player, a CSV entry per dataset). A figure with none of them names nothing,
+# and its controls read their own words.
+function _controls_name(caption, alt)
+    for text in (caption.title, something(alt, ""), caption.short)
+        _caption_blank(text) || return String(strip(text))
+    end
+    nothing
+end
+_controls_name_attrs(name) = isnothing(name) ? (;) : (; data_aov_name=name)
 
 # A figure's downloads in row order, each its button's words, its action and the
 # attributes the runtime reads. The CSV button's mark it for the runtime, which
@@ -315,14 +340,16 @@ end
 # for a single download or `download_menu=false`, a button each. The menu is an
 # auto popover, so the browser opens and closes it (the button, a click
 # elsewhere, Escape, a chosen format) and no scroll box or sticky pane clips it.
-function _download_actions(downloads, plot_id, texts, download_menu)
+function _download_actions(downloads, plot_id, texts, download_menu, name=nothing)
     (download_menu && length(downloads) > 1) || return [h.button(label;
-        type="button", class="outline caption-action", onclick, attrs...) for (label, onclick, attrs) in downloads]
+        type="button", class="outline caption-action", _control_aria(label, name)..., onclick, attrs...)
+        for (label, onclick, attrs) in downloads]
     menu_id = plot_id * "-download-menu"
-    rows = [h.button(label; type="button", popovertarget=menu_id, popovertargetaction="hide", onclick, attrs...)
+    rows = [h.button(label; type="button", _control_aria(label, name)..., popovertarget=menu_id,
+                     popovertargetaction="hide", onclick, attrs...)
             for (label, onclick, attrs) in downloads]
     [html_only(h.button(texts.download, " ", h.span("▾"; aria_hidden="true");
-         type="button", class="outline caption-action", popovertarget=menu_id)),
+         type="button", class="outline caption-action", _control_aria(texts.download, name)..., popovertarget=menu_id)),
      html_only(h.div(rows...; id=menu_id, class="aov-download-menu", popover="auto",
          onbeforetoggle="AoV._downloadMenuToggle(this, event)"))]
 end

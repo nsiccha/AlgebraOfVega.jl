@@ -15,6 +15,29 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.139
+
+- Each control of a captioned figure is named after the figure for screen
+  readers: its words without the symbols that decorate them, then the
+  caption's title. On a page of several figures the Export button reads
+  "Export: Weekly cases", its menu rows "CSV: Weekly cases", "PNG: Weekly
+  cases", …, and the "Show intervals" switch "Show intervals: Weekly cases",
+  so a reader who lists the page's buttons or tabs to one can tell which figure
+  it acts on, and no longer hears the ⬇ as "down arrow Export". Before, every
+  figure's controls had the same name (WCAG 2.4.6, 4.1.2; snag
+  `aov-figure-chrom-1490d03d`). This covers the controls `with_plot_caption`
+  draws (the Export button and its rows, or the separate download buttons
+  with `download_menu=false`, Share, "Show data" and its Pretty | Raw switch)
+  and those the browser adds to the figure (a CSV entry per dataset, "Show
+  intervals", Ribbons | Intervals, a map's "Reset zoom", the frame player's
+  button and slider). A caption without a title lends the figure's `alt`, or
+  else its short summary; the figure carries the name as `data-aov-name`. The
+  visible words are unchanged. A test that finds a control by its accessible
+  name, such as Playwright's `getByRole('button', { name: 'Export' })`, now
+  matches one per figure and names the figure: `{ name: 'Export: Weekly
+  cases' }`. A plot without a caption keeps its controls' words, and
+  `caption_share_button` used on its own is unchanged.
+
 ## 0.2.138
 
 - A continuous scale whose rows all hold one value draws in the browser as
