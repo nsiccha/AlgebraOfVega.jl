@@ -6644,9 +6644,16 @@ window.AoV = window.AoV || {
     // Move the shown tooltip next to client point (x, y), where a finger on
     // it does not cover it: above it, else beside it, else below it, inside
     // the visible area. Vega's tooltip handler puts it below and to the right.
+    // The tooltip takes no touch: a finger on it reaches what is drawn
+    // beneath, so where it covers another mark a tap or long press there
+    // means that mark, as if the tooltip were not drawn, and elsewhere it is
+    // a tap on empty plot space or a press outside the plot (snag
+    // touch-tooltip-ta-73201237). The element is vega-tooltip's, shared with
+    // the mouse, whose tooltip sits beside the pointer and is unaffected.
     _placeTouchTip: function(x, y) {
         var tip = document.querySelector('.vg-tooltip.visible');
         if (!tip) return;
+        tip.style.pointerEvents = 'none';
         var b = tip.getBoundingClientRect(), w = b.width, h = b.height, g = this._TOUCH_TIP_GAP, v = this._visibleArea();
         var cx = Math.max(v.left, Math.min(v.right - w, x - w / 2)), cy = Math.max(v.top, Math.min(v.bottom - h, y - h / 2));
         var spots = [[cx, y - g - h], [x + g, cy], [x - g - w, cy], [cx, y + 2 * g]], at = [cx, Math.max(v.top, y - g - h)];

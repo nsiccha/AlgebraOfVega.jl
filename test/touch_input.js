@@ -35,7 +35,8 @@
         (function walk(item, dx, dy) {
             if (item.mark && pred(item)) {
                 const b = item.bounds;
-                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2, top: dy + b.y1});
+                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2, top: dy + b.y1,
+                    x1: dx + b.x1, x2: dx + b.x2, y1: dy + b.y1, y2: dy + b.y2});
             }
             const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
             const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
@@ -194,6 +195,55 @@
         got = take();
         check(kinds(got) === 'aov:hoverend' && got[0].datum.AGS === '01003' && !tip(), 'map press outside: ' + show(got));
         check(links.length === 1 && links[0].key === null, 'map press outside: links ' + JSON.stringify(links.map(l => l.key)));
+
+        // The tooltip lets touches through: where it covers another district,
+        // a finger on it presses that district, as if the tooltip were not
+        // drawn (snag touch-tooltip-ta-73201237). A tap near the bottom-left
+        // corner of 01002 opens its tooltip above the finger, over the east
+        // edge of 01001; `cover` returns a client point inside both.
+        async function cover() {
+            await tap('tt-map', {x: d2.x1 + 6, y: d2.y2 - 6});
+            const t = tip(), a = client('tt-map', {x: d1.x1, y: d1.y1}), b = client('tt-map', {x: d1.x2, y: d1.y2});
+            const box = t && {left: Math.max(t.left, a.x) + 4, right: Math.min(t.right, b.x) - 4,
+                top: Math.max(t.top, a.y) + 4, bottom: Math.min(t.bottom, b.y) - 4};
+            if (!t || !t.text.includes('01002') || box.left >= box.right || box.top >= box.bottom)
+                throw new Error('map: the tooltip of 01002 does not cover 01001: ' + JSON.stringify(t));
+            return {x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2};
+        }
+        const named = el => !el ? 'nothing' : el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+            (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+        let q = await cover();
+        take();
+        const hit = document.elementFromPoint(q.x, q.y);
+        check(surface('tt-map').contains(hit), 'map tooltip over 01001: a finger on it hits ' + named(hit) + ', not the plot');
+        if (surface('tt-map').contains(hit)) {
+            // A long press there is 01001's click.
+            f = fingerDown('tt-map', q);
+            await sleep(AoV._TOUCH_HOLD_MS + 100);
+            got = take();
+            check(kinds(got) === 'aov:hoverend,aov:hover,aov:click' && got[0].datum.AGS === '01002' &&
+                got[1].datum.AGS === '01001' && got[2].datum.AGS === '01001',
+                'map long press on the tooltip over 01001: ' + show(got));
+            fingerUp(f);
+            await sleep(30);
+            got = take();
+            check(got.length === 0 && tip() && tip().text.includes('01001'),
+                'map long press on the tooltip over 01001, release: ' + show(got) + ' ' + JSON.stringify(tip()));
+            // A tap there moves the tooltip and hover to 01001, and clicks nothing.
+            q = await cover();
+            take();
+            f = fingerDown('tt-map', q);
+            await sleep(60);
+            fingerUp(f);
+            await sleep(30);
+            got = take();
+            check(kinds(got) === 'aov:hoverend,aov:hover' && got[0].datum.AGS === '01002' && got[1].datum.AGS === '01001',
+                'map tap on the tooltip over 01001: ' + show(got));
+            check(tip() && tip().text.includes('01001'), 'map tap on the tooltip over 01001: tooltip ' + JSON.stringify(tip()));
+        }
+        document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch', clientX: 5, clientY: 5}));
+        take();
+        check(!tip(), 'map press outside after the tooltip checks: tooltip ' + JSON.stringify(tip()));
 
         // A long press is the click: the tooltip and hover, then one
         // aov:click; the context menu over the mark and the click on release
