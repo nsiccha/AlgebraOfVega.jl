@@ -167,6 +167,68 @@
         check(AoV._frames['ie-frame'].index === 1 && AoV.views['ie-frame'] === framed && livePoints(framed) === 5,
             'export changed the shown frame');
 
+        // Reference labels that collide stand in rows above the plot, in the
+        // image as on the page, and the image has the page's size.
+        const refsView = await ready('ie-refs');
+        const refRows = () => { try { return refsView.signal('aov_ref_rows') || {}; } catch (e) { return {}; } };
+        for (let i = 0; i < 400 && !Object.values(refRows()).some(r => r > 0); i++) await pause();
+        await refsView.runAsync();
+        check(Object.values(refRows()).some(r => r > 0), 'reference labels not in rows on the page (control): ' + JSON.stringify(refRows()));
+        const refLabels = svg => JSON.stringify([...svg.doc.querySelectorAll('text')]
+            .filter(t => /forecast|nowcast/.test(t.textContent))
+            .map(t => [t.textContent, t.getAttribute('transform')]));
+        const svgSize = svg => [svg.doc.documentElement.getAttribute('width'), svg.doc.documentElement.getAttribute('height')].join('x');
+        const refPage = await svgOf('ie-refs', {theme: 'page'}), refLight = await svgOf('ie-refs');
+        check(refLabels(refLight) === refLabels(refPage), 'image reference labels ' + refLabels(refLight) + ' vs shown ' + refLabels(refPage));
+        check(svgSize(refLight) === svgSize(refPage), 'image size ' + svgSize(refLight) + ' vs shown ' + svgSize(refPage));
+        const [rw, rh] = drawn('ie-refs');
+        const refPng = await decode(await AoV.plotImageURL('ie-refs', 'png'));
+        check(refPng.w === 2 * rw && refPng.h === 2 * rh, 'reference png ' + refPng.w + 'x' + refPng.h + ' for drawn ' + rw + 'x' + rh);
+
+        // A legend zoom is in the image: selecting "A" zooms the axes to it.
+        const lzView = await ready('ie-lzoom');
+        const lzBefore = labels(await svgOf('ie-lzoom', {theme: 'page'}));
+        lzView.signal('legend_selection_g_legend', 'A');
+        await lzView.runAsync();
+        for (let i = 0; i < 400 && lzView.signal('aov_legend_zoom') === null; i++) await pause();
+        await lzView.runAsync();
+        const lzPage = await svgOf('ie-lzoom', {theme: 'page'}), lzLight = await svgOf('ie-lzoom');
+        check(!same(labels(lzPage), lzBefore), 'legend zoom changed no label (control): ' + labels(lzPage).join(','));
+        check(same(labels(lzLight), labels(lzPage)),
+            'legend-zoomed image labels ' + labels(lzLight).join(',') + ' vs shown ' + labels(lzPage).join(','));
+
+        // So is a facet cell's own zoom: a wheel over the first panel.
+        const cellView = await ready('ie-cells');
+        const cellBefore = labels(await svgOf('ie-cells', {theme: 'page'}));
+        const cell = (function () {
+            let found = null;
+            (function find(mark, dx, dy) {
+                (mark.items || []).forEach(it => {
+                    if (found || mark.marktype !== 'group') return;
+                    const gx = dx + (it.x || 0), gy = dy + (it.y || 0);
+                    if (/(^|_)cell$/.test(mark.name || '')) { found = {x: gx, y: gy, w: it.width, h: it.height}; return; }
+                    (it.items || []).forEach(m => find(m, gx, gy));
+                });
+            })(cellView.scenegraph().root, 0, 0);
+            return found;
+        })();
+        check(!!cell, 'no facet cell found (control)');
+        if (cell) {
+            const canvas = document.querySelector('#ie-cells canvas'), r = canvas.getBoundingClientRect();
+            const o = cellView.origin(), p = cellView.padding();
+            const at = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
+                clientX: r.left + o[0] + p.left + cell.x + cell.w / 2, clientY: r.top + o[1] + p.top + cell.y + cell.h / 2};
+            canvas.dispatchEvent(new PointerEvent('pointermove', at));
+            canvas.dispatchEvent(new MouseEvent('mousemove', at));
+            canvas.dispatchEvent(new WheelEvent('wheel', Object.assign({deltaY: -300, deltaMode: 0}, at)));
+            await new Promise(resolve => setTimeout(resolve, 250));
+            await cellView.runAsync();
+        }
+        const cellPage = await svgOf('ie-cells', {theme: 'page'}), cellLight = await svgOf('ie-cells');
+        check(!same(labels(cellPage), cellBefore), 'cell zoom changed no label (control): ' + labels(cellPage).join(','));
+        check(same(labels(cellLight), labels(cellPage)),
+            'cell-zoomed image labels ' + labels(cellLight).join(',') + ' vs shown ' + labels(cellPage).join(','));
+
         // A plot drawn without the host theme is its own view's image, at 2x.
         const [nw, nh] = drawn('ie-none');
         const none = await decode(await AoV.plotImageURL('ie-none', 'png'));

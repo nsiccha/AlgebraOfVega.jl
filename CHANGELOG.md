@@ -15,6 +15,29 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.147
+
+- On a dark page, a figure's light "⬇ PNG" / "⬇ SVG" (0.2.144) keeps three
+  more things as the page shows them (co-report `0677e91e` on snag
+  `png-export-scale-4d6b72bd`):
+  - **Reference labels.** Labels of `VLines` / `VSpan` / `HLines` layers that
+    the page stacks in rows (`_layoutRefLabels`) stand in the same rows. The
+    image also has the page's height again: before, the labels overprinted
+    on one row and the image was one label row (14 px) shorter.
+  - **Legend zoom.** A `config(legend_zoom=true)` figure zoomed to the
+    selected legend entries.
+  - **A facet panel's own zoom.** A panel zoomed on its own, in a facet that
+    unlinks its axes.
+
+  Vega's `setState` does not mark the signals it sets as changed, so the
+  image's second view kept what it had drawn from their first values. The
+  image view now runs once after `setState`, then sets again:
+  - each top-level signal that holds only a value (one the runtime or a
+    bound input sets after a draw);
+  - each facet cell's zoom signals.
+
+  It is then sized again (`_carrySignals`).
+
 ## 0.2.146
 
 - ⬇ CSV and "Show data" list the columns of a summary AoV computes itself
