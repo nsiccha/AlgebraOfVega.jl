@@ -838,8 +838,8 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
     key_fields = String[f for f in [group_field, color_field, facet_fields..., detail_strs...] if !isnothing(f)]
     idx_groups = _group_indices(_key_columns(table; fields=key_fields), length(vals))
 
-    # Quantile dots
-    dot_rows = Dict{String,Any}[]
+    # Quantile dots, each row its keys and then its quantile (`compute_interval_summary`)
+    dot_rows = _Row[]
     for (key, idxs) in idx_groups
         v = sort!(vals[idxs])
         n = length(v)
@@ -848,7 +848,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
         ck = isnothing(color_field) ? nothing : key[ki_base += 1]
         for i in 1:a.n_dots
             q = quantile(v, (i - 0.5) / a.n_dots; sorted=true)
-            row = Dict{String,Any}("quantile" => q)
+            row = _Row()
             !isnothing(gk) && (row[group_field] = gk)
             !isnothing(ck) && (row[color_field] = ck)
             ki = ki_base
@@ -858,6 +858,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
             for ff in detail_strs
                 row[ff] = key[ki += 1]
             end
+            row["quantile"] = q
             push!(dot_rows, row)
         end
     end
@@ -1085,6 +1086,12 @@ function density_to_vl(layer::Layer; is_sublayer=false)
     end
 end
 
+# A band's rows for one colour: the colour first, as the key it is, then the
+# band's own columns (`compute_interval_summary`); the colour's value wins a
+# column of the same name. Without a colour, the rows as they are.
+_keyed_rows(rows, _, ::Nothing) = rows
+_keyed_rows(rows, field, value) = [_Row(field => value, (k => v for (k, v) in row if k != field)...) for row in rows]
+
 """
     compute_linear_ci(xs, ys; npoints=200, interval=:confidence, level=0.95,
                       dropcollinear=false)
@@ -1102,7 +1109,7 @@ function compute_linear_ci(xs::AbstractVector, ys::AbstractVector;
         "linear() bands require positive residual degrees of freedom in every group"))
     xgrid = range(minimum(xs), maximum(xs); length=npoints)
     band = GLM.predict(model, hcat(ones(npoints), xgrid); interval, level)
-    [Dict{String,Any}("x" => x, "y_hat" => y, "y_lo" => lo, "y_hi" => hi)
+    [_Row("x" => x, "y_hat" => y, "y_lo" => lo, "y_hi" => hi)
      for (x, y, lo, hi) in zip(xgrid, band.prediction, band.lower, band.upper)]
 end
 
@@ -1159,18 +1166,13 @@ function linear_to_vl(layer::Layer; is_sublayer=false)
         colors = isnothing(color_field) ? nothing : Tables.getcolumn(table, Symbol(color_field))
         color_keys = isnothing(colors) ? [nothing] : sort(unique(colors))
 
-        ci_rows = Dict{String,Any}[]
+        ci_rows = _Row[]
         for ck in color_keys
             mask = isnothing(colors) ? trues(length(xs_all)) : [c == ck for c in colors]
             ci = compute_linear_ci(xs_all[mask], ys_all[mask]; interval,
                 level=analysis.level, npoints=analysis.npoints,
                 dropcollinear=analysis.dropcollinear)
-            if !isnothing(ck)
-                for row in ci
-                    row[color_field] = ck
-                end
-            end
-            append!(ci_rows, ci)
+            append!(ci_rows, _keyed_rows(ci, color_field, ck))
         end
 
         band_x_enc = Dict{String,Any}("field" => "x", "type" => "quantitative")
@@ -1220,7 +1222,7 @@ function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.7
     alpha = 1 - level
     z = alpha < 0.01 ? 2.576 : alpha < 0.05 ? 1.96 : alpha < 0.10 ? 1.645 : 1.28
 
-    rows = Dict{String,Any}[]
+    rows = _Row[]
     for xp in xgrid
         # Tricube weights
         weights = Float64[]
@@ -1241,7 +1243,7 @@ function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.7
         wmean = sum(w*v for (w,v) in zip(weights, vals)) / tw
         wvar = sum(w*(v - wmean)^2 for (w,v) in zip(weights, vals)) / tw
         se = sqrt(wvar / nw)
-        push!(rows, Dict{String,Any}("x" => xp, "y_hat" => wmean, "y_lo" => wmean - z*se, "y_hi" => wmean + z*se))
+        push!(rows, _Row("x" => xp, "y_hat" => wmean, "y_lo" => wmean - z*se, "y_hi" => wmean + z*se))
     end
     rows
 end
@@ -1300,16 +1302,11 @@ function smooth_to_vl(layer::Layer; is_sublayer=false)
         colors = isnothing(color_field) ? nothing : Tables.getcolumn(table, Symbol(color_field))
         color_keys = isnothing(colors) ? [nothing] : sort(unique(colors))
 
-        ci_rows = Dict{String,Any}[]
+        ci_rows = _Row[]
         for ck in color_keys
             mask = isnothing(colors) ? trues(length(xs_all)) : [c == ck for c in colors]
             ci = compute_smooth_ci(xs_all[mask], ys_all[mask]; bandwidth, level)
-            if !isnothing(ck)
-                for row in ci
-                    row[color_field] = ck
-                end
-            end
-            append!(ci_rows, ci)
+            append!(ci_rows, _keyed_rows(ci, color_field, ck))
         end
 
         band_x_enc = Dict{String,Any}("field" => "x", "type" => "quantitative")

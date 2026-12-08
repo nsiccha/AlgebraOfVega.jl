@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.146
+
+- ⬇ CSV and "Show data" list the columns of a summary AoV computes itself
+  in one fixed order, the same on every Julia version: the keys as mapped
+  (position, colour, facets, details), then the estimate, then each
+  interval's lower and upper bound, then helper columns such as
+  `__single_x__`. A raw-draws `pointinterval` with `y=:parameter,
+  color=:method` exports `parameter,method,__point__,lo_0_9_,hi_0_9_,…`; a
+  raw-draws `lineribbon` exports `t,g,__median__,lo_0_9_,hi_0_9_,…`. This
+  covers interval, ribbon and density summaries, `dotinterval`'s quantile
+  dots, `linear()` and `smooth()` bands (colour first) and `pregrouped`
+  rows (`x`, then `y`). Previously these rows were `Dict`s, so their
+  columns came in hash order, which differs between Julia 1.10 and 1.13.
+  The summary pane ("Show summary", `plot_summary_table`) keeps its
+  documented order.
+- `plot_summary_md` counts the columns of a lowered figure's rows again
+  ("- data: 3 rows × 2 columns (inline)"). Since 0.2.145 it left out the
+  "× M columns" part for any table given in Julia.
+
 ## 0.2.145
 
 - ⬇ CSV and "Show data" list a table's columns in the order its rows give

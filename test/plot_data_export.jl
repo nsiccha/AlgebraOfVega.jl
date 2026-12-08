@@ -61,6 +61,16 @@ using TestItemRunner
         bands = data(estimates; name="R") * mapping(:median; y=:location) *
             pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.95, 0.5])
 
+        # Summaries AoV computes from raw draws (todo `076s2fg`): their rows have
+        # no given order, so each builder writes a reader's: the keys as mapped,
+        # the estimate, then each interval's lower and upper bound.
+        draws = (; parameter=repeat(["mu", "tau"]; inner=40), method=repeat(["z", "b"]; outer=40),
+            value=collect(range(-1.0, 1.0; length=80)))
+        draws_interval = data(draws) * mapping(:value; y=:parameter, color=:method) * pointinterval(probs=[0.9, 0.5])
+        series = (; t=repeat(1.0:4.0; outer=20), y=collect(range(0.0, 3.0; length=80)), draw=repeat(1:20; inner=4),
+            g=repeat(["a", "b"]; inner=40))
+        draws_ribbon = data(series) * mapping(:t, :y; group=:draw, color=:g) * lineribbon(probs=[0.9, 0.5])
+
         # Co-report e3a4661b of that snag: tables the page named are headed by
         # their names, an unnamed one keeps its place, and a reference line marked
         # `config(data_export=false)` is context, not a table of its own.
@@ -100,6 +110,8 @@ using TestItemRunner
                 card("x-plain", two_layers; download_menu=false),
                 card("x-change", two_layers),
                 card("x-bands", bands),
+                card("x-draws-interval", draws_interval),
+                card("x-draws-ribbon", draws_ribbon),
                 card("x-named", named),
                 card("x-named-labelled", named; layer_labels=Dict("obs" => "Beobachtet", "_s1" => "Modell")),
                 card("x-counted", counted),
@@ -121,7 +133,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 112
+                @test report["checks"] >= 120
                 @test isempty(report["failures"])
                 @info "plot data export browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))

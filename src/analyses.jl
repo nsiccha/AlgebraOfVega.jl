@@ -554,19 +554,28 @@ function _key_columns(table; fields::Vector{String})
     cols
 end
 
+# The rows of a computed summary (`compute_interval_summary`,
+# `compute_ribbon_summary`, `compute_density_summary`, the quantile dots and the
+# `linear()`/`smooth()` bands) are `_Row`s written in a reader's column order:
+# the keys as mapped (position, colour, facets, details), then the estimate,
+# then each interval's lower and upper bound. A helper a caller adds later, such
+# as `__single_x__`, comes after them. ⬇ CSV and "Show data" list a dataset's
+# columns in its rows' order (`AoV._rowColumns`), and a `Dict` row's order is
+# its hash order, which changes with the set of columns and between Julia
+# versions (§R8 of the primer).
 function compute_interval_summary(table, x_field::String, group_field::Union{String,Nothing}, probs::Vector{Float64}, point::Symbol; color_field::Union{String,Nothing}=nothing, facet_fields::Vector{String}=String[], detail_fields::Vector{String}=String[])
     vals = Tables.getcolumn(table, Symbol(x_field))
     key_fields = String[f for f in [group_field, color_field, facet_fields..., detail_fields...] if !isnothing(f)]
     idx_groups = _group_indices(_key_columns(table; fields=key_fields), length(vals))
 
-    rows = Dict{String,Any}[]
+    rows = _Row[]
     sizehint!(rows, length(idx_groups))
     for (key, idxs) in idx_groups
         v = sort!(vals[idxs])
         n = length(v)
         n == 0 && continue
         pt = point === :mean ? sum(v) / n : quantile(v, 0.5; sorted=true)
-        row = Dict{String,Any}("__point__" => pt)
+        row = _Row()
         ki = 0
         !isnothing(group_field) && (row[group_field] = key[ki += 1])
         !isnothing(color_field) && (row[color_field] = key[ki += 1])
@@ -576,6 +585,7 @@ function compute_interval_summary(table, x_field::String, group_field::Union{Str
         for ff in detail_fields
             row[ff] = key[ki += 1]
         end
+        row["__point__"] = pt
         for prob in probs
             lo = (1 - prob) / 2
             row[_vl_prob_field("lo", prob)] = quantile(v, lo; sorted=true)
@@ -604,7 +614,7 @@ function compute_ribbon_summary(table, x_field::String, y_field::String, group_f
     Y = eltype(ys)
     buf = Vector{Y}(undef, 0)
 
-    rows = Dict{String,Any}[]
+    rows = _Row[]
     sizehint!(rows, length(idx_groups))
     for (key, idxs) in idx_groups
         ng = length(idxs)
@@ -616,11 +626,10 @@ function compute_ribbon_summary(table, x_field::String, y_field::String, group_f
         end
         sort!(buf)
 
-        row = Dict{String,Any}()
+        row = _Row()
         sizehint!(row, row_size)
         ki = 1
         row[x_field] = key[ki]
-        row["__median__"] = quantile(buf, 0.5; sorted=true)
         if color_field !== nothing
             ki += 1
             row[color_field] = key[ki]
@@ -633,6 +642,7 @@ function compute_ribbon_summary(table, x_field::String, y_field::String, group_f
             ki += 1
             row[ff] = key[ki]
         end
+        row["__median__"] = quantile(buf, 0.5; sorted=true)
         for j in eachindex(probs)
             lo = lo_fracs[j]
             row[lo_keys[j]] = quantile(buf, lo; sorted=true)
@@ -669,7 +679,7 @@ end
     compute_density_summary(table, x_field; group_fields=String[], npoints=200)
 
 Per-group Gaussian KDE evaluated on a **per-group** grid, emitted as plain rows
-`{"val", "dens", <each group field>}` — the `compute_ribbon_summary` pattern
+`{<each group field>, "val", "dens"}`, in that order — the `compute_ribbon_summary` pattern
 applied to `density()`.
 
 This exists because a Vega-Lite `density` transform computes ONE extent for the
@@ -696,7 +706,7 @@ function compute_density_summary(table, x_field::String; group_fields::Vector{St
     vals = Tables.getcolumn(table, Symbol(x_field))
     idx_groups = _group_indices(_key_columns(table; fields=group_fields), length(vals))
 
-    rows = Dict{String,Any}[]
+    rows = _Row[]
     sizehint!(rows, length(idx_groups) * npoints)
     buf = Float64[]
     degenerate = Any[]
@@ -727,10 +737,12 @@ function compute_density_summary(table, x_field::String; group_fields::Vector{St
                 z = (x - buf[k]) * inv_h
                 acc += exp(-0.5 * z * z)
             end
-            row = Dict{String,Any}("val" => x, "dens" => acc * scale)
+            row = _Row()
             for (ki, f) in enumerate(group_fields)
                 row[f] = key[ki]
             end
+            row["val"] = x
+            row["dens"] = acc * scale
             push!(rows, row)
         end
     end

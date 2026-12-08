@@ -80,14 +80,15 @@ function pregrouped_to_vl(layer::Layer; is_sublayer=false)
     x_sort = _renamer_sort(x_rename)
 
     # Flatten grouped vectors into long-form rows
-    rows = Dict{String,Any}[]
+    # `_Row`s, so ⬇ CSV and "Show data" list `x` before `y` (`compute_interval_summary`).
+    rows = _Row[]
     n_groups = length(x_data)
     for i in 1:n_groups
         x_vals = x_data[i]
         for j in eachindex(x_vals)
             x_raw = x_vals[j]
             x_label = _apply_rename(x_rename, x_raw)
-            row = Dict{String,Any}("x" => x_label)
+            row = _Row("x" => x_label)
             if !isnothing(y_arg)
                 yval = y_arg[i][j]
                 # Skip NaN/Inf values — they produce "infinite extent" VL warnings
