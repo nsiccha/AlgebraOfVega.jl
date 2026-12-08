@@ -15,6 +15,23 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.138
+
+- A continuous scale whose rows all hold one value draws in the browser as
+  `sdraw` draws it. Vega kept such a domain at [v, v]: it painted every mark
+  in the middle colour of the scheme, so a choropleth whose 21-day counts
+  were all 0 read as "many cases", put v in the middle of its axis, and
+  labelled it with six decimals (`0.000000`, `1.000000`). A colour now takes
+  AlgebraOfGraphics' limits, [0, v] or [v, 0], and [0, 1] when v is 0, so
+  all-zero counts take the colour of 0; a position, and a diverging colour
+  whose rows all hold its `mid`, is centred on v as Makie centres a singular
+  axis, [v - |v|, v + |v|], and [-1, 1] when v is 0, so a lone `HLines` at 1
+  sits in the middle of a 0 to 2 axis. The labels are then those of any
+  such domain. Rows that `AoV.updateData` brings decide it afresh, a domain
+  the figure states (`colorrange`, `limits`) is kept, and the reader's zoom
+  still overrides it. `vsave` files and a bare `to_html(spec)` page still
+  draw [v, v] (snag `single-value-dom-27693810`).
+
 ## 0.2.137
 
 - A container-sized figure whose rows change while its container is hidden
