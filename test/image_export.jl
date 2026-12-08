@@ -3,7 +3,8 @@
     # drawn pixel, and a plot on a dark page is drawn in its light look
     # (`AoV.plotImageURL`, `_lightImageURL` in vendor/aov-runtime.js), from
     # the same spec as the shown view and with its zoom, legend selection,
-    # shown frame and live rows, while the shown plot keeps its own state. `theme: 'page'` keeps the page's
+    # shown frame, picker remap and live rows, while the shown plot keeps its
+    # own state. `theme: 'page'` keeps the page's
     # colours; a light page's image is its own view's, as before.
     # Snag png-export-scale-4d6b72bd.
     using AlgebraOfVega, HTMXObjects, JSON
