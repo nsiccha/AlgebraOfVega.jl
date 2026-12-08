@@ -5385,6 +5385,7 @@ window.AoV = window.AoV || {
             self._paintTiePatch(vg);
             self._singularDomainPatch(vg);
             self._panZoomClip(vg);
+            self._mapWheelPatch(vg);
             self._facetCellZoom(vg);
             if (self._legendClearOn(spec)) self._legendClearPatch(vg, spec);
             if (self._legendZoomOn(spec)) self._legendZoomPatch(vg);
@@ -5422,9 +5423,14 @@ window.AoV = window.AoV || {
     //   taps, and it cancels only once a running redraw has finished, too
     //   late to hold off the page's own pinch zoom. The runtime cancels a
     //   two-finger move at once, and nothing else;
-    // - a wheel over the drawing never scrolls the page, also while a heavy
-    //   map is still redrawing the previous step (Vega's own cancel waits for
-    //   that redraw);
+    // - a wheel turn that zooms the map never scrolls the page, also while a
+    //   heavy map is still redrawing the previous step (Vega's own cancel
+    //   waits for that redraw), and a turn the map cannot follow (out at the
+    //   fitted view, in at the closest zoom, a sideways swipe) is the page's,
+    //   so a page whose map stays in view still scrolls over it. Vega's
+    //   cancel (the spec's `consume`) cannot tell the two apart: it is
+    //   unconditional and an event filter cannot read a signal, so the
+    //   runtime drops it (_mapWheelPatch) and decides alone (_mapWheelTaken);
     // - a reset control, shown while the map is zoomed or moved, that brings
     //   back the fitted view. Not a double-click: on a map every pixel is a
     //   region, so a double-click is also two `aov:click`s, which a
@@ -5469,10 +5475,40 @@ window.AoV = window.AoV || {
         var end = function(event) { if (mine()) self._mapPinchStart(id, event); };
         el.addEventListener('touchend', end, {passive: true});
         el.addEventListener('touchcancel', end, {passive: true});
+        // In the capture phase, so the zoom is read before Vega's listener on
+        // the drawing applies the turn: the turn back to the fitted view
+        // still zooms, and is cancelled.
         el.addEventListener('wheel', function(event) {
-            var t = event.target;
-            if (mine() && t && t.closest && t.closest('canvas.marks, svg.marks') && self._mapView(id)) event.preventDefault();
-        }, {passive: false});
+            var t = event.target, view;
+            if (!mine() || !t || !t.closest || !t.closest('canvas.marks, svg.marks')) return;
+            view = self._mapView(id);
+            if (view && self._mapWheelTaken(view.signal(self._AOV_ZOOM), event)) event.preventDefault();
+        }, {capture: true, passive: false});
+    },
+    // Whether the map takes a wheel turn from the page: whether the turn
+    // changes the zoom `z`, by the rule of the spec's wheel handler (Julia's
+    // `_map_zoom_params`). A trackpad pinch arrives as a wheel with ctrlKey;
+    // it stays the map's where the map cannot zoom further, as a two-finger
+    // touch does (_mapPinchMove), so the page never zooms under a map.
+    // LOCKSTEP: `_MAP_WHEEL_JS` (src/to_html.jl).
+    _mapWheelTaken: function(z, event) {
+        if (event.ctrlKey || !z) return true;
+        var k = Math.min(Math.max(z.k * Math.pow(1.001, -event.deltaY * Math.pow(16, event.deltaMode)), 1),
+            this._MAP_ZOOM_MAX);
+        return k !== z.k;
+    },
+    // The compiled map spec without Vega's cancel of the wheel (see
+    // _mapZoom's notes); the handler still zooms. LOCKSTEP:
+    // `_MAP_WHEEL_PATCH_JS` (src/to_html.jl).
+    _mapWheelPatch: function(vg) {
+        var name = this._AOV_ZOOM;
+        ((vg && vg.signals) || []).forEach(function(s) {
+            if (s.name !== name) return;
+            (s.on || []).forEach(function(h) {
+                [].concat(h.events || []).forEach(function(e) { if (e && e.type === 'wheel') delete e.consume; });
+            });
+        });
+        return vg;
     },
     // A point given in client coordinates, in the coordinates of the facet
     // cell it lies in (the view's own when it is not faceted), with that

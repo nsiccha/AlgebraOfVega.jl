@@ -44,6 +44,11 @@ end
         zoom = vl["params"][2]
         @test zoom["value"] == Dict("k" => 1, "x" => 0, "y" => 0)
         @test [on["events"]["type"] for on in zoom["on"]] == ["wheel", "mousemove"]
+        # The spec cancels every wheel turn itself (`consume`), for an embed
+        # that runs neither AoV's runtime nor `to_html`'s patch; those two let
+        # a turn the map cannot follow scroll the page instead (snag
+        # `map-wheel-at-res-64de3e2b`).
+        @test zoom["on"][1]["events"]["consume"] == true
         # Touch is the runtime's: a spec handler would cancel one-finger scrolls.
         @test !occursin("touch", JSON.json(vl["params"]))
         units = projected(vl)
@@ -78,6 +83,11 @@ end
     # the runtime does; a still map does not need it.
     @test AlgebraOfVega._uses_pan_zoom(to_vegalite(regions)) && occursin("aov_zoom.k !== 1", to_html(regions))
     @test !AlgebraOfVega._uses_pan_zoom(to_vegalite(regions; interactive=false))
+    # A bare `to_html` map also gets the runtime's wheel rule; other plots do not.
+    @test occursin("delete e.consume", to_html(regions)) &&
+        occursin("{capture: true, passive: false}", to_html(regions))
+    @test !occursin("delete e.consume", to_html(data((; a=[1.0, 2.0], b=[3.0, 4.0])) * mapping(:a, :b) * visual(Scatter)))
+    @test !occursin("delete e.consume", to_html(to_vegalite(regions; interactive=false)))
 end
 
 @testitem "map zoom in the browser: wheel, drag, pinch, reset, re-embed, clip, facets" setup=[AoVMapZoomFixtures] tags=[:regression, :browser, :geoshape, :interactivity] begin
@@ -93,7 +103,11 @@ end
                 html(vdraw(regions * visual(; clip=true) * config(width=200, height=150); id="mz-clip")),
                 "<div data-aov-texts='$german'>" * html(vdraw(regions * config(width=200, height=150); id="mz-de")) * "</div>",
                 html(vdraw(data((; a=[1.0, 2.0], b=[3.0, 4.0])) * mapping(:a, :b) * visual(Scatter) *
-                    config(width=200, height=150); id="mz-xy"))]
+                    config(width=200, height=150); id="mz-xy")),
+                # A bare `to_html` map, drawn by its own embed script under the
+                # page's inline Vega (its CDN script tags are left out).
+                replace(to_html(regions * config(width=200, height=150); id="mz-bare"),
+                    r"<script[^>]*\ssrc=[^>]*>\s*</script>\s*" => "")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "map_zoom.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *

@@ -3954,8 +3954,13 @@ _auto_zoom_param(channels) = Dict{String,Any}(
 # and it cancels them only after a running redraw, too late to hold off the
 # page's own pinch zoom. The runtime also adds the reset control, carries the
 # zoom across re-embeds and cuts marks at the frame once zoomed (`_mapZoom`,
-# `_panZoomClip`). LOCKSTEP: `_AOV_ZOOM` and `_MAP_ZOOM_MAX` in
-# vendor/aov-runtime.js, and `_PAN_ZOOM_CLIP_JS` (src/to_html.jl).
+# `_panZoomClip`). The wheel handler cancels every turn (`consume`), for an
+# embed of the bare spec; a page with AoV's runtime, or `to_html`'s, drops that
+# cancel and leaves a turn the zoom cannot follow to the page instead
+# (`_mapWheelTaken`, `_MAP_WHEEL_JS`), since `consume` cannot depend on the
+# zoom. LOCKSTEP: `_AOV_ZOOM` and `_MAP_ZOOM_MAX` in vendor/aov-runtime.js,
+# `_mapWheelTaken` there and `_MAP_WHEEL_JS` (src/to_html.jl) for the wheel
+# rule, and `_PAN_ZOOM_CLIP_JS` (src/to_html.jl).
 const _AOV_ZOOM = "aov_zoom"
 const _MAP_ZOOM_MAX = 1000
 function _map_zoom_params()

@@ -24,7 +24,7 @@ function to_html(spec; id=nothing, width=nothing, height=nothing,
     """
     <div id="$id"></div>
     $scripts
-    <script>$(_inline_text(_standalone_embed_js(id, json, _standalone_embed_opts(vl))))</script>
+    <script>$(_inline_text(_standalone_embed_js(id, json, _standalone_embed_opts(vl), _standalone_embed_then(vl))))</script>
     """
 end
 
@@ -78,6 +78,29 @@ function _uses_pan_zoom(d::AbstractDict)
         get(p, "bind", nothing) == "scales") || get(p, "name", nothing) == _AOV_ZOOM), ps) && return true
     any(k -> haskey(d, k) && _uses_pan_zoom(d[k]), ("layer", "spec", "hconcat", "vconcat", "concat"))
 end
+# A bare map's wheel, by the runtime's rule: a turn the map cannot follow (out
+# at the fitted view, in at the closest zoom, a sideways swipe) scrolls the
+# page, and one that zooms never does. Vega's own cancel (the spec's
+# `consume`) cannot tell them apart and comes too late while a redraw runs, so
+# the patch drops it and a listener on the view's container decides in the
+# capture phase, before Vega's listener on the drawing applies the turn.
+# LOCKSTEP: `_mapWheelPatch`, `_mapWheelTaken` and `_mapZoomElement`
+# (vendor/aov-runtime.js).
+const _MAP_WHEEL_PATCH_JS = "function (vg) { ((vg && vg.signals) || []).forEach(function (s) { " *
+    "if (s.name === '$_AOV_ZOOM') (s.on || []).forEach(function (h) { [].concat(h.events || []).forEach(function (e) { " *
+    "if (e && e.type === 'wheel') delete e.consume; }); }); }); return vg; }"
+const _MAP_WHEEL_JS = "function (result) { var view = result.view; " *
+    "view.container().addEventListener('wheel', function (event) { var t = event.target, z; " *
+    "if (!t || !t.closest || !t.closest('canvas.marks, svg.marks')) return; " *
+    "try { z = view.signal('$_AOV_ZOOM'); } catch (err) { return; } " *
+    "var k = Math.min(Math.max(z.k * Math.pow(1.001, -event.deltaY * Math.pow(16, event.deltaMode)), 1), $_MAP_ZOOM_MAX); " *
+    "if (event.ctrlKey || k !== z.k) event.preventDefault(); }, {capture: true, passive: false}); }"
+# Whether the spec carries a map's pan and zoom (`_add_map_zoom!`).
+function _uses_map_zoom(d::AbstractDict)
+    ps = get(d, "params", nothing)
+    ps isa AbstractVector && any(p -> p isa AbstractDict && get(p, "name", nothing) == _AOV_ZOOM, ps)
+end
+_uses_map_zoom(_) = false
 # A spec with automatic pan/zoom and an unlinked position axis (a facet with
 # `linkxaxes`/`linkyaxes=:none`) also gets the patch that lets each facet cell
 # zoom its own unlinked axes; it runs after the clip, whose expressions it points
@@ -125,6 +148,7 @@ function _standalone_embed_opts(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
     end
+    _uses_map_zoom(vl) && push!(patches, _MAP_WHEEL_PATCH_JS)
     isempty(patches) && return "{actions: false, renderer: 'canvas'}"
     patch = length(patches) == 1 ? only(patches) :
         "function (vg) { return " * foldl((acc, p) -> "($p)($acc)", patches; init="vg") * "; }"
@@ -137,10 +161,12 @@ end
 # re-creation), it runs at once while those tags are still downloading, so it
 # draws once its own preceding `<script src>` siblings have loaded, and
 # reports in the console and in the plot's container when one fails to load.
-_standalone_embed_js(id, json, opts="{actions: false, renderer: 'canvas'}") = """
+# What the bare embed runs on the drawn view: a map's wheel listener.
+_standalone_embed_then(vl) = _uses_map_zoom(vl) ? ".then($_MAP_WHEEL_JS)" : ""
+_standalone_embed_js(id, json, opts="{actions: false, renderer: 'canvas'}", then="") = """
     (function (current) {
       var id = '$id';
-      function draw() { vegaEmbed('#$id', $json, $opts).catch(console.error); }
+      function draw() { vegaEmbed('#$id', $json, $opts)$then.catch(console.error); }
       if (window.vegaEmbed) return draw();
       var pending = [], settled = false;
       for (var n = current && current.previousElementSibling; n && n.tagName === 'SCRIPT'; n = n.previousElementSibling)

@@ -57,10 +57,11 @@
         c.canvas.dispatchEvent(new MouseEvent('mousemove', opts));
         return c;
     }
-    async function wheel(id, x, y, deltaY) {
+    // `more`: further WheelEvent fields (deltaX, deltaMode, ctrlKey).
+    async function wheel(id, x, y, deltaY, more) {
         const c = move(id, x, y);
-        const ev = new WheelEvent('wheel', {bubbles: true, cancelable: true, clientX: c.clientX, clientY: c.clientY,
-            deltaY, deltaMode: 0});
+        const ev = new WheelEvent('wheel', Object.assign({bubbles: true, cancelable: true, clientX: c.clientX,
+            clientY: c.clientY, deltaY, deltaMode: 0}, more || {}));
         c.canvas.dispatchEvent(ev);
         // A cancel after dispatch returns comes too late for the browser.
         const cancelled = ev.defaultPrevented;
@@ -205,6 +206,56 @@
         check(button('mz-map').hidden && JSON.stringify(zoomOf(view)) === JSON.stringify({k: 1, x: 0, y: 0}),
             'map: AoV.resetZoom did not bring back the fitted view');
 
+        // ---- A wheel turn the map cannot follow is the page's (snag
+        // `map-wheel-at-res-64de3e2b`). At the fitted view a turn down and a
+        // sideways swipe leave the map alone and are not cancelled, so the
+        // page scrolls under them; so does a turn down on a map dragged at
+        // k = 1, and a turn up at the closest zoom. A turn that changes the
+        // zoom is cancelled, the one that brings it back to the fitted view
+        // included: the cancel is decided before Vega applies the turn. A
+        // trackpad pinch (a wheel with ctrlKey) stays the map's even where it
+        // cannot zoom further, as a two-finger touch does.
+        const atRest = () => JSON.stringify(zoomOf(view)) === JSON.stringify({k: 1, x: 0, y: 0});
+        a = byName(symbols(view), 'A');
+        let turn = await wheel('mz-map', a.x, a.y, 120);
+        check(!turn.cancelled && atRest(), 'limits: a turn down at the fitted view: cancelled ' + turn.cancelled +
+            ', zoom ' + JSON.stringify(zoomOf(view)));
+        turn = await wheel('mz-map', a.x, a.y, 3, {deltaMode: 1});
+        check(!turn.cancelled && atRest(), 'limits: a turn down in lines at the fitted view: cancelled ' + turn.cancelled);
+        turn = await wheel('mz-map', a.x, a.y, 0, {deltaX: 120});
+        check(!turn.cancelled && atRest(), 'limits: a sideways swipe: cancelled ' + turn.cancelled +
+            ', zoom ' + JSON.stringify(zoomOf(view)));
+        turn = await wheel('mz-map', a.x, a.y, 120, {ctrlKey: true});
+        check(turn.cancelled && atRest(), 'limits: a pinch out at the fitted view: cancelled ' + turn.cancelled +
+            ', zoom ' + JSON.stringify(zoomOf(view)));
+        turn = await wheel('mz-map', a.x, a.y, -50);
+        z = zoomOf(view);
+        check(turn.cancelled && near(z.k, Math.pow(1.001, 50), 1e-9), 'limits: a turn up: cancelled ' + turn.cancelled +
+            ', zoom ' + JSON.stringify(z));
+        turn = await wheel('mz-map', a.x, a.y, 120);
+        z = zoomOf(view);
+        check(turn.cancelled, 'limits: the turn back to the fitted view was not cancelled');
+        check(z.k === 1 && near(z.x, 0, 1e-6) && near(z.y, 0, 1e-6), 'limits: the turn back left ' + JSON.stringify(z));
+        turn = await wheel('mz-map', a.x, a.y, 120);
+        check(!turn.cancelled && zoomOf(view).k === 1, 'limits: a turn down once back at the fitted view: cancelled ' +
+            turn.cancelled);
+        await drag('mz-map', a.x, a.y, 25, 15);
+        const dragged = zoomOf(view);
+        check(dragged.k === 1 && near(dragged.x, 25) && near(dragged.y, 15), 'limits: drag at k = 1 ' + JSON.stringify(dragged));
+        turn = await wheel('mz-map', a.x + 25, a.y + 15, 120);
+        z = zoomOf(view);
+        check(!turn.cancelled && z.k === 1 && near(z.x, dragged.x, 1e-6) && near(z.y, dragged.y, 1e-6),
+            'limits: a turn down on a map dragged at k = 1: cancelled ' + turn.cancelled + ', zoom ' + JSON.stringify(z));
+        view.signal('aov_zoom', {k: AoV._MAP_ZOOM_MAX, x: 0, y: 0});
+        await view.runAsync();
+        turn = await wheel('mz-map', a.x, a.y, -120);
+        check(!turn.cancelled && zoomOf(view).k === AoV._MAP_ZOOM_MAX, 'limits: a turn up at the closest zoom: cancelled ' +
+            turn.cancelled + ', zoom ' + JSON.stringify(zoomOf(view)));
+        turn = await wheel('mz-map', a.x, a.y, 120);
+        check(turn.cancelled && zoomOf(view).k < AoV._MAP_ZOOM_MAX, 'limits: a turn down at the closest zoom: cancelled ' +
+            turn.cancelled + ', zoom ' + JSON.stringify(zoomOf(view)));
+        await AoV.resetZoom('mz-map');
+
         // A plain click on a polygon is still the region's aov:click.
         const cell = shapes(view).find(s => s.item.datum.k === 'c2_2');
         const cc = move('mz-map', cell.x, cell.y);
@@ -290,6 +341,33 @@
         view = await ready('mz-xy');
         check(!view.getState().signals.hasOwnProperty('aov_zoom'), 'x/y plot: has a map zoom');
         check(!button('mz-xy'), 'x/y plot: has a reset button');
+
+        // ---- A bare `to_html` map, drawn without the runtime, follows the
+        // same rule: a turn down at the fitted view is the page's.
+        let bareCanvas = null;
+        for (let i = 0; i < 500 && !bareCanvas; i++) {
+            bareCanvas = document.querySelector('#mz-bare canvas');
+            if (!bareCanvas) await pause();
+        }
+        check(bareCanvas, 'bare: the map was not drawn');
+        if (bareCanvas) {
+            await pause(300);
+            const bareWheel = async (deltaY) => {
+                const r = bareCanvas.getBoundingClientRect();
+                const opts = {bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+                    pointerId: 1, isPrimary: true, pointerType: 'mouse'};
+                bareCanvas.dispatchEvent(new PointerEvent('pointermove', opts));
+                bareCanvas.dispatchEvent(new MouseEvent('mousemove', opts));
+                const ev = new WheelEvent('wheel', Object.assign({deltaY, deltaMode: 0}, opts));
+                bareCanvas.dispatchEvent(ev);
+                const cancelled = ev.defaultPrevented;
+                await pause(200);
+                return cancelled;
+            };
+            check(!(await bareWheel(120)), 'bare: a turn down at the fitted view was cancelled');
+            check(await bareWheel(-200), 'bare: a turn up was not cancelled');
+            check(await bareWheel(120), 'bare: a turn down on the zoomed map was not cancelled');
+        }
     } catch (err) {
         failures.push('driver error: ' + (err && err.stack || err));
     }
