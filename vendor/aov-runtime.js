@@ -4950,6 +4950,18 @@ window.AoV = window.AoV || {
     // AoV's automatic zoom selections: the figure's `grid`, and a composition
     // panel's own `grid_p<k>`. LOCKSTEP: `_is_auto_zoom_name` (src/to_vegalite.jl).
     _isZoomSignal: function(name) { return /^grid(_p\d+)?$/.test(name || ''); },
+    // Each zoom selection's field signals, from its object signal: `grid`
+    // updates to {"<field>": grid_<field>, …}. Keyed by what a scale's
+    // domainRaw reads, `grid["<field>"]`, each the field signal's name.
+    _zoomFieldSignals: function(signals) {
+        var self = this, refs = {};
+        (signals || []).forEach(function(s) {
+            if (!self._isZoomSignal(s.name) || typeof s.update !== 'string') return;
+            var re = /("(?:[^"\\]|\\.)*")\s*:\s*([A-Za-z_$][\w$]*)/g, m;
+            while ((m = re.exec(s.update))) refs[s.name + '[' + m[1] + ']'] = m[2];
+        });
+        return refs;
+    },
     _panZoomClip: function(vg) {
         if (vg && (vg.signals || []).some(function(s) { return s.name === 'aov_zoom'; })) {
             var moved = this._MAP_MOVED;
@@ -5024,15 +5036,8 @@ window.AoV = window.AoV || {
     _CELL_ZOOM: 'aov_cell_zoom',
     _CELL_ZOOM_RESET: 'aov_cell_zoom_reset',
     _facetCellZoom: function(vg) {
-        var self = this, TICK = self._CELL_ZOOM, RESET = self._CELL_ZOOM_RESET, refs = {}, any = false;
-        // Each zoom selection's field signals, from its object signal:
-        // `grid` updates to {"<field>": grid_<field>, …}; keyed by what a
-        // scale's domainRaw reads, `grid["<field>"]`.
-        (vg && vg.signals || []).forEach(function(s) {
-            if (!self._isZoomSignal(s.name) || typeof s.update !== 'string') return;
-            var re = /("(?:[^"\\]|\\.)*")\s*:\s*([A-Za-z_$][\w$]*)/g, m;
-            while ((m = re.exec(s.update))) refs[s.name + '[' + m[1] + ']'] = m[2];
-        });
+        var self = this, TICK = self._CELL_ZOOM, RESET = self._CELL_ZOOM_RESET, any = false;
+        var refs = self._zoomFieldSignals(vg && vg.signals);
         if (!Object.keys(refs).length) return vg;
         (function walk(group) {
             (group.marks || []).forEach(function(m) {
@@ -8512,12 +8517,67 @@ window.AoV = window.AoV || {
             var image = Promise.resolve().then(function() {
                 view.setState(signals);
                 view.setState(stores);
-                view.background(self._solidBackground(view.background(), null, 'rgb(255,255,255)'));
+                // A run takes these in. setState marks each signal it sets to
+                // skip its next evaluation, which would swallow a change made
+                // before this run (_carrySignals).
                 return view.runAsync();
+            }).then(function() {
+                self._carrySignals(view, result.vgSpec, signals);
+                view.background(self._solidBackground(view.background(), null, 'rgb(255,255,255)'));
+                // Sized again, as after the page's own label layout: rows of
+                // reference labels add to the height.
+                return view.resize().runAsync();
             }).then(function() { return view.toImageURL(format, scale); });
             return image.then(function(url) { result.finalize(); return url; },
                 function(err) { result.finalize(); throw err; });
         });
+    },
+    // Vega's setState writes a signal's value without marking it changed,
+    // so the operators that read it (a formula, a scale's domain, the
+    // view's size) keep what they computed from its first value. Two kinds
+    // of signal hold state of the shown view that nothing else carries;
+    // each is set again here from `state` (the shown view's getState), as
+    // a copy so that Vega sees the change:
+    // - a top-level signal that holds only a value (no `update`, `on`,
+    //   `init` or `push`): one the runtime or a bound input sets after a
+    //   draw, such as the rows of reference labels (_layoutRefLabels), a
+    //   legend zoom (_legendZoomApply) or a reader's choice in a widget,
+    //   when it differs from its first value. The cell zoom's two counters
+    //   and the legend press are events, not state: setting the reset
+    //   counter again would clear every cell's zoom.
+    // - a facet cell's own zoom (_facetCellZoom): its field signals in the
+    //   cell, which no selection store holds. No public call sets a
+    //   signal of a cell, so they are reached through the view's runtime
+    //   contexts, in the order setState pairs them.
+    // Signals that follow events or expressions recompute from these, from
+    // the selection stores and from the build.
+    _carrySignals: function(view, vgSpec, state) {
+        var self = this, top = (vgSpec && vgSpec.signals) || [], values = (state && state.signals) || {};
+        var events = [self._CELL_ZOOM, self._CELL_ZOOM_RESET, self._LEGEND_PRESS];
+        var copy = function(v) {
+            try { return typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)); }
+            catch (err) { return v; }
+        };
+        var fail = function(name, err) { (self._console || console).error.call(console, '[image] signal ' + name, err); };
+        top.forEach(function(s) {
+            if (!s || !(s.name in values) || events.indexOf(s.name) !== -1) return;
+            if (s.update !== undefined || s.on || s.init !== undefined || s.push) return;
+            try { if (JSON.stringify(values[s.name]) === JSON.stringify(s.value === undefined ? null : s.value)) return; }
+            catch (err) { /* not comparable as JSON: set it again */ }
+            try { view.signal(s.name, copy(values[s.name])); } catch (err) { fail(s.name, err); }
+        });
+        var refs = self._zoomFieldSignals(top), fields = [];
+        Object.keys(refs).forEach(function(k) { if (fields.indexOf(refs[k]) === -1) fields.push(refs[k]); });
+        if (!fields.length || !view._runtime) return;
+        (function cells(ctx, st, depth) {
+            if (!ctx || !st) return;
+            if (depth > 0) fields.forEach(function(name) {
+                var op = ctx.signals && ctx.signals[name], value = st.signals && st.signals[name];
+                if (!op || value === undefined || value === null) return;
+                try { view.update(op, copy(value)); } catch (err) { fail(name, err); }
+            });
+            (st.subcontext || []).forEach(function(sub, i) { cells(ctx.subcontext && ctx.subcontext[i], sub, depth + 1); });
+        })(view._runtime, state, 0);
     },
     // A copy of a selection store's tuples for another view: new tuples
     // without Vega's tuple id (a symbol key), so neither view writes onto

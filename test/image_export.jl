@@ -2,9 +2,10 @@
     # A downloaded image is for use outside the page: a PNG has 2 pixels per
     # drawn pixel, and a plot on a dark page is drawn in its light look
     # (`AoV.plotImageURL`, `_lightImageURL` in vendor/aov-runtime.js), from
-    # the same spec as the shown view and with its zoom, legend selection,
-    # shown frame, picker remap and live rows, while the shown plot keeps its
-    # own state. `theme: 'page'` keeps the page's
+    # the same spec as the shown view and with its zoom (a pan/zoom, a legend
+    # zoom, a facet cell's own zoom), legend selection, shown frame, picker
+    # remap, live rows and rows of reference labels, while the shown plot
+    # keeps its own state. `theme: 'page'` keeps the page's
     # colours; a light page's image is its own view's, as before.
     # Snag png-export-scale-4d6b72bd.
     using AlgebraOfVega, HTMXObjects, JSON
@@ -14,6 +15,19 @@
     xy = (; x=collect(1:40), y=sin.((1:40) ./ 6), g=repeat(["a", "b"], 20))
     grouped = data(xy) * mapping(:x, :y; color=:g) * visual(Scatter) * config(height=200)
     plain = data(xy) * mapping(:x, :y) * visual(Scatter) * config(width=300, height=160)
+    # Two reference spans whose labels collide: the page stacks them in two
+    # rows above the plot (`_layoutRefLabels`).
+    refs = (data((; x=collect(1.0:36.0), y=sin.((1:36) ./ 6))) * mapping(:x, :y) * visual(Lines) +
+        data((; from=[30.0, 32.0], to=[32.0, 36.0], span=["nowcast (right truncation)", "forecast"])) *
+        mapping(:from, :to; text=:span) * visual(VSpan; color=:ink, alpha=0.07)) * config(width=300, height=160)
+    # Selecting group A zooms the axes to its points (x 1 to 5).
+    lzoom = data((; x=[1.0, 2, 3, 4, 5, 10, 20, 30, 40, 50], y=[1.0, 2, 3, 4, 5, 10, 20, 30, 40, 50],
+        g=[fill("A", 5); fill("B", 5)])) * mapping(:x, :y; color=:g) * visual(Scatter) *
+        config(width=300, height=160, legend_zoom=true)
+    # Panels with their own axes: a wheel zooms one cell only.
+    cells = data((; x=repeat([1.0, 2, 3], 3), y=[400.0, 410, 395, 0.1, -0.2, 0.05, 3, 5, 4],
+        panel=repeat(["QT", "coef", "other"], inner=3))) * mapping(:x, :y; col=:panel) * visual(Scatter) *
+        config(facet=(; linkxaxes=:none, linkyaxes=:none), width=220, height=110)
     # Frame 1 has 3 points, frame 2 has 5.
     framed = data((; x=collect(1:8), y=[0.1, 0.4, 0.2, 0.5, 0.3, 0.6, 0.8, 0.7], t=[1, 1, 1, 2, 2, 2, 2, 2])) *
         mapping(:x, :y) * visual(Scatter) * config(width=300, height=160, frame=(; field=:t))
@@ -28,6 +42,9 @@
                 vdraw(plain; id="ie-rows"),
                 vdraw(plain * config(theme=:none); id="ie-none"),
                 vdraw(framed; id="ie-frame"),
+                vdraw(refs; id="ie-refs"),
+                vdraw(lzoom; id="ie-lzoom"),
+                vdraw(cells; id="ie-cells"),
                 h.div(style="--aov-category: light-dark(rgb(1, 2, 3), rgb(4, 5, 6)), rgb(192, 255, 238); " *
                     "--aov-font: 'Courier New', monospace")(vdraw(grouped; id="ie-look"))]
             css = "<style>body{color:rgb(30,40,50);background:rgb(250,248,240);margin:24px}" *
