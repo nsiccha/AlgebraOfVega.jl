@@ -141,6 +141,21 @@
             'export wrote onto the live rows');
         check(AoV.views['ie-rows'] === rowsLive && livePoints(rowsLive) === 45, 'export changed the shown rows');
 
+        // The shown frame of an animated figure is the image's frame.
+        const framed = await ready('ie-frame');
+        await AoV.setFrame('ie-frame', 0);
+        check(livePoints(framed) === 3, 'frame 1 points (control) ' + livePoints(framed));
+        const frame1 = await svgOf('ie-frame');
+        check(points(frame1) === 3, 'image of frame 1 has ' + points(frame1) + ' points');
+        await AoV.setFrame('ie-frame', 1);
+        check(livePoints(framed) === 5, 'frame 2 points (control) ' + livePoints(framed));
+        const frame2 = await svgOf('ie-frame');
+        check(points(frame2) === 5, 'image of frame 2 has ' + points(frame2) + ' points');
+        check(!frame2.text.includes('rgb(20,24,31)') && textFills(frame2).every(f => f === 'rgba(0,0,0,1)'),
+            'frame image is not in the light look: ' + textFills(frame2));
+        check(AoV._frames['ie-frame'].index === 1 && AoV.views['ie-frame'] === framed && livePoints(framed) === 5,
+            'export changed the shown frame');
+
         // A plot drawn without the host theme is its own view's image, at 2x.
         const [nw, nh] = drawn('ie-none');
         const none = await decode(await AoV.plotImageURL('ie-none', 'png'));

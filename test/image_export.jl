@@ -2,8 +2,8 @@
     # A downloaded image is for use outside the page: a PNG has 2 pixels per
     # drawn pixel, and a plot on a dark page is drawn in its light look
     # (`AoV.plotImageURL`, `_lightImageURL` in vendor/aov-runtime.js), from
-    # the same spec as the shown view and with its zoom and live rows, while
-    # the shown plot keeps its own state. `theme: 'page'` keeps the page's
+    # the same spec as the shown view and with its zoom, legend selection,
+    # shown frame and live rows, while the shown plot keeps its own state. `theme: 'page'` keeps the page's
     # colours; a light page's image is its own view's, as before.
     # Snag png-export-scale-4d6b72bd.
     using AlgebraOfVega, HTMXObjects, JSON
@@ -13,6 +13,9 @@
     xy = (; x=collect(1:40), y=sin.((1:40) ./ 6), g=repeat(["a", "b"], 20))
     grouped = data(xy) * mapping(:x, :y; color=:g) * visual(Scatter) * config(height=200)
     plain = data(xy) * mapping(:x, :y) * visual(Scatter) * config(width=300, height=160)
+    # Frame 1 has 3 points, frame 2 has 5.
+    framed = data((; x=collect(1:8), y=[0.1, 0.4, 0.2, 0.5, 0.3, 0.6, 0.8, 0.7], t=[1, 1, 1, 2, 2, 2, 2, 2])) *
+        mapping(:x, :y) * visual(Scatter) * config(width=300, height=160, frame=(; field=:t))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -23,6 +26,7 @@
             page = [with_plot_caption(grouped, "Grouped points"; plot_id="ie-caption"),
                 vdraw(plain; id="ie-rows"),
                 vdraw(plain * config(theme=:none); id="ie-none"),
+                vdraw(framed; id="ie-frame"),
                 h.div(style="--aov-category: light-dark(rgb(1, 2, 3), rgb(4, 5, 6)), rgb(192, 255, 238); " *
                     "--aov-font: 'Courier New', monospace")(vdraw(grouped; id="ie-look"))]
             css = "<style>body{color:rgb(30,40,50);background:rgb(250,248,240);margin:24px}" *
