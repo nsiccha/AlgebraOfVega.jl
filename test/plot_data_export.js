@@ -62,12 +62,23 @@
             rows: [...body.querySelectorAll('table tbody')].map(t => t.children.length),
         };
     }
+    // The column headings of each table the "Show data" pane lists.
+    function paneColumnsOf(id) {
+        const details = document.getElementById(id).closest('figure').querySelector('details.aov-data-preview');
+        const body = details.querySelector('.aov-data-raw-body');
+        delete body.dataset.aovRendered;
+        AoV._lazyRenderDataView(details, 'raw');
+        return [...body.querySelectorAll('table')].map(t => [...t.querySelectorAll('thead th')].map(th => th.textContent));
+    }
+    // The pane and the files list the same columns, in the same order.
+    const agree = (id, files, message) => same(paneColumnsOf(id), files.map(f => f.header), message + ': pane and CSV columns');
     const names = files => files.map(f => f.filename);
     const counts = files => files.map(f => f.rows);
 
     try {
         for (const id of ['x-map', 'x-coloured', 'x-outline', 'x-two', 'x-labelled', 'x-one', 'x-facet', 'x-sparse',
-                          'x-many', 'x-plain', 'x-change']) await ready(id);
+                          'x-many', 'x-plain', 'x-change', 'x-bands', 'x-named', 'x-named-labelled',
+                          'x-counted', 'x-names-line', 'x-all-context', 'x-facet-line']) await ready(id);
 
         // The reported map: its values are the last layer's, in a table of their own.
         same(wordsOf('x-map'), ['⬇ CSV'], 'map: one CSV entry');
@@ -79,6 +90,11 @@
         check(!files[0].header.includes('geometry'), 'map: no looked-up geometry: ' + files[0].header);
         check(files[0].text.includes('4.5'), 'map: the values themselves');
         same(paneOf('x-map'), {headings: [], rows: [4]}, 'map: the pane lists the same rows');
+        // The columns come in the table's order (snag export-column-or-b0b632be: a
+        // Julia table's rows were Dicts, so the file listed them in hash order,
+        // and the pane sorted them, text first).
+        same(files[0].header.slice(0, 4), ['point_key', 'lon', 'lat', 'value'], 'map: the table\'s column order');
+        agree('x-map', files, 'map');
         // Without a summary, the summary pane gives the same rows too.
         const pretty = document.createElement('div');
         AoV.renderPrettySummary('x-map', pretty, {});
@@ -122,8 +138,9 @@
         files = csvOf('x-two');
         same(names(files), ['x-two__s1.csv', 'x-two__s2.csv'], 'two layers: a file each');
         same(counts(files), [3, 4], 'two layers: rows');
-        // Sorted: a row's column order follows Julia's hash order, which versions change.
-        same(files.map(f => [...f.header].sort()), [['x', 'y'], ['m', 'x']], 'two layers: each its own columns');
+        // Each table's own columns, in its order.
+        same(files.map(f => f.header), [['x', 'y'], ['x', 'm']], 'two layers: each its own columns');
+        agree('x-two', files, 'two layers');
         same(paneOf('x-two'), {headings: ['_s1', '_s2'], rows: [3, 4]}, 'two layers: the pane');
 
         // App code calling the runtime without a dataset still gets every file.
@@ -150,7 +167,8 @@
         files = csvOf('x-one');
         same(names(files), ['x-one.csv'], 'one layer: its name');
         same(counts(files), [3], 'one layer: rows');
-        same([...files[0].header].sort(), ['x', 'y'], 'one layer: columns');
+        same(files[0].header, ['x', 'y'], 'one layer: columns');
+        agree('x-one', files, 'one layer');
         same(paneOf('x-one'), {headings: [], rows: [3]}, 'one layer: the pane');
 
         // Facets: a merged dataset, its sources apart. The text layer's source is a
@@ -159,6 +177,9 @@
         same(names(files), ['x-facet__s1.csv', 'x-facet__s2.csv'], 'facets: the sources that draw values');
         same(counts(files), [3, 2], 'facets: rows');
         check(files.every(f => !f.header.includes('__src')), 'facets: no __src column');
+        // Merged into one dataset, each source keeps its own table's order.
+        same(files.map(f => f.header), [['x', 'y', 'g'], ['x', 'y', 'g']], 'facets: each source in its table\'s order');
+        agree('x-facet', files, 'facets');
         same(paneOf('x-facet').rows, [3, 2], 'facets: the pane');
 
         // A sparse grid's pad rows only hold its cells.
@@ -193,6 +214,84 @@
         await sleep(50);
         same(wordsOf('x-change'), ['⬇ CSV · _s1', '⬇ CSV · _s2'], 'data change: rows back, an entry each');
         same(counts(csvOf('x-change')), [3, 2], 'data change: the new rows');
+        // Rows a page sends keep their keys' order, and a key a later row adds
+        // comes after the others, in the file and in the pane alike.
+        AoV.updateData('x-change', [{m: 5, x: 1}, {m: 6, x: 2, note: 'late'}], model);
+        await sleep(50);
+        files = csvOf('x-change');
+        same(files[1].header, ['m', 'x', 'note'], 'data change: the sent rows\' columns');
+        check(files[1].text.split('\n')[1] === '5,1,', 'data change: a row without the later column: ' + files[1].text);
+        agree('x-change', files, 'data change');
+
+        // The report's interval rows, sent to a typed-empty named `bands=` table
+        // in the order a person writes them.
+        const given = ['location', 'date', 'median', 'lo95', 'hi95', 'lo50', 'hi50'];
+        AoV.updateData('x-bands', [
+            {location: 'Wien', date: '2026-12-01', median: 1.1, lo95: 0.7, hi95: 1.6, lo50: 0.9, hi50: 1.3},
+            {location: 'Graz', date: '2026-12-01', median: 0.9, lo95: 0.5, hi95: 1.4, lo50: 0.7, hi50: 1.1}], 'R');
+        await sleep(50);
+        files = csvOf('x-bands');
+        same(counts(files), [2], 'bands: the sent rows');
+        same(files[0].header.slice(0, given.length), given, 'bands: the sent rows\' column order');
+        agree('x-bands', files, 'bands');
+
+        // Co-report e3a4661b: a table the page named (`data(rows; name)`) is headed
+        // by its name, in its entry, its file and the pane; an unnamed one keeps
+        // its place, `_s3`. The reference line marked `config(data_export=false)`
+        // is drawn, but is no table of its own.
+        same(wordsOf('x-named'), ['⬇ CSV · R', '⬇ CSV · obs', '⬇ CSV · _s3'], 'named tables: the entries');
+        files = csvOf('x-named');
+        same(names(files), ['x-named_R.csv', 'x-named_obs.csv', 'x-named__s3.csv'], 'named tables: file names');
+        same(counts(files), [3, 2, 2], 'named tables: rows');
+        same(files.map(f => f.header), [['x', 'm'], ['x', 'y'], ['x', 'z']], 'named tables: columns');
+        same(paneOf('x-named'), {headings: ['R', 'obs', '_s3'], rows: [3, 2, 2]}, 'named tables: the pane');
+        agree('x-named', files, 'named tables');
+        same(callOf('x-named', 'x-named', {}, 'obs').got, ['x-named_obs.csv'], 'named tables: a direct call by name');
+        const contextMarks = [];
+        (function walk(marks) {
+            (marks || []).forEach(m => { if (AoV._isContextStyle(m.style)) contextMarks.push(m.type); walk(m.marks); });
+        })(AoV._results['x-named'].vgSpec.marks);
+        same(contextMarks, ['rule'], 'named tables: the reference line is drawn, as context');
+        // The name the pane shows is the one a page fills the table by.
+        AoV.updateData('x-named', [{x: 1, y: 2}, {x: 2, y: 3}, {x: 3, y: 4}, {x: 4, y: 5}], 'obs');
+        await sleep(50);
+        same(counts(csvOf('x-named')), [3, 4, 2], 'named tables: rows sent by name');
+        // Without the mark the reference line counts, as a table of its own.
+        same(wordsOf('x-counted'), ['⬇ CSV · R', '⬇ CSV · obs', '⬇ CSV · _s3', '⬇ CSV · _s4'],
+            'an unmarked reference line: an entry of its own');
+        // `layer_labels` finds a named table by its name or by its place.
+        same(wordsOf('x-named-labelled'), ['⬇ CSV · Modell', '⬇ CSV · Beobachtet', '⬇ CSV · _s3'],
+            'named tables: labels by place and by name');
+        files = csvOf('x-named-labelled');
+        same(names(files), ['x-named-labelled_Modell.csv', 'x-named-labelled_Beobachtet.csv', 'x-named-labelled__s3.csv'],
+            'named tables: labelled file names');
+        same(paneOf('x-named-labelled').headings, ['Modell', 'Beobachtet', '_s3'], 'named tables: labelled pane');
+        const summary = document.createElement('div');
+        AoV.renderPrettySummary('x-named-labelled', summary, {labels: {obs: 'Beobachtet', _s1: 'Modell'}});
+        same([...summary.querySelectorAll('h6')].map(h => h.textContent), ['Modell', 'Beobachtet', '_s3'],
+            'named tables: labelled summary pane');
+
+        // Context is given by neither rule. Names draw no values, so the figure
+        // gives what it draws, without the line.
+        same(wordsOf('x-names-line'), ['⬇ CSV'], 'names and a context line: one entry');
+        files = csvOf('x-names-line');
+        same(files.map(f => [f.filename, f.header, f.rows]), [['x-names-line.csv', ['SN_L', 'label_lon', 'label_lat', 'label_text'], 1]],
+            'names and a context line: the names only');
+        same(paneOf('x-names-line'), {headings: [], rows: [1]}, 'names and a context line: the pane');
+        // A figure of nothing but context gives no rows, as an empty figure does.
+        files = csvOf('x-all-context');
+        same(files.map(f => [f.filename, f.rows]), [['x-all-context.csv', 0]], 'all context: an empty file');
+        paneOf('x-all-context');
+        same([...document.getElementById('x-all-context').closest('figure')
+            .querySelectorAll('.aov-data-raw-body tbody')].map(t => t.textContent), ['(empty)'], 'all context: an empty pane');
+        // A faceted figure merges the line's rows into its dataset as a source of
+        // their own; that source is left out.
+        const facetLine = AoV._drawnDatasets('x-facet-line');
+        same(facetLine.map(d => Object.keys(d.shownTags).sort()), [['_s1', '_s2']], 'faceted context: one merged dataset');
+        same(wordsOf('x-facet-line'), ['⬇ CSV'], 'faceted context: one entry');
+        files = csvOf('x-facet-line');
+        same(counts(files), [3], 'faceted context: the points only');
+        check(!files[0].header.includes('level'), 'faceted context: not the line: ' + files[0].header);
 
         // A view that is gone gives nothing, and says so.
         const warned = [], warn = console.warn;

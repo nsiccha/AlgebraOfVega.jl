@@ -163,11 +163,19 @@ function _apply_datalimits!(bp::Dict{String,Any}, dl::Tuple{<:Real,<:Real})
     nothing
 end
 
+# One row of a table a figure was given, as `data_to_vl` writes it into the spec
+# (`data.values`). Its columns keep the table's order: the browser lists them as
+# they come, in "Show data" and in ⬇ CSV (`AoV._rowColumns`), where a `Dict`
+# gave hash order, which changes with the set of columns and between Julia
+# versions (§R8 of the primer). Code that walks, copies or pads rows takes any
+# `AbstractDict` (`_as_row`), never only a `Dict`, or it skips these rows.
+const _Row = OrderedDict{String,Any}
+
 function data_to_vl(table)
     isnothing(table) && return nothing
     rows = Tables.rowtable(table)
-    vals = [
-        Dict{String,Any}(string(k) => _vl_safe(v) for (k, v) in pairs(nt))
+    vals = _Row[
+        _Row(string(k) => _vl_safe(v) for (k, v) in pairs(nt))
         for nt in rows
     ]
     _note_bound_rows!(vals, table)

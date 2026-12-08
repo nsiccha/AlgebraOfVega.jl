@@ -38,6 +38,10 @@ end
 # Used by Vega-Lite spec walkers that previously tested `x isa Dict` / `x isa AbstractString`.
 _as_dict(d::Dict) = d
 _as_dict(_) = nothing
+# A row of `data.values`: any `AbstractDict`, as a given table's rows are
+# `_Row`s (`data_to_vl`), not `Dict`s; `_as_dict` would skip them.
+_as_row(r::AbstractDict) = r
+_as_row(_) = nothing
 _as_str(s::AbstractString) = s
 _as_str(_) = nothing
 
@@ -175,6 +179,9 @@ selection (`select=(; field, group, initial)`); `frame` selects an animation
 coordinate; `link` connects hover identity across figures (`on=:click` also
 selects on click); `legend_zoom=true` makes a colour
 legend selection also zoom each panel's axes to the selected entries' marks.
+`data_export=false` keeps a layer's rows out of a captioned figure's ⬇ CSV and
+"Show data" (context such as a reference line): `data(ref) * mapping(:y) *
+visual(HLines) * config(data_export=false) + spec`.
 Per-layer configuration stays with its
 layer. Configuration applied to a combined figure applies to the combined result.
 
@@ -192,8 +199,17 @@ function config(; kwargs...)
     haskey(props, :select) && (props[:select] = _select_option(props[:select]))
     haskey(props, :readout) && (props[:readout] = _readout_option(props[:readout]))
     haskey(props, :legend_zoom) && (props[:legend_zoom] = _legend_zoom_option(props[:legend_zoom]))
+    haskey(props, :data_export) && (props[:data_export] = _data_export_option(props[:data_export]))
     Config(props)
 end
+
+# `config(data_export=false)` keeps a layer's rows out of its figure's ⬇ CSV and
+# "Show data": context such as a reference line, which the automatic rule would
+# count because it maps a column onto a position (`_apply_layer_options!`).
+_data_export_option(x::Bool) = x
+_data_export_option(x) = throw(ArgumentError(
+    "AlgebraOfVega: `config(data_export=…)` takes `true` or `false`, got $(repr(x)); " *
+    "`data_export=false` keeps a layer's rows out of ⬇ CSV and \"Show data\"."))
 
 # `config(transform=…)` lowered to an owned list. Vega-Lite takes only a list, and
 # every transform AoV adds later (a dropdown's filter) extends this one in place.
@@ -222,8 +238,12 @@ struct VegaSpec
     layer_encodings::Vector{Any}
     # Per-layer `config(transform=…)` lists, aligned the same way. See `_summand_parts`.
     layer_transforms::Vector{Any}
+    # Per-layer options a summand's config gives only its own layers
+    # (`_LAYER_OPTIONS`, such as `data_export`), aligned the same way: `nothing`
+    # or a `Dict{Symbol,Any}` per layer. See `_summand_parts`.
+    layer_options::Vector{Any}
 end
-VegaSpec(drawable, config) = VegaSpec(drawable, config, Any[], Any[])
+VegaSpec(drawable, config) = VegaSpec(drawable, config, Any[], Any[], Any[])
 
 _spec_drawable(s::VegaSpec) = s.drawable
 _spec_drawable(s) = s
@@ -231,6 +251,8 @@ _spec_layer_encodings(s::VegaSpec) = s.layer_encodings
 _spec_layer_encodings(_) = Any[]
 _spec_layer_transforms(s::VegaSpec) = s.layer_transforms
 _spec_layer_transforms(_) = Any[]
+_spec_layer_options(s::VegaSpec) = s.layer_options
+_spec_layer_options(_) = Any[]
 
 """
     vlspec(drawable; kwargs...)
@@ -302,8 +324,10 @@ Base.:*(c::Config, a::AbstractAlgebraic) = VegaSpec(a, c)
 # didn't fire either, because the clobbered props never reached `to_vegalite`).
 # Later-wins, matching `+`/`merge`. Left operand comes first in the expression,
 # so the right one takes precedence.
-Base.:*(v::VegaSpec, c::Config) = VegaSpec(v.drawable, _merge_configs(v.config, c), v.layer_encodings, v.layer_transforms)
-Base.:*(c::Config, v::VegaSpec) = VegaSpec(v.drawable, _merge_configs(c, v.config), v.layer_encodings, v.layer_transforms)
+Base.:*(v::VegaSpec, c::Config) = VegaSpec(v.drawable, _merge_configs(v.config, c), v.layer_encodings,
+    v.layer_transforms, v.layer_options)
+Base.:*(c::Config, v::VegaSpec) = VegaSpec(v.drawable, _merge_configs(c, v.config), v.layer_encodings,
+    v.layer_transforms, v.layer_options)
 # Two configs compose into the one config `spec * a * b` applies, so
 # `spec * (a * b) == spec * a * b`: an app extends a shared config with its own
 # settings once (`const GERMAN = SHARED * config(config=…)`) and uses the result
@@ -324,28 +348,43 @@ _layer_encodings(a) = Any[nothing for _ in 1:_n_layers(a)]
 _layer_transforms(v::VegaSpec) = isempty(v.layer_transforms) ?
     Any[nothing for _ in 1:_n_layers(v.drawable)] : copy(v.layer_transforms)
 _layer_transforms(a) = Any[nothing for _ in 1:_n_layers(a)]
+_layer_options(v::VegaSpec) = isempty(v.layer_options) ?
+    Any[nothing for _ in 1:_n_layers(v.drawable)] : copy(v.layer_options)
+_layer_options(a) = Any[nothing for _ in 1:_n_layers(a)]
+
+# The config properties a summand gives only its own layers (`_summand_parts`);
+# on a whole figure they apply to every layer (`_lower_vegaspec`).
+const _LAYER_OPTIONS = (:data_export,)
+# One layer's options with `opts` added; a key it already has from its own
+# summand is overridden, as an outer `config(encoding=…)` overrides an inner one.
+_with_layer_options(::Nothing, opts) = copy(opts)
+_with_layer_options(own::AbstractDict, opts) = merge(own, opts)
 
 _summand_config(v::VegaSpec) = v.config
 _summand_config(_) = nothing
 
 """
-    _summand_parts(summand) -> (config, layer_encodings, layer_transforms)
+    _summand_parts(summand) -> (config, layer_encodings, layer_transforms, layer_options)
 
 Split one summand of a `+` sum. `a * config(encoding=E, transform=T) + b` scopes `E`
 and `T` to `a`: `*` binds tighter than `+`, exactly as `a * visual(...) + b` styles
 only `a`. The summand's `encoding` channels become per-layer overrides of ITS layers
 (on top of any it already carried), and its `transform` runs before any its layers
-already carried, as a figure's transform runs before a layer's. Facet channels and
-every other config property (`width`, `title`, `scales`, `params`, …) describe the
-whole view and stay on the sum's spec-level config. `(a + b) * config(encoding=E,
-transform=T)` still applies `E` and `T` to every layer.
+already carried, as a figure's transform runs before a layer's. Its per-layer
+options (`_LAYER_OPTIONS`, such as `data_export`) go onto each of its layers.
+Facet channels and every other config property (`width`, `title`, `scales`,
+`params`, …) describe the whole view and stay on the sum's spec-level config.
+`(a + b) * config(encoding=E, transform=T)` still applies `E` and `T` to every layer.
 """
 function _summand_parts(s)
     encs = _layer_encodings(s)
     transforms = _layer_transforms(s)
+    options = _layer_options(s)
     cfg = _summand_config(s)
-    isnothing(cfg) && return (cfg, encs, transforms)
+    isnothing(cfg) && return (cfg, encs, transforms, options)
     props = copy(cfg.properties)
+    own = Dict{Symbol,Any}(k => pop!(props, k) for k in _LAYER_OPTIONS if haskey(props, k))
+    isempty(own) || (options = Any[_with_layer_options(o, own) for o in options])
     transform = pop!(props, :transform, nothing)
     if !isnothing(transform) && !isempty(transform)
         transforms = Any[isnothing(t) ? transform : vcat(transform, t) for t in transforms]
@@ -363,17 +402,17 @@ function _summand_parts(s)
             encs = Any[_merge_vl_objects(e, scoped) for e in encs]
         end
     end
-    (Config(props), encs, transforms)
+    (Config(props), encs, transforms, options)
 end
 
 # The per-layer overrides of a sum or product, or none when no layer has one.
 _layer_overrides(xs) = all(isnothing, xs) ? Any[] : xs
 
 function _sum_specs(a, b)
-    ca, ea, ta = _summand_parts(a)
-    cb, eb, tb = _summand_parts(b)
+    ca, ea, ta, oa = _summand_parts(a)
+    cb, eb, tb, ob = _summand_parts(b)
     VegaSpec(_spec_drawable(a) + _spec_drawable(b), _merge_configs(ca, cb),
-        _layer_overrides(vcat(ea, eb)), _layer_overrides(vcat(ta, tb)))
+        _layer_overrides(vcat(ea, eb)), _layer_overrides(vcat(ta, tb)), _layer_overrides(vcat(oa, ob)))
 end
 
 # Combine VegaSpecs: unwrap drawables, merge view-level configs, keep each
@@ -393,14 +432,17 @@ Base.:+(a::AbstractAlgebraic, b::VegaSpec) = _sum_specs(a, b)
 # wins a conflicting key, as in the expanded expression; a right-hand transform
 # takes the place of a left-hand one, as `spec * config(transform=T)` does.
 function _mul_specs(a, b)
-    ca, ea, ta = isempty(_spec_layer_encodings(b)) && isempty(_spec_layer_transforms(b)) ?
-        (_summand_config(a), _layer_encodings(a), _layer_transforms(a)) : _summand_parts(a)
+    ca, ea, ta, oa = isempty(_spec_layer_encodings(b)) && isempty(_spec_layer_transforms(b)) &&
+        isempty(_spec_layer_options(b)) ?
+        (_summand_config(a), _layer_encodings(a), _layer_transforms(a), _layer_options(a)) : _summand_parts(a)
     eb = _layer_encodings(b)
     tb = _layer_transforms(b)
+    ob = _layer_options(b)
     encs = Any[isnothing(e′) ? e : _merge_vl_objects(e, e′) for e in ea for e′ in eb]
     transforms = Any[isnothing(t′) ? t : t′ for t in ta for t′ in tb]
+    options = Any[isnothing(o′) ? o : _with_layer_options(o, o′) for o in oa for o′ in ob]
     VegaSpec(_spec_drawable(a) * _spec_drawable(b), _merge_configs(ca, _summand_config(b)),
-        _layer_overrides(encs), _layer_overrides(transforms))
+        _layer_overrides(encs), _layer_overrides(transforms), _layer_overrides(options))
 end
 
 Base.:*(a::VegaSpec, b::VegaSpec) = _mul_specs(a, b)

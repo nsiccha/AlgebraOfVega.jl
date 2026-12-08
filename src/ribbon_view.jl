@@ -113,7 +113,7 @@ function _ribbon_intervals_spec(v, src)
     isnothing(src.color_field) || return _wrap_with_config(v, drawable)
     encs = _layer_encodings(v)
     encs[src.index] = _merge_vl_objects(encs[src.index], _RIBBON_UNDODGED)
-    VegaSpec(drawable, _summand_config(v), encs, _spec_layer_transforms(v))
+    VegaSpec(drawable, _summand_config(v), encs, _spec_layer_transforms(v), _spec_layer_options(v))
 end
 
 _interval_view_analysis(a::LineRibbonAnalysis) = PointIntervalAnalysis(a.probs, :median, a.detail_fields, :vertical)

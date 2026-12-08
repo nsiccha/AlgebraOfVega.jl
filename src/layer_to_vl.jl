@@ -703,6 +703,25 @@ _mark_with_clip(mark::AbstractDict, clip) = get(mark, "clip", nothing) == clip ?
 _mark_with_clip(mark, clip) = mark
 # The `visual(...)` attributes that apply to every mark a layer draws, analyses
 # included, rather than to one mark property: `inspectable`, `label` and `clip`.
+# A summand's per-layer options (`VegaSpec.layer_options`, `_LAYER_OPTIONS`) on
+# every unit its layers drew. `config(data_export=false)` styles each mark
+# `aov-context` (`_AOV_CONTEXT`), and the runtime's export rule counts no such
+# mark (`_markDrawsValues`), so ⬇ CSV and "Show data" leave out a table that
+# only context marks read: a reference line maps a column onto a position, so
+# the rule alone would export it (co-report `e3a4661b` of snag
+# `export-column-or-b0b632be`). `units` holds each layer's lowered units, as for
+# `_apply_layer_transforms!`.
+function _apply_layer_options!(units::AbstractVector, layer_options::AbstractVector)
+    isempty(layer_options) && return
+    length(layer_options) == length(units) || error(
+        "AlgebraOfVega: $(length(layer_options)) per-layer options for $(length(units)) layers.")
+    for (us, opts) in zip(units, layer_options)
+        isnothing(opts) && continue
+        get(opts, :data_export, true) === false && foreach(_mark_context!, us)
+    end
+end
+_mark_context!(x) = _map_marks!(m -> _mark_with_style(m, _AOV_CONTEXT), x)
+
 function _apply_layer_visuals!(units::AbstractVector, layers::AbstractVector)
     _apply_layer_passive!(units, layers)
     _apply_layer_labels!(units, layers)
@@ -740,7 +759,7 @@ function _mark_with_style(mark, name)
 end
 
 function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
-        layer_transforms::AbstractVector=Any[])
+        layer_transforms::AbstractVector=Any[], layer_options::AbstractVector=Any[])
     layers = _resolve_column_selectors(layers)
     # Check if any layer is faceted density (density with y group) — needs special handling
     has_faceted_density = false
@@ -764,7 +783,7 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
 
     if has_faceted_density && !isnothing(facet_field)
         return _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
-            layer_encodings, layer_transforms)
+            layer_encodings, layer_transforms, layer_options)
     end
 
     # Check if any layer is an analysis type (produces own summarized data)
@@ -827,6 +846,7 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
     map_figure && _share_map_projection!(layers.layers, units)
     _apply_layer_transforms!(units, layer_transforms)
     _apply_layer_visuals!(units, layers.layers)
+    _apply_layer_options!(units, layer_options)
 
     # Also collect facet from regular layer encodings (col=/row= → column/row channels,
     # layout= → the single-field `facet` wrap channel). VL compiles a `facet` channel
@@ -866,7 +886,9 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         # VL facet only filters inherited (outer) data — per-sublayer data is NOT filtered.
         # Fix: merge all sublayer data into one outer dataset tagged with __source__,
         # then add filter transforms to each sublayer so they only see their own rows.
-        merged_values = Dict{String,Any}[]
+        # Rows go in as they are: a `Dict{String,Any}[]` would turn a given
+        # table's ordered rows (`_Row`) back into hash-ordered copies.
+        merged_values = AbstractDict{String,Any}[]
         src_id = 0
         seen_data = Dict{UInt,String}()  # objectid(values) → source tag
 
@@ -1064,7 +1086,8 @@ function _harmonize_axis_types!(layer_specs::Vector{Dict{String,Any}})
 end
 
 function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
-        layer_encodings::AbstractVector=Any[], layer_transforms::AbstractVector=Any[])
+        layer_encodings::AbstractVector=Any[], layer_transforms::AbstractVector=Any[],
+        layer_options::AbstractVector=Any[])
     # For density + pointinterval combos: facet by group field, inner spec has layers
     inner_layers = Dict{String,Any}[]
     units = Vector{Dict{String,Any}}[]
@@ -1177,6 +1200,7 @@ function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
     _apply_layer_encodings!(units, layer_encodings)
     _apply_layer_transforms!(units, layer_transforms)
     _apply_layer_visuals!(units, layers.layers)
+    _apply_layer_options!(units, layer_options)
 
     spec = Dict{String,Any}(
         "\$schema" => VL_SCHEMA,

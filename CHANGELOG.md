@@ -15,6 +15,40 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.145
+
+- ⬇ CSV and "Show data" list a table's columns in the order its rows give
+  them, and both list the same columns in the same order. A table given in
+  Julia keeps its column order (`data(table)`, `by_url` rows written inline,
+  `bands=` tables); rows a page sends with `AoV.updateData` keep their keys'
+  order; a column only a later row has comes after the others. Previously
+  each row of a Julia table became a `Dict`, so its columns left in hash
+  order, which changed with the set of columns and between Julia versions
+  (a map's `(geokey, name, value, value_text, last_case, zoom)` exported as
+  `name,geokey,zoom,value_text,value,last_case`), and "Show data" sorted
+  them, text columns first, each group alphabetical, so the pane and the
+  file disagreed. The rows `data_to_vl` writes are now `OrderedDict`s
+  (OrderedCollections, already loaded through Tables). The summary pane
+  ("Show summary", `plot_summary_table`) keeps its order, and rows AoV
+  computes itself (interval, ribbon and density summaries) are unchanged.
+- A figure that draws several tables heads a table the page named
+  (`data(rows; name="R")`, the name `AoV.updateData` fills it by) by that
+  name: its "⬇ CSV · R" entry, its file `<plot>_R.csv` and its "Show data"
+  heading, where it was `_s1`, `_s2`, … by place. `layer_labels` takes the
+  name as a key too, and still takes the place (`"_s2"`). Unnamed tables keep
+  their place. A page that downloads `<plot>__s1.csv` from such a figure
+  looks for `<plot>_<name>.csv` now (co-report `e3a4661b` of snag
+  `export-column-or-b0b632be`, decision `1u1i2e5`).
+- `config(data_export=false)` on a layer marks it as context, such as a
+  reference line: it is drawn as before, but ⬇ CSV and "Show data" give no
+  table of its own, which they did because it maps a column onto a position:
+  `spec + data(ref) * mapping(:level) * visual(HLines) * config(data_export=false)`.
+  A marked layer is left out also where a figure draws no values and gives
+  what it draws, and it keeps its place, so the `_sN` of the tables after it
+  stay as they were. On a whole figure it marks every layer, and the figure
+  gives an empty file, as one without rows does (`data_download=false`
+  removes the entry). Static rendering ignores it.
+
 ## 0.2.144
 
 - A figure's image download is made for use outside the page (snag

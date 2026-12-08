@@ -54,6 +54,33 @@ using TestItemRunner
             mapping(:x, :y; group=:draw, row=:r, col=:c) * lineribbon() *
             config(scales=scales(Y=(; scale=Dict("c1" => log10))))
 
+        # The interval rows of snag export-column-or-b0b632be: a typed-empty table
+        # the page fills by name, in the order a person writes the columns.
+        estimates = (; location=String[], date=String[], median=Float64[], lo95=Float64[], hi95=Float64[],
+            lo50=Float64[], hi50=Float64[])
+        bands = data(estimates; name="R") * mapping(:median; y=:location) *
+            pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.95, 0.5])
+
+        # Co-report e3a4661b of that snag: tables the page named are headed by
+        # their names, an unnamed one keeps its place, and a reference line marked
+        # `config(data_export=false)` is context, not a table of its own.
+        estimate = (; x=[1.0, 2.0, 3.0], m=[1.0, 1.5, 2.0])
+        observed = (; x=[1.0, 2.0], y=[1.2, 1.4])
+        other = (; x=[1.0, 2.0], z=[0.5, 0.7])
+        reference = data((; level=[1.0])) * mapping(:level) * visual(HLines)
+        named_layers(ref) = data(estimate; name="R") * mapping(:x, :m) * visual(Lines) +
+            data(observed; name="obs") * mapping(:x, :y) * visual(Scatter) +
+            data(other) * mapping(:x, :z) * visual(Scatter) + ref
+        named = named_layers(reference * config(data_export=false))
+        counted = named_layers(reference)
+        # Context is given by neither rule: beside names that draw no values, the
+        # names are given and the line is not; a figure of nothing but context
+        # gives no rows; in a faceted figure the line's source is left out.
+        context = reference * config(data_export=false)
+        names_and_line = data(names) * mapping(:label_lon, :label_lat; text=:label_text) * visual(Text) + context
+        all_context = two_layers * config(data_export=false)
+        faceted_line = data(facet_obs) * mapping(:x, :y; col=:g) * visual(Scatter) + context
+
         # Twelve layers, each with its own table: more than the ten downloads
         # Chromium lets a page start within a second.
         many = reduce(+, [data((; x=[1.0, 2.0], y=[k, k + 1.0])) * mapping(:x, :y) * visual(Lines) for k in 1:12])
@@ -71,7 +98,14 @@ using TestItemRunner
                 card("x-sparse", sparse),
                 card("x-many", many),
                 card("x-plain", two_layers; download_menu=false),
-                card("x-change", two_layers))
+                card("x-change", two_layers),
+                card("x-bands", bands),
+                card("x-named", named),
+                card("x-named-labelled", named; layer_labels=Dict("obs" => "Beobachtet", "_s1" => "Modell")),
+                card("x-counted", counted),
+                card("x-names-line", names_and_line),
+                card("x-all-context", all_context),
+                card("x-facet-line", faceted_line))
             style = sprint(show, MIME"text/html"(), HTMXObjects.caption_style())
             page = to_html(cards; title="Export", source=:inline, head_extra=style)
             driver = read(joinpath(@__DIR__, "plot_data_export.js"), String)
@@ -87,7 +121,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 69
+                @test report["checks"] >= 112
                 @test isempty(report["failures"])
                 @info "plot data export browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))

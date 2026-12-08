@@ -592,7 +592,7 @@ function _mark_single_x_groups!(summary, x_field, group_fields)
 end
 
 function _ribbon_to_vl(
-    summary::Vector{<:Dict{String}},
+    summary::AbstractVector{<:AbstractDict{String}},
     x_field::String, x_label::String, y_label::String,
     median_col::String,
     band_cols::Vector{Tuple{String,String}};
@@ -809,7 +809,7 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
     # table is refused then; a bound one is refused at render (`_bound_dataset`).
     rows = data_to_vl(table)
     values = get(rows, "values", nothing)
-    summary = values isa Vector{<:Dict{String}} ? values : table_to_rows(table)
+    summary = values isa AbstractVector{<:AbstractDict{String}} ? values : table_to_rows(table)
     band_cols = Tuple{String,String}[(string(first(b)), string(last(b))) for b in a.bands]
     marked() = _refuse_by_url(table, "$(_tidybayes_name(a)) marks its rows in Julia (`__single_x__`) when a " *
         "group sits at a single x, for that group's point-and-interval glyph (`single_x_glyph=false` leaves " *

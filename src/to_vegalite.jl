@@ -32,22 +32,24 @@ end
 # drawables and configured specs share the same finalization path; adding params
 # here would make generated selections look user-authored during config lowering.
 #
-# `layer_encodings` and `layer_transforms` are the per-layer overrides summands
-# carried into a `+` sum (`VegaSpec.layer_encodings`/`.layer_transforms`); each is
-# applied to its own layer's units here, before the spec-level config, so a
-# whole-spec `config(encoding=…)` still wins and a whole-spec `config(transform=…)`
-# still runs first.
+# `layer_encodings`, `layer_transforms` and `layer_options` are the per-layer
+# overrides summands carried into a `+` sum (`VegaSpec.layer_encodings`/
+# `.layer_transforms`/`.layer_options`); each is applied to its own layer's units
+# here, before the spec-level config, so a whole-spec `config(encoding=…)` still
+# wins and a whole-spec `config(transform=…)` still runs first.
 _base_vegalite(drawable) = to_vegalite(drawable; interactive=false)
-_base_vegalite(drawable, layer_encodings::AbstractVector, layer_transforms::AbstractVector) =
-    isempty(layer_encodings) && isempty(layer_transforms) ? _base_vegalite(drawable) :
+_base_vegalite(drawable, layer_encodings::AbstractVector, layer_transforms::AbstractVector,
+        layer_options::AbstractVector=Any[]) =
+    isempty(layer_encodings) && isempty(layer_transforms) && isempty(layer_options) ? _base_vegalite(drawable) :
     throw(ArgumentError("AlgebraOfVega: per-layer overrides need a Layer/Layers drawable, got $(typeof(drawable))."))
 function _base_vegalite(layer::Layer, layer_encodings::AbstractVector=Any[],
-        layer_transforms::AbstractVector=Any[])
+        layer_transforms::AbstractVector=Any[], layer_options::AbstractVector=Any[])
     spec = layer_to_vl(layer)
     # One layer: its units are the whole spec.
     _apply_layer_encodings!([[spec]], layer_encodings)
     _apply_layer_transforms!([[spec]], layer_transforms)
     _apply_layer_visuals!([[spec]], [layer])
+    _apply_layer_options!([[spec]], layer_options)
     _apply_no_truncate_default!(spec)
     _apply_view_default!(spec)
     _apply_type_default!(spec)
@@ -57,8 +59,8 @@ function _base_vegalite(layer::Layer, layer_encodings::AbstractVector=Any[],
 end
 
 function _base_vegalite(layers::Layers, layer_encodings::AbstractVector=Any[],
-        layer_transforms::AbstractVector=Any[])
-    spec = layers_to_vl(layers; layer_encodings, layer_transforms)
+        layer_transforms::AbstractVector=Any[], layer_options::AbstractVector=Any[])
+    spec = layers_to_vl(layers; layer_encodings, layer_transforms, layer_options)
     _apply_no_truncate_default!(spec)
     _apply_view_default!(spec)
     _apply_type_default!(spec)
@@ -370,6 +372,10 @@ end
 # with this style. LOCKSTEP: `_passiveMarks` (vendor/aov-runtime.js) and
 # `_PASSIVE_PATCH_JS` (src/to_html.jl).
 const _AOV_PASSIVE = "aov-passive"
+# The style of every mark a `config(data_export=false)` layer draws
+# (`_apply_layer_options!`): context, such as a reference line, whose rows ⬇ CSV
+# and "Show data" leave out. LOCKSTEP: `_isContextStyle` (vendor/aov-runtime.js).
+const _AOV_CONTEXT = "aov-context"
 _is_passive_mark(mark) = mark isa AbstractDict && _uses_style_name(get(mark, "style", nothing), _AOV_PASSIVE)
 # AoV's automatic pan/zoom makes Vega-Lite clip every mark of its view to the
 # frame, so the page drew less than the `vsave` file: text outside the frame
@@ -1274,7 +1280,7 @@ function _densify_facet_sort!(spec::Dict)
     rowvals = Any[]
     colvals = Any[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         (isnothing(rd) || !isvalidrow(rd)) && continue
         haskey(rd, row_field) && !any(u -> isequal(u, rd[row_field]), rowvals) && push!(rowvals, rd[row_field])
         haskey(rd, col_field) && !any(u -> isequal(u, rd[col_field]), colvals) && push!(colvals, rd[col_field])
@@ -1624,7 +1630,7 @@ function _facet_column_values(spec::Dict, coldef::Dict)
     vals isa AbstractVector || return String[]
     seen = Any[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) && continue
         haskey(rd, field) || continue
         v = rd[field]
@@ -1745,9 +1751,9 @@ function _pad_sparse_hconcat_rows!(spec::Dict, colfield::String, rowfield::Strin
     data = _as_dict(get(spec, "data", nothing))
     vals = isnothing(data) ? nothing : _as_vec(get(data, "values", nothing))
     (vals isa AbstractVector && !isempty(vals)) || return 0
-    rows = Dict[]
+    rows = AbstractDict[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) || push!(rows, rd)
     end
     isempty(rows) && return 0
@@ -1814,8 +1820,8 @@ end
 
 """One pad row: donor clone with facet fields set, `__src` removed, marker
 set, and `corner` (field => value overwrites, or `nothing`) applied."""
-function _pad_row(donor::Dict, rowfield::String, rv, colfield::String, cv, corner)
-    pad = Dict{String,Any}(donor)
+function _pad_row(donor::AbstractDict, rowfield::String, rv, colfield::String, cv, corner)
+    pad = _Row(donor)
     pad[rowfield] = rv
     pad[colfield] = cv
     delete!(pad, "__src")
@@ -1837,7 +1843,7 @@ function _padded_hconcat_columns(spec::Dict, colfield::String)
     isnothing(vals) && return Any[]
     out = Any[]
     for r in vals
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) && continue
         get(rd, _AOV_PAD_FIELD, false) === true || continue
         haskey(rd, colfield) || continue
@@ -3300,7 +3306,7 @@ end
 # The Vega-Lite of `v` as drawn, before the last passes and without a ribbon's
 # interval view (`_vegaspec_views`, src/ribbon_view.jl, adds that).
 function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
-    spec = _base_vegalite(v.drawable, v.layer_encodings, v.layer_transforms)
+    spec = _base_vegalite(v.drawable, v.layer_encodings, v.layer_transforms, v.layer_options)
     select_fields = nothing
     selgroup_opts = nothing
     frame_opts = nothing
@@ -3385,6 +3391,10 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
                 # Runtime metadata only: legend selections zoom the axes
                 # (src/link.jl). `false` is the default and writes nothing.
                 val && (get!(spec, "_aov", Dict{String,Any}())["legendZoom"] = true)
+            elseif sk == "data_export"
+                # On the whole figure, every layer is context (`_apply_layer_options!`
+                # for one summand's layers). `true` is the default and writes nothing.
+                val || _mark_context!(spec)
             elseif sk == "config" && !isnothing(_as_dict(val))
                 # Deep-merge a user `config(config=…)` Dict into the base config
                 # rather than replacing it. The base config now carries the

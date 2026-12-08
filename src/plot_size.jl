@@ -78,7 +78,7 @@ function _size_field_cardinality(rows, field)
     field = _vl_field_name(field)
     seen = Set{Any}()
     for r in rows
-        rd = _as_dict(r)
+        rd = _as_row(r)
         isnothing(rd) && continue
         haskey(rd, field) && push!(seen, rd[field])
     end
