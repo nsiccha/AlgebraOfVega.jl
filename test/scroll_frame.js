@@ -121,10 +121,14 @@
         // The reader's focus survives a re-embed. A plot whose width follows its
         // data (a step-sized band scale) loading that data from a URL draws
         // nothing wide until it arrives, so its frame fits meanwhile. The driver
-        // measures as the observer would, throughout the render.
+        // measures as the observer would, throughout the render. A page loads
+        // each address once (0.2.141), so a re-embed of the same address has
+        // its data at once; this loader names a fresh address on every load,
+        // so the re-embed waits for its data as a plot given a new address does.
+        let slowLoads = 0;
         const slowLoader = {
             load: () => new Promise(resolve => setTimeout(() => resolve(JSON.stringify(rows(30))), 150)),
-            sanitize: uri => Promise.resolve({href: uri}),
+            sanitize: uri => Promise.resolve({href: uri + '#load-' + (++slowLoads)}),
         };
         await AoV.embed('sf-slow', {data: {url: 'slow.json'}, mark: 'bar', height: 60, width: {step: 30},
             encoding: {x: {field: 'x', type: 'ordinal'}, y: {field: 'y', type: 'quantitative'}}},
