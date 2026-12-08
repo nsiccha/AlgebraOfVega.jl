@@ -31,8 +31,9 @@ failing at run time with a `MethodError`.
   and 8 requests when the cache did not answer. Now it is 1 request, 1 parse
   and 1 rewind. Each view still gets its own copy of the parsed objects
   (Vega writes into a dataset's tuples); only GeoJSON coordinates are
-  shared, so a copy of that file takes about 1 ms. A load that fails is
-  asked again by the next embed. A saved card's preloaded JSON is parsed
+  shared, so a copy of that file takes about 1 ms, and each view takes its
+  copy in a task of its own, so the views do not draw in one long task. A
+  load that fails is asked again by the next embed. A saved card's preloaded JSON is parsed
   once too (snag `geoshape-url-par-afecfe2d`).
 
 ## 0.2.137

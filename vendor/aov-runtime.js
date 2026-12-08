@@ -2316,7 +2316,15 @@ window.AoV = window.AoV || {
                     entry = self._loads[key] = load();
                     entry.catch(function() { if (self._loads[key] === entry) delete self._loads[key]; });
                 }
-                return entry.then(function(loaded) { return self._loadedCopy(loaded); });
+                // Each view takes its copy in a task of its own, as each took
+                // its own load's answer before: handed over in one go, every
+                // view waiting on the address would draw in one long task
+                // (0.6-0.7 s for the three maps above, against 0.5 s each).
+                return entry.then(function(loaded) {
+                    return new Promise(function(resolve) {
+                        setTimeout(function() { resolve(self._loadedCopy(loaded)); }, 0);
+                    });
+                });
             });
         };
         return Object.assign({}, opts, {loader: loader});
