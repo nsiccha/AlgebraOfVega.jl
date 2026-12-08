@@ -124,10 +124,14 @@
         series(views['ink-ribbon'], 'rule', DARK, 'dark intervals');
         key(views['ink-ribbon'], DARK, 'dark intervals');
 
-        // An SVG export draws the ink on the dark background.
-        const svg = await (await fetch(await AoV.plotImageURL('ink-lines', 'svg'))).text();
+        // An SVG export in the page's colours draws the ink on the dark
+        // background; the default, light one draws it black on white.
+        const svg = await (await fetch(await AoV.plotImageURL('ink-lines', 'svg', {theme: 'page'}))).text();
         check(svg.includes('rgb(20,24,31)') && svg.includes('stroke="' + DARK + '"'),
             'dark svg export lacks the host ink line: ' + svg.slice(0, 300));
+        const lightSvg = await (await fetch(await AoV.plotImageURL('ink-lines', 'svg'))).text();
+        check(!lightSvg.includes('rgb(20,24,31)') && !lightSvg.includes('stroke="' + DARK + '"') &&
+            lightSvg.includes('stroke="rgba(0,0,0,1)"'), 'light svg export lacks the black ink line: ' + lightSvg.slice(0, 300));
 
         // And back.
         views = await switchTheme(false);

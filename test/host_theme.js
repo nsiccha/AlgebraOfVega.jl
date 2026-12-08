@@ -226,17 +226,22 @@
         check(fills(views['theme-authored'], 'axis-title').join() === DARK, 'dark: authored titles not host-coloured');
         check(!fills(views['theme-none'], 'axis-label').includes(DARK), 'dark: theme none took the host colour');
 
-        // Exports: themed images are painted on the host background, the live
-        // view goes back to transparent; an unthemed one keeps Vega's white.
-        const png = await AoV.plotImageURL('theme-picker', 'png');
+        // Exports in the page's colours: themed images are painted on the host
+        // background, the live view goes back to transparent; an unthemed one
+        // keeps Vega's white. By default a dark page's image is light
+        // (test/image_export.js).
+        const png = await AoV.plotImageURL('theme-picker', 'png', {theme: 'page'});
         check(JSON.stringify((await pixel(png, 1, 1)).slice(0, 3)) === '[20,24,31]', 'png export background ' +
             JSON.stringify(await pixel(png, 1, 1)));
         check(views['theme-picker'].background() === 'transparent', 'export left the live background opaque');
-        const svg = await AoV.plotImageURL('theme-picker', 'svg');
+        const lightPng = await AoV.plotImageURL('theme-picker', 'png');
+        check(JSON.stringify((await pixel(lightPng, 1, 1)).slice(0, 3)) === '[255,255,255]', 'default png export background ' +
+            JSON.stringify(await pixel(lightPng, 1, 1)));
+        const svg = await AoV.plotImageURL('theme-picker', 'svg', {theme: 'page'});
         const svgText = await (await fetch(svg)).text();
         check(svgText.includes('rgb(20,24,31)') && svgText.includes(DARK),
             'svg export lacks host background or text colour: ' + svgText.slice(0, 400));
-        const inkSvg = await AoV.plotImageURL('theme-line-ink', 'svg');
+        const inkSvg = await AoV.plotImageURL('theme-line-ink', 'svg', {theme: 'page'});
         const inkSvgText = await (await fetch(inkSvg)).text();
         check(inkSvgText.includes('rgb(20,24,31)') && inkSvgText.includes(DARK),
             'ink line SVG export lacks dark background or ink');

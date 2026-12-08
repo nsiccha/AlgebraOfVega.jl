@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.144
+
+- A figure's image download is made for use outside the page (snag
+  `png-export-scale-4d6b72bd`, design decision `00liyra`):
+  - "⬇ PNG" saves twice the drawn size (`toImageURL`'s scale factor). An SVG
+    is unchanged in size.
+  - On a dark page, "⬇ PNG" and "⬇ SVG" draw the figure in its light look:
+    black text, Vega's default greys and light category colours on white,
+    with the page's font and `--aov-*` look (a `light-dark()` colour takes its
+    light side). The image is a second, off-screen drawing of the same spec,
+    with the figure's size, rows, zoom and legend selection as shown; the
+    shown figure is not changed. On a light page the image is the figure as
+    shown, as before.
+  - **Behaviour change:** a dark page's download used to be dark (the page's
+    background, light text). `AoV.downloadPlotImage(id, format, name, options)`
+    and `AoV.plotImageURL(id, format, options)` take
+    `{theme: 'page'}` for that, and `{scale: n}` for another size; they refuse
+    other values.
+
 ## 0.2.143
 
 - A map zoomed back to its fitted view is at rest again, also when rounding

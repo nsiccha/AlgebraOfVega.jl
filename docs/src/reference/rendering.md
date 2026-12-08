@@ -28,8 +28,20 @@ background, compositing translucent ancestor colours. An explicit
 `config(config=Dict("background" => "#182025"))` takes precedence; an explicit
 `config.view.fill` supplies the surface inside the plotting area. Theme
 changes refresh both foreground and background paint; after changing a
-wrapper's CSS, call `AoV.refreshTheme()`. PNG/SVG downloads use the same
-resolved surface. Saved HTML resolves its own page's background.
+wrapper's CSS, call `AoV.refreshTheme()`. Saved HTML resolves its own page's
+background.
+
+A captioned figure's PNG/SVG download is made for use outside the page, in a
+document, a slide or print. On a light page it is the figure as shown, on the
+same resolved surface. On a dark page it is drawn in the figure's light look:
+black text, Vega's default greys and light category colours on white, with the
+page's font and `--aov-*` look (a `light-dark()` colour takes its light side)
+and the figure's zoom, legend selection and rows as shown; `:background` paint
+is white there. A PNG has twice the drawn size. In the browser,
+`AoV.downloadPlotImage(id, format, name, options)` and
+`AoV.plotImageURL(id, format, options)` take `options.scale` (pixels per drawn
+pixel, default 2 for PNG and 1 for SVG) and `options.theme` (`'light'`, the
+default, or `'page'` for the page's own colours).
 
 `vsave`, report images, bare-spec HTML and `theme=:none` use the configured
 plot background, white by default. `sdraw` uses the Makie axis background;
