@@ -15,6 +15,27 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.142
+
+- A wheel turn over a map that the map cannot follow scrolls the page: a turn
+  down at the fitted view, a turn up at the closest zoom (1000×) and a
+  sideways swipe are no longer cancelled, so a page whose map stays in view
+  (a sticky side pane) scrolls with the pointer over the map. A turn that
+  changes the zoom is still the map's, the one back to the fitted view
+  included, and a trackpad pinch (a wheel with `ctrlKey`) never zooms the
+  page over a map, as a two-finger touch does not. Previously every turn over
+  a map was cancelled, so on such a page scrolling down from over the map did
+  nothing at all. Vega's own cancel of the spec's wheel handler (`consume`)
+  is unconditional, since an event filter cannot read the zoom, and it waits
+  for any running redraw, so the runtime drops it from the compiled spec
+  (`_mapWheelPatch`) and decides on the plot element in the capture phase,
+  before Vega applies the turn (`_mapWheelTaken`). A bare `to_html` map gets
+  the same rule from its embed script (`_MAP_WHEEL_PATCH_JS`,
+  `_MAP_WHEEL_JS`); before, a turn there was cancelled only when no redraw
+  was running, so the page could scroll under a zooming map. A raw
+  `to_vegalite` spec in an embed of one's own still cancels every turn over
+  the map (snag `map-wheel-at-res-64de3e2b`).
+
 ## 0.2.141
 
 - A data address (a `geoshape(url)` geometry, a `geobox` box table at a URL,
