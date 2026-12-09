@@ -705,8 +705,9 @@ function explorer_widget(datasets_or_table; default_ds="penguins",
             h.pre(; id="explorer-spec-json", class="u-code-block u-scroll-y-lg"),
         ) : "",
 
-        # Inline script with data + logic
-        _inline_script(
+        # Inline script with data + logic; it writes onto the runtime, so it
+        # waits for it (`_runtime_script`).
+        _runtime_script(
             explorer_data_init_js(datasets; namespace="AoV.") *
             explorer_js(; namespace="AoV.", plot_selector="#explorer-plot", spec_selector=spec_selector, width=width, height=height) *
             _filter_init_js(_resolve_filter_include(default_filter_include, datasets[default_ds]), "AoV.") * """
@@ -725,7 +726,7 @@ function explorer_widget(datasets_or_table; default_ds="penguins",
         # NamedTuple, then re-runs `AoV.explorerUpdate()`. Emitted only when
         # at least one forwardable key is non-empty.
         (let init = _explorer_init_script(defaults)
-            isempty(init) ? "" : _inline_script(init)
+            isempty(init) ? "" : _runtime_script(init)
         end),
     )
 end

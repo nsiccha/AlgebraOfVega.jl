@@ -228,6 +228,9 @@ function vega_controls(; zoom=true, actions=true)
         ))
     end
     if actions
+        # The `window.AoV` write waits for the runtime: made before a late
+        # runtime ran (`scripts=:after_paint`), it would keep the runtime from
+        # defining itself (`window.AoV = window.AoV || {…}`).
         push!(children, h.label(; class="u-pointer")(
             h.input(; type="checkbox", class="aov-actions-toggle aov-cb-mid",
                 onchange="""
@@ -235,14 +238,15 @@ function vega_controls(; zoom=true, actions=true)
                 var sheet = document.getElementById('aov-actions-hide');
                 if (show) { if (sheet) sheet.disabled = true; }
                 else { if (sheet) sheet.disabled = false; }
-                window.AoV = window.AoV || {};
-                window.AoV.defaultActions = show;
+                $(_runtime_js("window.AoV = window.AoV || {}; window.AoV.defaultActions = show;"))
                 """),
             "Actions",
         ))
         # Use a stylesheet to hide .vega-actions — works even for elements created later.
         # When defaultActions is already true (from vega_head), start with checkbox checked and sheet disabled.
-        push!(children, _inline_script("""
+        # `vega_head`'s settings may run after the page under HTMXObjects'
+        # `scripts=:after_paint`, so this waits for them (`_runtime_script`).
+        push!(children, _runtime_script("""
             (function() {
                 if (!document.getElementById('aov-actions-hide')) {
                     var s = document.createElement('style');

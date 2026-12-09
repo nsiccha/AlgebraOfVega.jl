@@ -15,6 +15,26 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.148
+
+- Figures draw on an HTMXObjects page made with `htmx(...; scripts=:after_paint)`
+  (HTMXObjects 0.1.258), where the head's scripts, `vega_head()`'s Vega
+  scripts and AoV runtime included, run after the page's first paint. Before,
+  the script AoV writes beside each figure ran while the page parsed and threw
+  `ReferenceError: AoV is not defined`, so every figure on such a page stayed
+  empty (todo `1awdn5j`, from HTMXObjects snag `static-page-head-9be07279`).
+  - Every script AoV writes into a page that calls the runtime now waits for
+    it through `htmxoReady`: the figure's embed, `update_data`,
+    `append_data`, `replace_data`, `remove_data`, `update_spec`, the channel
+    picker, cell charts, the explorer widget and `vega_controls()`. A page
+    in the default mode, an older HTMXObjects and a page without HTMXObjects
+    run each one at once, as before; the only change to their HTML is that
+    wait, written `(window.htmxoReady||function(f){f()})(function(){…})`.
+  - No new compat floor: the wrapper works with any HTMXObjects. Using the
+    mode needs HTMXObjects 0.1.258.
+  - Code that reads the call out of these scripts finds it inside the
+    wrapper: `AoV.embed('<id>', …)` and the other calls are unchanged there.
+
 ## 0.2.147
 
 - On a dark page, a figure's light "⬇ PNG" / "⬇ SVG" (0.2.144) keeps three

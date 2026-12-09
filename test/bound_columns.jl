@@ -103,7 +103,7 @@ end
     @test !isnothing(m) && m.marker["dataset"] == "source_0" && m.marker["path"] == ["line"] &&
           m.marker["columns"] == ["x", "y", "g", "k"]
     # The embed script is inside the marked area, so an export reads its rows as bound.
-    @test occursin(r"data-aov-bound-for=\"u-plain\"[^>]*><div id=\"u-plain\" class=\"u-w-full\"></div><script>AoV\.embed\('u-plain'", plain)
+    @test occursin(r"data-aov-bound-for=\"u-plain\"[^>]*><div id=\"u-plain\" class=\"u-w-full\"></div><script>\(window\.htmxoReady\|\|function\(f\)\{f\(\)\}\)\(function\(\)\{AoV\.embed\('u-plain'", plain)
 
     # Beside other rows: the bound rows get a dataset name of their own.
     obs = bound_html(to_node(data(OBS) * mapping(:x, :y) * visual(Scatter) +
@@ -201,7 +201,7 @@ end
           [("u-two", "aov_bound_2", ["x", "y", "z"]), ("u-two", "aov_bound_3", ["mid"])]
     @test all(n -> occursin("\"name\":\"$n\"", two), ("aov_bound", "aov_bound_2", "aov_bound_3"))
     # The markers are inside the area, after the embed script.
-    @test occursin(r"<div id=\"u-two\" class=\"u-w-full\"></div><script>AoV\.embed\('u-two'.*</script><span hidden=\"\" data-aov-bound-for=\"u-two\""s, two)
+    @test occursin(r"<div id=\"u-two\" class=\"u-w-full\"></div><script>\(window\.htmxoReady\|\|function\(f\)\{f\(\)\}\)\(function\(\)\{AoV\.embed\('u-two'.*</script><span hidden=\"\" data-aov-bound-for=\"u-two\""s, two)
     # The labelled layers' legend entries leave the rows as they are.
     @test occursin("\"datum\":\"Middle\"", two) && occursin("\"datum\":\"Above\"", two)
     # One table drawn by two layers beside other rows is the plot's top-level

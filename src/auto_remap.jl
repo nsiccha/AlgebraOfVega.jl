@@ -952,13 +952,16 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
     }
 
     // update_spec re-applies the reader's current assignment to a refreshed spec.
+    // The functions above stay global for the controls' handlers; only this
+    // call into the runtime waits for it (`_runtime_js`).
+    $(_runtime_js("""
     if (typeof AoV !== 'undefined') {
         AoV._pickers = AoV._pickers || {};
         AoV._pickers['$(id)'] = function() {
             var current = _aovMapping_$(js_id)();
             return current && current.mapping;
         };
-    }
+    }"""))
 
     // Restore from URL params once the spec is embedded
     (function _aovRestore_$(js_id)() {

@@ -20,6 +20,8 @@ replaced, windowed and embedded data reach live views unchanged.
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
     script(x) = match(r"^<script>(.*)</script>$"s, html(x)).captures[1]
+    # The call itself: each fragment's script waits for the runtime (`_runtime_js`).
+    call(s) = chopsuffix(chopprefix(s, AlgebraOfVega._AFTER_RUNTIME * "(function(){"), "});")
     payload(s) = match(r"^AoV\.\w+\('[^']*', (.*), '[^']*'(?:, [^,)]*)?\);$"s, s).captures[1]
     rowwise(t) = AlgebraOfVega._vl_json([Dict{String,Any}(string(k) => v for (k, v) in pairs(nt)) for nt in Tables.rowtable(t)])
 
@@ -45,7 +47,8 @@ replaced, windowed and embedded data reach live views unchanged.
         "missing" => (; x=[1.0, missing, 3.0, 4.0], y=[missing, "b", "c", "d"]),
         "nonfinite" => (; a=[1.0, NaN, 3.0, Inf], b=fill(NaN, 4), c=[NaN, NaN, -Inf, -Inf]),
     )
-    wire = Dict(k => payload(script(append_data("p", t))) for (k, t) in cases)
+    @test script(append_data("p", cases["small"])) == AlgebraOfVega._runtime_js(call(script(append_data("p", cases["small"]))))
+    wire = Dict(k => payload(call(script(append_data("p", t)))) for (k, t) in cases)
     reference = Dict(k => rowwise(t) for (k, t) in cases)
 
     # Server side: the reporter's fragment shrinks to under 30% of the row-wise one.
