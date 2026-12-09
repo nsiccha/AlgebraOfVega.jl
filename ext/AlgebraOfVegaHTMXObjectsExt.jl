@@ -14,7 +14,7 @@ import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
                       PlotTexts, _EN_PLOT_TEXTS, _plot_text, _runtime_texts_attrs,
                       _static_img, _MarkdownView, _ReportImage, _figure_sources,
                       cell_charts, CellColumn,
-                      _cell_column, _wire_spec, _vl_safe, _inline_script,
+                      _cell_column, _wire_spec, _vl_safe, _inline_script, _runtime_js_at,
                       _bound_binding, _bound_attrs, _caption_share_button, _control_aria
 
 # HTMX 1.0 escapes attribute values itself (`&`, `"`, `'`, `<`, `>`), and the
@@ -758,12 +758,12 @@ function Base.getindex(c::CellCharts, key)
     chart = h.span(; class="aov-cell", data_aov_cells=col.id, data_aov_key=_vl_json(_vl_safe(key)),
         role="img", aria_label=isempty(text) ? shown : text,
         style="display:inline-block;width:$(col.width)px;height:$(col.height)px;vertical-align:middle")
-    js = "AoV.cell(document.currentScript.previousElementSibling);"
+    js = "AoV.cell(s.previousElementSibling);"
     c.sent || (js = "AoV.cellColumn($(_vl_json(col.id)), $(_vl_json(_wire_spec(col.vl))));" * js)
     c.sent = true
     h.td(; class="aov-cells", data_sort_value=_cell_number(x), data_htmxo_number=_cell_number(x))(
         h.span(; class="aov-cell-total")(shown), " ",
-        html_only(h.span(; class="aov-cell-chart")(chart, _inline_script(js))),
+        html_only(h.span(; class="aov-cell-chart")(chart, _inline_script(_runtime_js_at(js)))),
         markdown_only(isempty(text) ? "" : "($text)"))
 end
 

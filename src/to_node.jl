@@ -551,7 +551,7 @@ function _to_node(spec, source::_FigureSource, bound_tables=_bound_tables(spec);
 
     h.div(; area...)(
         h.div(; id=id, class="u-w-full"),
-        _inline_script("AoV.embed('$id', $json, $embed_opts).then(function(){$signal_js});"),
+        _runtime_script("AoV.embed('$id', $json, $embed_opts).then(function(){$signal_js});"),
         markers...,
         # Markdown-only; emits zero bytes of HTML. Without it a `?plain` read of
         # a figure-only route is an empty body — see `PlotSummary`.
@@ -660,7 +660,7 @@ summary. The runtime retains accepted row updates during responsive re-embeds.
 """
 function update_data(id, table; name="source_0")
     id = _sanitize_id(id)
-    _inline_script("AoV.updateData('$id', $(_rows_payload(table)), '$name');")
+    _runtime_script("AoV.updateData('$id', $(_rows_payload(table)), '$name');")
 end
 
 # --- Columnar wire format -------------------------------------------------
@@ -1070,7 +1070,7 @@ Use `update_spec` for Julia-computed summaries or a changed layer structure.
 """
 function append_data(id, table; name="source_0", max_rows=nothing)
     id = _sanitize_id(id)
-    _inline_script("AoV.appendData('$id', $(_rows_payload(table)), '$name', $(something(max_rows, "null")));")
+    _runtime_script("AoV.appendData('$id', $(_rows_payload(table)), '$name', $(something(max_rows, "null")));")
 end
 
 """
@@ -1088,7 +1088,7 @@ function replace_data(id, table; key, name="source_0")
     absent = setdiff(fields, columns)
     isempty(absent) || throw(ArgumentError("replace_data: key column(s) $(join(absent, ", ")) " *
         "not in the table; it has $(join(columns, ", "))"))
-    _inline_script("AoV.replaceData('$id', $(_rows_payload(table)), $(_vl_json(fields)), '$name');")
+    _runtime_script("AoV.replaceData('$id', $(_rows_payload(table)), $(_vl_json(fields)), '$name');")
 end
 
 _replace_key(key::Union{Symbol,AbstractString}) = [string(key)]
@@ -1115,7 +1115,7 @@ function remove_data(id, value; key, name="source_0")
     else
         throw(ArgumentError("remove_data: a composite `key` needs a tuple of $(length(fields)) values"))
     end
-    _inline_script("AoV.removeData('$id', $(_vl_json(values)), $(_vl_json(fields)), '$name');")
+    _runtime_script("AoV.removeData('$id', $(_vl_json(values)), $(_vl_json(fields)), '$name');")
 end
 
 """
@@ -1134,7 +1134,7 @@ function update_spec(id, spec; auto_remap::Union{Nothing,NamedTuple}=nothing,
     id = _sanitize_id(id)
     lowered = isnothing(auto_remap) ? spec : _auto_remap_lowering(spec; auto_remap...).vl
     json = _vl_json(_wire_spec(_embed_spec(lowered; width, height, fit_width)))
-    _inline_script("AoV.updateSpec('$id', $json, {actions: $actions});")
+    _runtime_script("AoV.updateSpec('$id', $json, {actions: $actions});")
 end
 
 """

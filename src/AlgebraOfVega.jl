@@ -37,6 +37,21 @@ _inline_text(s::AbstractString) = replace(s, _INLINE_CLOSING_TAG => "<\\/")
 _inline_script(js::AbstractString) = h.script(Raw(_inline_text(js)))
 _inline_style(css::AbstractString) = h.style(Raw(_inline_text(css)))
 
+# An inline script that calls into the runtime (`window.AoV`) while the page
+# parses waits until the runtime has run. Under HTMXObjects'
+# `htmx(...; scripts=:after_paint)` (≥ 0.1.258) the head's scripts, the runtime
+# among them, run only after the first paint, so a bare `AoV.embed(…)` beside
+# its plot threw `AoV is not defined`. `htmxoReady(fn)` calls `fn` once every
+# script the page shows has run: at once in a parsed head, and after that late
+# batch otherwise. A page without it (a standalone `to_html` page, an older
+# HTMXObjects) calls `fn` at once, as before. A deferred `fn` runs with no
+# `document.currentScript`: `_runtime_js_at` hands it the script as `s`.
+const _AFTER_RUNTIME = "(window.htmxoReady||function(f){f()})"
+_runtime_js(js::AbstractString) = "$(_AFTER_RUNTIME)(function(){$js});"
+_runtime_js_at(js::AbstractString) =
+    "(function(s){$(_AFTER_RUNTIME)(function(){$js})})(document.currentScript);"
+_runtime_script(js::AbstractString) = _inline_script(_runtime_js(js))
+
 # The AlgebraOfGraphics-spelled algebra (owned in algebra.jl)
 export data, mapping, visual, dims
 export density, histogram, linear, smooth, expectation, frequency
