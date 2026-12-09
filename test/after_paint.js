@@ -26,7 +26,7 @@
     function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
     async function until(test, ms) {
         var t0 = Date.now();
-        while (Date.now() - t0 < (ms || 8000)) {
+        while (Date.now() - t0 < (ms || 4000)) {
             try { if (test()) return true; } catch (e) { /* not yet */ }
             await sleep(50);
         }

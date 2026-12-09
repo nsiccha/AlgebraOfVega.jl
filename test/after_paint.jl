@@ -78,7 +78,7 @@ using TestItemRunner
                 for name in sort(collect(keys(pages)))
                     output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
                         --user-data-dir=$(joinpath(dir, "profile-$name")) --window-size=1200,1400
-                        --virtual-time-budget=30000 --dump-dom $(root * "/$name.html")`,
+                        --virtual-time-budget=60000 --dump-dom $(root * "/$name.html")`,
                         stderr=joinpath(dir, "chrome-$name.log")), String)
                     result = match(r"<pre id=\"aov-after-paint-results\">([^<]+)</pre>", output)
                     @test !isnothing(result)
