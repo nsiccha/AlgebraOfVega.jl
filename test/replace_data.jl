@@ -22,6 +22,13 @@ data change that brings a new group re-embeds once with that group's layers.
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     script(x) = match(r"^<script>(.*)</script>$"s, html(x)).captures[1]
+    # The call itself: each fragment's script waits for the runtime (`_runtime_js`).
+    function call(x)
+        s = script(x)
+        c = chopsuffix(chopprefix(s, AlgebraOfVega._AFTER_RUNTIME * "(function(){"), "});")
+        @test s == AlgebraOfVega._runtime_js(c)
+        c
+    end
 
     function rows(s; off=0.0, n=5, panels=nothing)
         ps = isnothing(panels) ? [nothing] : panels
@@ -36,11 +43,11 @@ data change that brings a new group re-embeds once with that group's layers.
     # Server side: the fragment, the key, and refusal of a key the table lacks.
     t = rows("B"; off=10)
     @test occursin(r"^AoV\.replaceData\('rk', \{\"n\":5,.*\}, \[\"scenario\"\], 'source_0'\);$"s,
-        script(replace_data("rk", t; key=:scenario)))
+        call(replace_data("rk", t; key=:scenario)))
     @test occursin("}, [\"scenario\",\"panel\"], 'source_0');",
         script(replace_data("rk", rows("B"; panels=["p1"]); key=[:scenario, "panel"])))
     @test occursin("'other');", script(replace_data("rk", t; key="scenario", name="other")))
-    payload(f) = JSON.parse(replace(script(f), r"^AoV\.\w+\('rk', " => "",
+    payload(f) = JSON.parse(replace(call(f), r"^AoV\.\w+\('rk', " => "",
         r"(, \[\"scenario\"\])?, 'source_0'\);$" => ""))
     @test payload(replace_data("rk", t; key=:scenario)) == payload(update_data("rk", t))
     # refused: a key that names no column of the table could never match a row
@@ -48,9 +55,9 @@ data change that brings a new group re-embeds once with that group's layers.
     # refused: an empty key would select every row (that is update_data)
     @test_throws ArgumentError replace_data("rk", t; key=Symbol[])
 
-    @test script(remove_data("rk", "B"; key=:scenario)) ==
+    @test call(remove_data("rk", "B"; key=:scenario)) ==
         "AoV.removeData('rk', [\"B\"], [\"scenario\"], 'source_0');"
-    @test script(remove_data("rk", ("B", "p1"); key=[:scenario, :panel])) ==
+    @test call(remove_data("rk", ("B", "p1"); key=[:scenario, :panel])) ==
         "AoV.removeData('rk', [\"B\",\"p1\"], [\"scenario\",\"panel\"], 'source_0');"
     @test occursin("'other');", script(remove_data("rk", "B"; key=:scenario, name="other")))
     @test_throws ArgumentError remove_data("rk", "B"; key=Symbol[])

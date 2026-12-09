@@ -52,12 +52,14 @@ using TestItemRunner
 
     pages = Dict("after-inline" => page(:after_paint, :inline), "after-linked" => page(:after_paint, :linked),
                  "blocking" => page(:blocking, :inline))
-    # Each after-paint page holds the runtime in the loader's template, not in a parsed head.
+    # Each after-paint page holds the runtime in the loader's template, not in
+    # a parsed head: linked by its file name, inline by its first line.
+    runtime = r"aov-runtime\.js|window\.AoV = window\.AoV \|\|"
     for name in ("after-inline", "after-linked")
         head = match(r"<head>(.*)</head>"s, pages[name])[1]
         template = match(r"<template id=\"htmxo-scripts\">(.*?)</template>"s, head)
-        @test !isnothing(template) && occursin("aov-runtime.js", template[1]) &&
-              !occursin("aov-runtime.js", replace(head, template.match => ""))
+        @test !isnothing(template) && occursin(runtime, template[1]) &&
+              !occursin(runtime, replace(head, template.match => ""))
     end
     # A figure's embed waits for the runtime, and nothing else changed.
     @test occursin("<script>(window.htmxoReady||function(f){f()})(function(){AoV.embed('ap-hidden', {", pages["blocking"])
