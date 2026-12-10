@@ -9,9 +9,13 @@
     const fixture = window.AOV_FIXTURE;
     const send = name => (0, eval)(fixture.updates[name]);
     const LIGHT = 'rgba(30,40,50,1)', DARK = 'rgba(200,210,220,1)';
+    const LIGHT_BG = 'rgba(250,250,250,1)', DARK_BG = 'rgba(20,24,31,1)';
     const themed = ['theme-picker', 'theme-live', 'theme-authored', 'theme-ink', 'theme-line-ink', 'theme-point-ink', 'theme-line-black',
         'theme-bars-ink', 'theme-box-ink', 'theme-bars-black', 'theme-geo-stroke-ink', 'theme-line-stroke-ink', 'theme-point-fill-ink',
-        'theme-cats', 'theme-ribbon', 'theme-cats-look'];
+        'theme-cats', 'theme-ribbon', 'theme-cats-look',
+        'theme-marker-legend', 'theme-unfilled-marker', 'theme-dash-legend', 'theme-size-legend',
+        'theme-black-marker', 'theme-legend-authored-fill', 'theme-legend-authored-stroke', 'theme-line-circle'];
+    const unthemed = ['theme-none', 'theme-marker-none'];
     async function ready(id, previous) {
         for (let i = 0; i < 300; i++) {
             const view = AoV.views[id];
@@ -20,13 +24,70 @@
         }
         throw new Error(id + ': embed did not complete');
     }
-    function items(view, predicate) {
+    function walkItems(root, predicate) {
         const out = [];
         (function walk(item) {
             if (predicate(item)) out.push(item);
             (item.items || []).forEach(walk);
-        })(view.scenegraph().root);
+        })(root);
         return out;
+    }
+    const items = (view, predicate) => walkItems(view.scenegraph().root, predicate);
+    function legendEntries(view) {
+        const out = {};
+        items(view, i => i.mark?.role === 'legend').forEach(lg => {
+            const labels = walkItems(lg, i => i.mark?.role === 'legend-label').map(i => i.text);
+            const syms = walkItems(lg, i => i.mark?.role === 'legend-symbol');
+            labels.forEach((lbl, k) => {
+                const s = syms[k];
+                if (s) out[lbl] = {shape: s.shape, fill: s.fill, stroke: s.stroke};
+            });
+        });
+        return out;
+    }
+    // Non-colour legends beside a colour mapping follow the host ink; colour
+    // legends, literal mark colours, authored legend colours and `theme=:none`
+    // keep theirs (snag `marker-only-lege-f315131b`).
+    function neutralLegends(views, ink, surface, label) {
+        const m = legendEntries(views['theme-marker-legend']);
+        check(m['Closed form']?.fill === '#338ced' && m['Refined']?.fill === '#00a888' &&
+            m['Closed form']?.stroke === surface && m['Refined']?.stroke === surface,
+            label + ': marker figure colour legend ' + JSON.stringify(m));
+        check(m['Day 39']?.shape === 'circle' && m['Day 39']?.fill === ink && m['Day 39']?.stroke === surface &&
+            m['Day 48']?.shape === 'diamond' && m['Day 48']?.fill === ink && m['Day 48']?.stroke === surface,
+            label + ': marker legend symbols ' + JSON.stringify(m));
+        const u = legendEntries(views['theme-unfilled-marker']);
+        check(u['Closed form']?.fill === 'transparent' && u['Closed form']?.stroke === '#338ced' &&
+            u['Day 39']?.fill === 'transparent' && u['Day 39']?.stroke === ink &&
+            u['Day 48']?.fill === 'transparent' && u['Day 48']?.stroke === ink,
+            label + ': unfilled marker legend ' + JSON.stringify(u));
+        const d = legendEntries(views['theme-dash-legend']);
+        check(d['Closed form']?.shape === 'stroke' && d['Closed form']?.fill === 'transparent' && d['Closed form']?.stroke === '#338ced' &&
+            d['Day 39']?.shape === 'stroke' && d['Day 39']?.fill === 'transparent' && d['Day 39']?.stroke === ink &&
+            d['Day 48']?.shape === 'stroke' && d['Day 48']?.fill === 'transparent' && d['Day 48']?.stroke === ink,
+            label + ': dash legend ' + JSON.stringify(d));
+        const sz = legendEntries(views['theme-size-legend']);
+        const sizeEntries = Object.entries(sz).filter(([k]) => k !== 'Closed form' && k !== 'Refined');
+        check(sz['Closed form']?.fill === '#338ced' && sizeEntries.length >= 2 &&
+            sizeEntries.every(([, v]) => v.fill === ink),
+            label + ': size legend ' + JSON.stringify(sz));
+        const blk = legendEntries(views['theme-black-marker']);
+        check(blk['Day 39']?.fill === 'black' && blk['Day 48']?.fill === 'black',
+            label + ': literal black marker legend changed ' + JSON.stringify(blk));
+        const af = legendEntries(views['theme-legend-authored-fill']);
+        check(af['Day 39']?.fill === '#aa00bb' && af['Day 48']?.fill === '#aa00bb',
+            label + ': authored symbolBaseFillColor overridden ' + JSON.stringify(af));
+        const as = legendEntries(views['theme-legend-authored-stroke']);
+        check(as['Day 39']?.fill === 'transparent' && as['Day 39']?.stroke === '#00aa88' &&
+            as['Day 48']?.fill === 'transparent' && as['Day 48']?.stroke === '#00aa88',
+            label + ': authored symbolBaseStrokeColor overridden ' + JSON.stringify(as));
+        const lc = legendEntries(views['theme-line-circle']);
+        check(lc['Closed form']?.shape === 'circle' && lc['Closed form']?.fill === 'transparent' && lc['Closed form']?.stroke === '#338ced' &&
+            lc['Refined']?.shape === 'circle' && lc['Refined']?.fill === 'transparent' && lc['Refined']?.stroke === '#00a888',
+            label + ': line circle legend took a fill ' + JSON.stringify(lc));
+        const mn = legendEntries(views['theme-marker-none']);
+        check(mn['Day 39']?.fill === 'black' && mn['Day 48']?.fill === 'black',
+            label + ': theme none marker legend changed ' + JSON.stringify(mn));
     }
     const role = (view, r) => items(view, i => i.mark?.role === r && i.mark?.marktype === 'text');
     const fills = (view, r) => [...new Set(role(view, r).map(i => i.fill))];
@@ -133,14 +194,16 @@
         const after = {};
         for (const id of themed) after[id] = await ready(id, before[id]);
         for (let i = 0; i < 60; i++) await pause();
-        after['theme-none'] = AoV.views['theme-none'];
-        check(after['theme-none'] === before['theme-none'], 'theme none: re-embedded on a theme switch');
+        for (const id of unthemed) {
+            after[id] = AoV.views[id];
+            check(after[id] === before[id], id + ': re-embedded on a theme switch');
+        }
         return after;
     }
 
     try {
         let views = {};
-        for (const id of [...themed, 'theme-none']) views[id] = await ready(id);
+        for (const id of [...themed, ...unthemed]) views[id] = await ready(id);
 
         // Light page.
         chrome('theme-picker', views['theme-picker'], LIGHT, 'light');
@@ -161,6 +224,7 @@
         compositeInk(views, LIGHT, 'light');
         sideInk(views, LIGHT, 'light');
         defaults(views, false, 'light');
+        neutralLegends(views, LIGHT, LIGHT_BG, 'light');
         // A colour remap leaves a fixed-ink composite alone: its ink sits on the parts.
         check(AoV._fixedMarkColor({mark: {type: 'errorbar', rule: {style: ['errorbar-rule', 'aov-ink']}}}),
             'fixed ink errorbar not recognised as fixed colour');
@@ -216,6 +280,7 @@
         compositeInk(views, DARK, 'dark');
         sideInk(views, DARK, 'dark');
         defaults(views, true, 'dark');
+        neutralLegends(views, DARK, DARK_BG, 'dark');
         // Back to the authored colour field: the palette survives the theme.
         const remapped = AoV.views['theme-picker'];
         AoV.remapEncoding('theme-picker', {color: 'state'});
@@ -245,6 +310,20 @@
         const inkSvgText = await (await fetch(inkSvg)).text();
         check(inkSvgText.includes('rgb(20,24,31)') && inkSvgText.includes(DARK),
             'ink line SVG export lacks dark background or ink');
+        // Marker legend in SVG downloads: page theme draws light ink on dark,
+        // default light export draws black on white.
+        const markerSvgFills = text => {
+            const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+            return [...doc.querySelectorAll('.role-legend-symbol path')].map(p => p.getAttribute('fill'));
+        };
+        const markerPageFills = markerSvgFills(await (await fetch(await AoV.plotImageURL('theme-marker-legend', 'svg', {theme: 'page'}))).text());
+        check(markerPageFills.includes('#338ced') && markerPageFills.includes('#00a888') &&
+            markerPageFills.filter(f => f === DARK).length === 2,
+            'dark page SVG marker legend symbols ' + JSON.stringify(markerPageFills));
+        const markerLightFills = markerSvgFills(await (await fetch(await AoV.plotImageURL('theme-marker-legend', 'svg'))).text());
+        check(markerLightFills.includes('#338ced') && markerLightFills.includes('#00a888') &&
+            markerLightFills.filter(f => f === 'rgba(0,0,0,1)').length === 2 && !markerLightFills.includes(DARK),
+            'light default SVG marker legend symbols ' + JSON.stringify(markerLightFills));
         const plainPng = await AoV.plotImageURL('theme-none', 'png');
         check(JSON.stringify((await pixel(plainPng, 1, 1)).slice(0, 3)) === '[255,255,255]', 'theme none png background changed');
 
@@ -265,6 +344,7 @@
         compositeInk(views, LIGHT, 'back to light');
         sideInk(views, LIGHT, 'back to light');
         defaults(views, false, 'back to light');
+        neutralLegends(views, LIGHT, LIGHT_BG, 'back to light');
         check(views['theme-live'].data('source_0').length === 3, 'light again: streamed rows lost');
         palette(views['theme-picker'], 'light again');
 

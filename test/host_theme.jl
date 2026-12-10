@@ -223,6 +223,43 @@ end
         scenario=repeat(["Daily", "Twice daily"], inner=length(days)))
     ribbon = data(ribbon_rows) * mapping(:day, :q50; color=:scenario => sorter(["Daily", "Twice daily"]) => "Scenario") *
         lineribbon(bands=[:q2_5 => :q97_5, :q25 => :q75]) * visual() * config(height=120)
+    # Non-colour legends beside a colour mapping follow the host ink in both
+    # themes (snag `marker-only-lege-f315131b`).
+    names = ["Closed form", "Refined"]
+    day_labels = ["Day 39", "Day 48"]
+    probe_rows = (; share=[0.05, 0.2, 2.0, 12.0], gradients=[6e4, 7e4, 5e5, 1e6],
+        series=["Closed form", "Refined", "Closed form", "Refined"],
+        day=["Day 39", "Day 39", "Day 48", "Day 48"], z=[10.0, 20.0, 30.0, 40.0])
+    probe_scales = scales(Color=(; categories=names, palette=["#338ced", "#00a888"]),
+        Marker=(; categories=day_labels, palette=[:circle, :diamond]))
+    marker_legend = data(probe_rows) * mapping(:share => "x", :gradients => "y";
+            color=:series => sorter(names) => "", marker=:day => sorter(day_labels) => "") *
+        visual(Scatter; markersize=9, strokecolor=:background, strokewidth=1) *
+        config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"]),
+            Marker=(; categories=day_labels, palette=[:circle, :diamond]),
+            X=(; scale=log10), Y=(; scale=log10)))
+    unfilled_marker = data(probe_rows) * mapping(:share, :gradients;
+            color=:series => sorter(names) => "", marker=:day => sorter(day_labels) => "") *
+        visual(Scatter; filled=false) * config(; height=120, scales=probe_scales)
+    dash_legend = data(probe_rows) * mapping(:share, :gradients;
+            color=:series => sorter(names) => "", linestyle=:day => sorter(day_labels) => "") *
+        visual(Lines) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])))
+    size_legend = data(probe_rows) * mapping(:share, :gradients;
+            color=:series => sorter(names) => "", markersize=:z => "Z") *
+        visual(Scatter) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])))
+    black_marker = data(probe_rows) * mapping(:share, :gradients; marker=:day => sorter(day_labels) => "") *
+        visual(Scatter; color="black") * config(; height=120, scales=scales(Marker=(; categories=day_labels, palette=[:circle, :diamond])))
+    legend_authored_fill = data(probe_rows) * mapping(:share, :gradients;
+            color=:series => sorter(names) => "", marker=:day => sorter(day_labels) => "") *
+        visual(Scatter) * config(; height=120, scales=probe_scales,
+            config=Dict("legend" => Dict("symbolBaseFillColor" => "#aa00bb")))
+    legend_authored_stroke = data(probe_rows) * mapping(:share, :gradients;
+            color=:series => sorter(names) => "", linestyle=:day => sorter(day_labels) => "") *
+        visual(Lines) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])),
+            config=Dict("legend" => Dict("symbolBaseStrokeColor" => "#00aa88")))
+    line_circle = data(probe_rows) * mapping(:share, :gradients; color=:series => sorter(names) => "") *
+        visual(Lines) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])),
+            encoding=(; color=(; legend=(; symbolType="circle"))))
 
     updates = Dict(
         "append" => script(append_data("theme-live", (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0]))),
@@ -250,7 +287,16 @@ end
                 vdraw(cats; id="theme-cats"),
                 vdraw(ribbon; id="theme-ribbon"),
                 h.div(style="--aov-category: rgb(10, 20, 30), rgb(40, 50, 60), rgb(70, 80, 90)")(
-                    vdraw(cats; id="theme-cats-look"))]
+                    vdraw(cats; id="theme-cats-look")),
+                vdraw(marker_legend; id="theme-marker-legend"),
+                vdraw(marker_legend * config(theme=:none); id="theme-marker-none"),
+                vdraw(unfilled_marker; id="theme-unfilled-marker"),
+                vdraw(dash_legend; id="theme-dash-legend"),
+                vdraw(size_legend; id="theme-size-legend"),
+                vdraw(black_marker; id="theme-black-marker"),
+                vdraw(legend_authored_fill; id="theme-legend-authored-fill"),
+                vdraw(legend_authored_stroke; id="theme-legend-authored-stroke"),
+                vdraw(line_circle; id="theme-line-circle")]
             style = "<style>body{color:rgb(30,40,50);background:rgb(250,250,250)}" *
                 "html[data-theme=dark] body{color:rgb(200,210,220);background:rgb(20,24,31)}</style>"
             payload = replace(JSON.json((; updates, palette)), "</" => "<\\/")

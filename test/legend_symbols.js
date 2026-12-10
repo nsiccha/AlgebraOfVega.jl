@@ -71,7 +71,8 @@
         return out;
     }
     const alpha = s => (s.opacity == null ? 1 : s.opacity) * (s.fillOpacity == null ? 1 : s.fillOpacity);
-    const look = s => ({shape: s.shape, fill: s.fill, alpha: +alpha(s).toFixed(4)});
+    const rgba = c => c == null ? c : AoV._cssRGBA(c) || c;
+    const look = s => ({shape: s.shape, fill: rgba(s.fill), alpha: +alpha(s).toFixed(4)});
     // Whether the canvas has paint inside the item's box, its outline
     // included (the page behind an AoV plot shows through its transparent
     // background).

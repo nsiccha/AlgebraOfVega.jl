@@ -3362,6 +3362,11 @@ window.AoV = window.AoV || {
     // and look (_hostLook). Alphas reproduce Vega's defaults for black text
     // on white (domain and ticks #888, grid and view frame #ddd), so a
     // light page renders as before apart from the transparent background.
+    // Non-colour legends beside a colour encoding (`shape`, `size`,
+    // `opacity`, `strokeDash`, `strokeWidth`) take `text` through
+    // `symbolBaseFillColor` (baked by Vega-Lite into filled marks' non-fill
+    // legends, then stripped in `_themedOpts` so Vega keeps its transparent
+    // base fill on stroke-only legends) and `symbolBaseStrokeColor`.
     // On a dark page (light text) the default categorical range and the
     // default mark colour take _darkCategory; a page's `--aov-category`
     // replaces that range as on a light page.
@@ -3373,7 +3378,7 @@ window.AoV = window.AoV || {
             background: 'transparent',
             title: {color: text, subtitleColor: soft},
             axis: {labelColor: text, titleColor: text, domainColor: soft, tickColor: soft, gridColor: faint},
-            legend: {labelColor: text, titleColor: text},
+            legend: {labelColor: text, titleColor: text, symbolBaseFillColor: text, symbolBaseStrokeColor: text},
             header: {labelColor: text, titleColor: text},
             view: {stroke: faint},
             text: {color: text},
@@ -3635,6 +3640,23 @@ window.AoV = window.AoV || {
         }, this);
         return out;
     },
+    // Strip the host theme's `symbolBaseFillColor` from the compiled Vega
+    // config unless the spec or embed options authored it. Vega-Lite has
+    // already baked it into filled marks' non-fill legends
+    // (`encode.symbols.update.fill`), where Vega-Lite otherwise hardcodes
+    // `"black"`, while Vega applies the config key to every legend without a
+    // `fill` scale — including stroke legends (`Lines`, `Rule`,
+    // `symbolType: "circle"`), which must keep Vega's `"transparent"` fill.
+    _stripHostLegendBaseFill: function(vg, color) {
+        if (vg && vg.config && vg.config.legend && vg.config.legend.symbolBaseFillColor === color) {
+            delete vg.config.legend.symbolBaseFillColor;
+        }
+        return vg;
+    },
+    _isVegaSpec: function(spec, opts) {
+        return (opts && opts.mode === 'vega') ||
+            Boolean(spec && typeof spec.$schema === 'string' && /\/schema\/vega\/v/.test(spec.$schema));
+    },
     // With `look`, an element an image takes its colours from instead of
     // the plot element (_lightImageURL): the plot's theme key stays, and an
     // image has no tooltip.
@@ -3649,7 +3671,19 @@ window.AoV = window.AoV || {
         var own = this._configInk(opts.config, cfg.title.color);
         if (spec.config) spec.config = this._configInk(spec.config, cfg.title.color);
         this._hostInk(spec, cfg, el, this._deepMerge(own || {}, spec.config));
+        var ownBaseFill = Boolean((own && own.legend && own.legend.symbolBaseFillColor !== undefined) ||
+            (spec.config && spec.config.legend && spec.config.legend.symbolBaseFillColor !== undefined));
+        var baseFill = cfg.legend.symbolBaseFillColor;
+        var isVega = this._isVegaSpec(spec, opts);
+        if (isVega) delete cfg.legend.symbolBaseFillColor;
         var themed = Object.assign({}, opts, {config: this._deepMerge(cfg, own)});
+        if (!ownBaseFill && !isVega) {
+            var self = this, prevPatch = themed.patch;
+            themed.patch = function(vg) {
+                if (typeof prevPatch === 'function') vg = prevPatch(vg);
+                return self._stripHostLegendBaseFill(vg, baseFill);
+            };
+        }
         if (look) themed.tooltip = false;
         else if (opts.tooltip === undefined) themed.tooltip = {theme: tip};
         return themed;
@@ -6160,6 +6194,9 @@ window.AoV = window.AoV || {
         var s = JSON.parse(JSON.stringify(spec));
         if (theme) this._hostInk(s, theme, el);
         var vg = this._passiveMarks(vegaLite.compile(s, theme ? {config: theme} : {}).spec);
+        if (theme && !(s.config && s.config.legend && s.config.legend.symbolBaseFillColor !== undefined)) {
+            this._stripHostLegendBaseFill(vg, theme.legend.symbolBaseFillColor);
+        }
         var own = (spec._aov && spec._aov.cells && spec._aov.cells.own) || [];
         if (plan) (vg.scales || []).forEach(function(sc) {
             var d = plan.domains[sc.name];
