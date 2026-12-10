@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.149
+
+- Non-colour legends beside a colour mapping (for example `marker`, `markersize`,
+  `linestyle`, `linewidth`, or `alpha` mapped to a different field from `color`)
+  now draw their symbols in the host theme's ink colour on light and dark pages
+  (snag `marker-only-lege-f315131b`). Previously Vega-Lite drew filled marks'
+  non-colour legend symbols in literal black (nearly invisible on dark surfaces)
+  and Vega drew stroke marks' non-colour legend symbols in `#888`.
+  - `AoV.hostThemeConfig` sets `legend.symbolBaseFillColor` and
+    `legend.symbolBaseStrokeColor` to the resolved text colour; `_themedOpts`
+    strips the host-supplied `symbolBaseFillColor` from the compiled Vega
+    config after Vega-Lite bakes it into filled marks' non-fill legends, so
+    stroke-only legends (`Lines`, `Rule`, `symbolType: "circle"`) keep Vega's
+    transparent base fill.
+  - Colour-encoded legends, literal mark colours (`visual(Scatter; color="black")`),
+    authored `config.legend` / per-encoding symbol colours, and `theme=:none`
+    are unchanged. On a dark page, default light PNG/SVG downloads draw these
+    symbols in black on white, while `{theme: 'page'}` keeps the page's ink.
+
 ## 0.2.148
 
 - Figures draw on an HTMXObjects page made with `htmx(...; scripts=:after_paint)`
