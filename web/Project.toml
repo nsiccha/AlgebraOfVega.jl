@@ -118,10 +118,6 @@ rev = "70989e56b94b3e7d709a21e1ce437122346c9916"
 url = "https://github.com/nsiccha/QOI.jl.git"
 rev = "d21ca2f22b7681b5c58e4496a50f6729a6c4dea5"
 
-[sources.ShaderAbstractions]
-url = "https://github.com/nsiccha/ShaderAbstractions.jl.git"
-rev = "ac16df89a08b0f2a133ef764d26bc64bce1abbe9"
-
 [sources.WebP]
 url = "https://github.com/nsiccha/WebP.jl.git"
 rev = "fa619e01892d13256e01b0bb0d4053b02c062f75"
