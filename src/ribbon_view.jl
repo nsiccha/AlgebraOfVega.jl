@@ -45,40 +45,55 @@ function _ribbon_view_source(v)
     _ribbon_x_type(x_col) == "quantitative" || return :not_numeric_x
     color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
     _, facet_fields = _extract_facet_info(layer)
-    rows, lo, hi = _ribbon_outer_rows(a, layer, table, x_field, color_field, facet_fields)
+    outer = _ribbon_outer_rows(a, layer, table, x_field, x_col, color_field, facet_fields)
+    outer isa Symbol && return outer
+    rows, lo, hi, slots = outer
     cells = NamedTuple{(:panel, :color, :x, :lo, :hi),Tuple{Tuple,Any,Float64,Float64,Float64}}[]
-    slots = Dict{Float64,Any}()
     for row in rows
         x = get(row, x_field, nothing)
         _finite_number(x) || continue
-        get!(slots, Float64(x), x)
         l, h = get(row, lo, nothing), get(row, hi, nothing)
         (_finite_number(l) && _finite_number(h)) || continue
         push!(cells, (; panel=Tuple(get(row, f, nothing) for f in facet_fields),
                         color=get(row, color_field, nothing), x=Float64(x),
                         lo=Float64(min(l, h)), hi=Float64(max(l, h))))
     end
-    # No x value to draw: either none is a number (text), or there are no rows
-    # yet, or only missing ones.
-    isempty(slots) && return any(x -> !(isnothing(x) || ismissing(x) || (x isa Real && !(x isa Bool))), x_col) ?
-        :not_numeric_x : :no_x_values
-    length(slots) > _RIBBON_INTERVAL_MAX_X && return :too_many_x
     (; index, analysis=a, x_field, x_title=_field_label(layer.positional[1]), color_field, lo, hi, cells,
-       facet_fields=Tuple(facet_fields), slots=Any[slots[k] for k in sort!(collect(keys(slots)))])
+       facet_fields=Tuple(facet_fields), slots)
 end
 
 _finite_number(x) = x isa Real && !(x isa Bool) && isfinite(x)
 
-# The summary rows the ribbon draws, and the names of its outer band's columns.
-function _ribbon_outer_rows(a::PrecomputedRibbonAnalysis, layer, table, x_field, color_field, facet_fields)
-    table_to_rows(table), string(first(a.bands[1])), string(last(a.bands[1]))
+# Count across panels, even where an outer band is missing. Keep the first
+# original value for each Float64 position, in the order the axis draws them.
+function _ribbon_slots(xs, x_col=xs)
+    slots = Dict{Float64,Any}()
+    for x in xs
+        _finite_number(x) || continue
+        get!(slots, Float64(x), x)
+        length(slots) > _RIBBON_INTERVAL_MAX_X && return :too_many_x
+    end
+    isempty(slots) && return any(x -> !(isnothing(x) || ismissing(x) || (x isa Real && !(x isa Bool))), x_col) ?
+        :not_numeric_x : :no_x_values
+    Any[slots[k] for k in sort!(collect(keys(slots)))]
 end
-function _ribbon_outer_rows(a::LineRibbonAnalysis, layer, table, x_field, color_field, facet_fields)
+
+# With bands= the column already holds the summary x values. Reject a dense
+# grid before copying its rows for the interval view. Raw draws instead use
+# the x values in their grouped summary, as before.
+function _ribbon_outer_rows(a::PrecomputedRibbonAnalysis, layer, table, x_field, x_col, color_field, facet_fields)
+    slots = _ribbon_slots(x_col)
+    slots isa Symbol && return slots
+    table_to_rows(table), string(first(a.bands[1])), string(last(a.bands[1])), slots
+end
+function _ribbon_outer_rows(a::LineRibbonAnalysis, layer, table, x_field, x_col, color_field, facet_fields)
     p = maximum(a.probs)
     group_field = haskey(layer.named, :group) ? _field_name(layer.named[:group]) : "draw"
     rows = compute_ribbon_summary(table, x_field, _field_name(layer.positional[2]), group_field, [p];
         color_field, facet_fields)
-    rows, _vl_prob_field("lo", p), _vl_prob_field("hi", p)
+    slots = _ribbon_slots((get(row, x_field, nothing) for row in rows), x_col)
+    slots isa Symbol && return slots
+    rows, _vl_prob_field("lo", p), _vl_prob_field("hi", p), slots
 end
 
 # The ribbon's interval view as a figure: the ribbon layer replaced by the
