@@ -92,7 +92,7 @@ version = "0.13.2"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "OrderedCollections", "SHA", "Statistics", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.145"
+version = "0.2.149"
 weakdeps = ["AlgebraOfGraphics", "Makie"]
 
     [deps.AlgebraOfVega.extensions]
@@ -1454,11 +1454,9 @@ uuid = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
 
 [[deps.ShaderAbstractions]]
 deps = ["ColorTypes", "FixedPointNumbers", "GeometryBasics", "LinearAlgebra", "Observables", "StaticArrays"]
-git-tree-sha1 = "d00f2855a134f85eb67e92d2d7bc0f0cbb640718"
-repo-rev = "ac16df89a08b0f2a133ef764d26bc64bce1abbe9"
-repo-url = "https://github.com/nsiccha/ShaderAbstractions.jl.git"
+git-tree-sha1 = "abc9b6d2b0f87775335cb901ef8068073832cd5c"
 uuid = "65257c39-d410-5151-9873-9b3e5be5013e"
-version = "0.5.1"
+version = "0.5.2"
 
 [[deps.SharedArrays]]
 deps = ["Distributed", "Mmap", "Random", "Serialization"]
