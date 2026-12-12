@@ -247,6 +247,9 @@ end
     size_legend = data(probe_rows) * mapping(:share, :gradients;
             color=:series => sorter(names) => "", markersize=:z => "Z") *
         visual(Scatter) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])))
+    opacity_legend = data(probe_rows) * mapping(:share, :gradients;
+            color=:series => sorter(names) => "", opacity=:z => "Weight") *
+        visual(Scatter) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])))
     black_marker = data(probe_rows) * mapping(:share, :gradients; marker=:day => sorter(day_labels) => "") *
         visual(Scatter; color="black") * config(; height=120, scales=scales(Marker=(; categories=day_labels, palette=[:circle, :diamond])))
     legend_authored_fill = data(probe_rows) * mapping(:share, :gradients;
@@ -293,6 +296,7 @@ end
                 vdraw(unfilled_marker; id="theme-unfilled-marker"),
                 vdraw(dash_legend; id="theme-dash-legend"),
                 vdraw(size_legend; id="theme-size-legend"),
+                vdraw(opacity_legend; id="theme-opacity-legend"),
                 vdraw(black_marker; id="theme-black-marker"),
                 vdraw(legend_authored_fill; id="theme-legend-authored-fill"),
                 vdraw(legend_authored_stroke; id="theme-legend-authored-stroke"),

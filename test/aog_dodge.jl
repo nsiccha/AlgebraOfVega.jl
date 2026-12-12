@@ -63,11 +63,19 @@ end
     # Two dodges along one axis, as AoG refuses them.
     m = refusal(() -> to_vegalite(data(rows) * mapping(:cap, :share; dodge=:scheme, dodge_x=:scheme) * visual(BarPlot)))
     @test occursin("`dodge` and `dodge_x`", m)
-    # Any other keyword Vega-Lite would drop.
+    # `alpha` is a fixed `visual(...; alpha=…)` attribute; mapped opacity uses `opacity=`.
     m = refusal(() -> to_vegalite(data(rows) * mapping(:cap, :share; alpha=:share) * visual(Scatter)))
     @test occursin("alpha", m) && occursin("no Vega-Lite encoding channel", m)
+    @test occursin("opacity=", m) && occursin("visual(Scatter; alpha=", m)
     @test occursin("fillto", refusal(() -> to_vegalite(data(rows) * mapping(:cap, :share; fillto=:share) * visual(Lines))))
     @test occursin("width", refusal(() -> to_vegalite(data(rows) * mapping(:cap; width=:share) * frequency())))
+
+    # Mapped `opacity=` emits a quantitative opacity encoding; fixed `visual(...; alpha=…)` sets mark opacity.
+    mapped_op = to_vegalite(data(rows) * mapping(:cap, :share; color=:scheme, opacity=:share) * visual(Scatter); interactive=false)
+    @test mapped_op["encoding"]["opacity"] == Dict{String,Any}("field" => "share", "type" => "quantitative")
+    fixed_alpha = to_vegalite(data(rows) * mapping(:cap, :share; color=:scheme) * visual(Scatter; alpha=0.35); interactive=false)
+    @test fixed_alpha["mark"]["opacity"] == 0.35
+    @test !haskey(fixed_alpha["encoding"], "opacity")
 
     # Vega-Lite channel names pass as written, and a bar's `fillto` is its base.
     e = enc(data(rows) * mapping(:cap, :share; size=:share, opacity=:share, order=:share, x2=:share) * visual(Scatter))

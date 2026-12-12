@@ -146,6 +146,10 @@ function _named_vl_channel(name::Symbol, plot_type)
         throw(ArgumentError("mapping(...; dodge=…) on a $type layer: AlgebraOfGraphics has `dodge` only on " *
             "BarPlot, BoxPlot, Violin and CrossBar. Dodge a $type layer with `dodge_x=` (along x) or `dodge_y=` (along y)."))
     end
+    if name === :alpha
+        throw(ArgumentError("mapping(...; alpha=…) on a $type layer lowers to no Vega-Lite encoding channel: " *
+            "map a column to transparency with `opacity=` (`mapping(...; opacity=:col)`), or set a fixed transparency with `visual($type; alpha=…)`."))
+    end
     throw(ArgumentError("mapping(...; $name=…) on a $type layer lowers to no Vega-Lite encoding channel, " *
         "so the figure would be drawn without it. AlgebraOfVega lowers the AlgebraOfGraphics keywords " *
         join(sort!(string.(collect(keys(_CHANNEL_MAP)))), ", ") * ", `dodge` on BarPlot, BoxPlot, Violin and CrossBar, " *

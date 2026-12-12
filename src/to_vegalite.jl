@@ -809,7 +809,7 @@ end
 # repeat the legend in every panel, so there the labels of a channel share one
 # legend, its symbols drawn like the first label's mark (Vega-Lite drops a
 # legend's per-entry `encode`), each with its own dash or opacity. A text layer has no entry. A channel a
-# mapping already uses (a `linestyle` or alpha mapping) is left to it, with a
+# mapping already uses (a `linestyle` or `opacity` mapping) is left to it, with a
 # warning. The units are tagged by `_apply_layer_labels!`; the runtime's readout
 # names their series by the tag.
 _apply_label_legends!(spec) = spec
