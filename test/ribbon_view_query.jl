@@ -63,6 +63,55 @@ end
     @test why(off_grid * config(encoding=Dict("x" => Dict("scale" => Dict("type" => "sqrt"))))) === :x_off_slots
 end
 
+@testitem "dense precomputed ribbons stop at the thirteenth x without reading bands" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon] begin
+    struct TrackedColumn <: AbstractVector{Float64}
+        values::Vector{Float64}
+        reads::Vector{Int}
+    end
+    Base.size(c::TrackedColumn) = size(c.values)
+    function Base.getindex(c::TrackedColumn, i::Int)
+        push!(c.reads, i)
+        c.values[i]
+    end
+
+    t = overlapping(; groups=("A",), doses=1000:-1:1)
+    dose = TrackedColumn(Float64.(t.dose), Int[])
+    lo = TrackedColumn(t.q025, Int[])
+    fig = ribbon_fig(merge(t, (; dose, q025=lo)))
+    # Isolate the optional check. The ribbon itself still needs every row.
+    @test AoV._ribbon_view_source(fig) === :too_many_x
+    @test dose.reads == 1:13
+    @test isempty(lo.reads)
+    vl = to_vegalite(fig)
+    @test isnothing(view_meta(vl))
+    @test [r["dose"] for r in vl["data"]["values"]] == t.dose
+    @test [r["q025"] for r in vl["data"]["values"]] == t.q025
+end
+
+@testitem "precomputed ribbon slots count finite positions across panels before filtering bands" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon] begin
+    function faceted(xs)
+        n = length(xs)
+        t = overlapping(; groups=("A",), doses=1:n)
+        panel = [isodd(i) ? "left" : "right" for i in 1:n]
+        lo = [t.q025[1:end-1]; NaN]
+        data(merge(t, (; dose=xs, panel, q025=lo))) * mapping(:dose, :med; row=:panel) * lineribbon(bands=BANDS)
+    end
+    # Float64 merges the last two integers. The first original value wins,
+    # but every row with a valid band still contributes its own cell, in order.
+    big = Int64(2)^53
+    xs = Any[missing, nothing, false, "text", NaN, Inf, -Inf, (11:-1:1)..., big + 1, big]
+    src = AoV._ribbon_view_source(faceted(xs))
+    @test src.slots == [1:11; big + 1]
+    @test [c.x for c in src.cells] == [11:-1:1; Float64(big)]
+    @test first(src.cells).panel == ("right",)
+    @test last(src.cells).panel == ("left",)
+    # Each panel has fewer than 13 positions. The last x counts even with a NaN bound.
+    @test ribbon_view(faceted(collect(1:13))).why_not === :too_many_x
+    @test AoV._ribbon_view_source(faceted([1:11; -0.0; 0.0])) === :too_many_x
+    @test AoV._ribbon_view_source(faceted(Any[missing, nothing, Inf, -Inf, NaN])) === :no_x_values
+    @test AoV._ribbon_view_source(faceted(Any[missing, false, "text"])) === :not_numeric_x
+end
+
 @testitem "ribbon_view reads the picker's figure under auto_remap" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon, :auto_remap] begin
     t = overlapping()
     t2 = merge(t, (; study=fill("S1", length(t.dose))))
