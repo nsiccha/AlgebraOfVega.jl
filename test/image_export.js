@@ -51,8 +51,9 @@
     }
     try {
         const views = {};
-        for (const id of ['ie-caption', 'ie-rows', 'ie-none', 'ie-look']) views[id] = await ready(id);
-        const live = views['ie-caption'];
+        for (const id of ['ie-caption', 'ie-rows', 'ie-none', 'ie-frame', 'ie-refs', 'ie-lzoom',
+            'ie-cells', 'ie-log', 'ie-lin', 'ie-stack', 'ie-user-sig', 'ie-look']) views[id] = await ready(id);
+        const live = AoV.views['ie-caption'];
         const [w, h] = drawn('ie-caption');
         check(w > 600 && h > 150, 'drawn size ' + w + 'x' + h);
 
@@ -265,6 +266,114 @@
             'download calls ' + JSON.stringify(calls));
         check(same(saved, ['figure.png', 'ie-caption.svg']), 'saved names ' + JSON.stringify(saved));
 
+        // Settled zoom/selection export without replaying transient gestures
+        // (decision 1dkq6sw): test both log and linear scales before any press,
+        // after wheel zoom, after drag pan, after legend click, and after reset
+        // for PNG and SVG downloads, requiring zero renderer errors.
+        const errsSince = n => (window.__ieConsoleErrors || []).slice(n);
+        const pointCoords = svg => [...svg.doc.querySelectorAll('[aria-roledescription="point"]')]
+            .map(p => (p.getAttribute('transform') || '') + '|' + (p.getAttribute('opacity') || '') + '|' + (p.getAttribute('fill-opacity') || ''));
+        function canvasCenter(id, view) {
+            const canvas = document.querySelector('#' + id + ' canvas');
+            const r = canvas.getBoundingClientRect(), o = view.origin(), p = view.padding();
+            return {canvas, cx: r.left + o[0] + p.left + view.width() / 2, cy: r.top + o[1] + p.top + view.height() / 2};
+        }
+        async function checkCleanExports(id, tag, expectedPoints, matchDrawnSize) {
+            const n0 = (window.__ieConsoleErrors || []).length;
+            const liveView = AoV.views[id];
+            const domBefore = [liveView.scale('x').domain(), liveView.scale('y').domain()];
+            const pageSvg = await svgOf(id, {theme: 'page'});
+            const lightSvg = await svgOf(id);
+            const lightPng = await decode(await AoV.plotImageURL(id, 'png'));
+            const errs = errsSince(n0);
+            check(errs.length === 0, tag + ': renderer errors during download: ' + JSON.stringify(errs));
+            check(same(labels(lightSvg).sort(), labels(pageSvg).sort()),
+                tag + ': light vs page labels ' + JSON.stringify(labels(lightSvg)) + ' vs ' + JSON.stringify(labels(pageSvg)));
+            check(same(pointCoords(lightSvg), pointCoords(pageSvg)),
+                tag + ': light vs page point positions/opacity differ');
+            if (expectedPoints !== undefined) check(points(lightSvg) === expectedPoints, tag + ': point count ' + points(lightSvg));
+            const sw = Number(lightSvg.doc.documentElement.getAttribute('width'));
+            const sh = Number(lightSvg.doc.documentElement.getAttribute('height'));
+            check(lightPng.w === 2 * sw && lightPng.h === 2 * sh,
+                tag + ': png size ' + lightPng.w + 'x' + lightPng.h + ' vs 2x light svg ' + (2 * sw) + 'x' + (2 * sh));
+            if (matchDrawnSize) {
+                const [cw, ch] = drawn(id);
+                check(lightPng.w === 2 * cw && lightPng.h === 2 * ch,
+                    tag + ': png size ' + lightPng.w + 'x' + lightPng.h + ' vs 2x drawn ' + (2 * cw) + 'x' + (2 * ch));
+            }
+            check(same([liveView.scale('x').domain(), liveView.scale('y').domain()], domBefore),
+                tag + ': export changed live scale domains');
+            return {pageSvg, lightSvg};
+        }
+        for (const [id, kind] of [['ie-log', 'log'], ['ie-lin', 'linear']]) {
+            const v = await ready(id);
+            const initDomain = [v.scale('x').domain(), v.scale('y').domain()];
+            // 1. Fresh plot before any pointer press (both PNG and SVG).
+            await checkCleanExports(id, kind + ' fresh', 8, true);
+
+            // 2. Wheel zoom only (no pointerdown press).
+            const {canvas, cx, cy} = canvasCenter(id, v);
+            const pt = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', clientX: cx, clientY: cy};
+            canvas.dispatchEvent(new PointerEvent('pointermove', pt));
+            canvas.dispatchEvent(new MouseEvent('mousemove', pt));
+            canvas.dispatchEvent(new WheelEvent('wheel', Object.assign({deltaY: -240, deltaMode: 0}, pt)));
+            await pause(); await v.runAsync();
+            check(!same(v.scale('x').domain(), initDomain[0]), kind + ' wheel did not change live x domain (control)');
+            await checkCleanExports(id, kind + ' wheel', undefined, false);
+
+            // 3. Drag pan (pointerdown -> window pointermove -> pointerup).
+            const beforeDrag = v.scale('x').domain();
+            canvas.dispatchEvent(new PointerEvent('pointerdown', Object.assign({button: 0, buttons: 1}, pt)));
+            window.dispatchEvent(new PointerEvent('pointermove', Object.assign({}, pt, {buttons: 1, clientX: cx + 45, clientY: cy - 25})));
+            window.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, pt, {button: 0, buttons: 0, clientX: cx + 45, clientY: cy - 25})));
+            await pause(); await v.runAsync();
+            check(!same(v.scale('x').domain(), beforeDrag), kind + ' drag did not pan live x domain (control)');
+            await checkCleanExports(id, kind + ' drag', undefined, false);
+
+            // 4. Legend click beside active zoom.
+            v.signal('legend_selection_g_legend', 'A');
+            await v.runAsync();
+            check(v.data('legend_selection_store').length === 1, kind + ' legend selection not applied (control)');
+            const {lightSvg: legSvg} = await checkCleanExports(id, kind + ' legend', undefined, false);
+            check(looks(legSvg) === 2, kind + ' legend selection opacity not shown in light SVG: ' + looks(legSvg));
+
+            // 5. Double-click reset: must return to initial domain without replaying old drag/wheel.
+            canvas.dispatchEvent(new MouseEvent('dblclick', pt));
+            await pause(); await v.runAsync();
+            check(same(v.scale('x').domain(), initDomain[0]), kind + ' dblclick did not reset live x domain (control)');
+            const {lightSvg: resetSvg} = await checkCleanExports(id, kind + ' reset', 8, true);
+            check(looks(resetSvg) === 2, kind + ' reset lost legend selection opacity: ' + looks(resetSvg));
+        }
+
+        // Stacked vconcat panels (log + linear) and user signal ending in _translate_delta.
+        const stackView = await ready('ie-stack');
+        const stackErr0 = (window.__ieConsoleErrors || []).length;
+        const stackFreshPage = await svgOf('ie-stack', {theme: 'page'}), stackFreshLight = await svgOf('ie-stack');
+        check(errsSince(stackErr0).length === 0, 'vconcat fresh errors: ' + JSON.stringify(errsSince(stackErr0)));
+        check(same(labels(stackFreshLight).sort(), labels(stackFreshPage).sort()), 'vconcat fresh labels differ');
+        stackView.signal('grid_p1_x', [2, 20]).signal('grid_p1_y', [2, 32]);
+        await stackView.runAsync();
+        const stackErr1 = (window.__ieConsoleErrors || []).length;
+        const stackZoomPage = await svgOf('ie-stack', {theme: 'page'}), stackZoomLight = await svgOf('ie-stack');
+        check(errsSince(stackErr1).length === 0, 'vconcat zoomed errors: ' + JSON.stringify(errsSince(stackErr1)));
+        check(!same(labels(stackZoomPage), labels(stackFreshPage)), 'vconcat zoom changed no label (control)');
+        check(same(labels(stackZoomLight).sort(), labels(stackZoomPage).sort()),
+            'vconcat zoomed labels ' + JSON.stringify(labels(stackZoomLight)) + ' vs ' + JSON.stringify(labels(stackZoomPage)));
+
+        // A user signal whose name ends in `_translate_delta` is not filtered out.
+        const userView = await ready('ie-user-sig');
+        const userVg = AoV._results['ie-user-sig'].vgSpec;
+        const userSkip = AoV._exportGestureSignals(userVg);
+        check(!userSkip.top.custom_translate_delta && !userSkip.sub.custom_translate_delta,
+            'user signal custom_translate_delta wrongly treated as generated gesture');
+        check(!!userSkip.top.grid_translate_delta && !!userSkip.top.grid_zoom_delta,
+            'selection gesture signals not identified on ie-user-sig');
+        userView.signal('custom_translate_delta', 42);
+        await userView.runAsync();
+        const userErr0 = (window.__ieConsoleErrors || []).length;
+        await AoV.plotImageURL('ie-user-sig', 'svg');
+        check(errsSince(userErr0).length === 0, 'user-sig export errors: ' + JSON.stringify(errsSince(userErr0)));
+
         // On a light page the image is the shown view's, on the page background, at 2x.
         const before = {...AoV.views};
         document.documentElement.dataset.theme = 'light';
@@ -278,6 +387,9 @@
         check(textFills(lightSvg).every(f => f === TEXT_LIGHT), 'light page svg text ' + textFills(lightSvg));
         check(lightSvg.text.includes('rgb(250,248,240)'), 'light page svg lacks the page background');
         check(lightView.background() === 'transparent', 'light page export left the live background ' + lightView.background());
+        // Total console errors across the entire dark-page export suite must be zero.
+        check((window.__ieConsoleErrors || []).length === 0,
+            'unexpected console.error during image exports: ' + JSON.stringify(window.__ieConsoleErrors));
     } catch (err) {
         failures.push('driver error: ' + (err && err.stack || err));
     }

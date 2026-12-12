@@ -8552,6 +8552,11 @@ window.AoV = window.AoV || {
         return Promise.resolve(vegaEmbed(document.createElement('div'), drawing.spec, opts)).then(function(result) {
             var view = result.view;
             var image = Promise.resolve().then(function() {
+                // Exclude generated transient gesture/event signals before
+                // restoring state so Vega does not replay empty or stale
+                // pointer/wheel deltas (panLog/panLinear on empty anchors, or
+                // re-applying an old drag/wheel gesture).
+                self._stripExportGestures(signals, self._exportGestureSignals(result.vgSpec), true);
                 view.setState(signals);
                 view.setState(stores);
                 // A run takes these in. setState marks each signal it sets to
@@ -8568,6 +8573,63 @@ window.AoV = window.AoV || {
             return image.then(function(url) { result.finalize(); return url; },
                 function(err) { result.finalize(); throw err; });
         });
+    },
+    // Generated transient gesture/event signals that must not be copied into
+    // an off-page export view (`_lightImageURL`). Identified structurally from
+    // `vgSpec` — never by a loose name match against user signals:
+    // - for every compiled Vega-Lite selection `<sel>` proven by a `<sel>_store`
+    //   dataset or `<sel>_tuple_fields` signal in `vgSpec`, its generated
+    //   translate/zoom anchors and deltas, scale trigger, toggle and
+    //   tuple/modify relays (in single views, layers, facets and panels);
+    // - Vega-Lite's event-driven `unit`/`facet` pointer-group signals;
+    // - AoV's own gesture/event signals (`aov_cell_zoom`, `aov_cell_zoom_reset`,
+    //   `aov_cell_zoom_reset_cell`, `aov_legend_press`, `aov_zoom_drag`).
+    // Returns `{top, sub}` lookup maps for top-level and nested group scopes.
+    _exportGestureSignals: function(vgSpec) {
+        var sels = {}, top = {}, sub = {};
+        var aovEvents = [this._CELL_ZOOM, this._CELL_ZOOM_RESET, this._CELL_ZOOM_RESET + '_cell',
+            this._LEGEND_PRESS, this._AOV_ZOOM + '_drag'];
+        var suffixes = ['_translate_anchor', '_translate_delta', '_zoom_anchor', '_zoom_delta',
+            '_scale_trigger', '_toggle', '_tuple', '_modify'];
+        (function findSels(node) {
+            if (!node || typeof node !== 'object') return;
+            (node.data || []).forEach(function(d) {
+                if (d && typeof d.name === 'string' && /_store$/.test(d.name)) sels[d.name.slice(0, -6)] = true;
+            });
+            (node.signals || []).forEach(function(s) {
+                if (s && typeof s.name === 'string' && /_tuple_fields$/.test(s.name)) sels[s.name.slice(0, -13)] = true;
+            });
+            (node.marks || []).forEach(function(m) { if (m && m.type === 'group') findSels(m); });
+        })(vgSpec);
+        var generated = {};
+        Object.keys(sels).forEach(function(sel) {
+            suffixes.forEach(function(suf) { generated[sel + suf] = true; });
+        });
+        aovEvents.forEach(function(name) { generated[name] = true; });
+        (function collect(node, isTop) {
+            if (!node || typeof node !== 'object') return;
+            var bag = isTop ? top : sub;
+            (node.signals || []).forEach(function(s) {
+                if (!s || typeof s.name !== 'string') return;
+                if (generated[s.name] || ((s.name === 'unit' || s.name === 'facet') && Array.isArray(s.on) && s.on.length)) {
+                    bag[s.name] = true;
+                }
+            });
+            (node.marks || []).forEach(function(m) { if (m && m.type === 'group') collect(m, false); });
+        })(vgSpec, true);
+        return {top: top, sub: sub};
+    },
+    _stripExportGestures: function(state, skip, isTop) {
+        if (!state || typeof state !== 'object') return;
+        delete state.data;
+        var bag = isTop ? skip.top : skip.sub;
+        if (state.signals) {
+            Object.keys(state.signals).forEach(function(name) {
+                if (bag[name]) delete state.signals[name];
+            });
+        }
+        var self = this;
+        (state.subcontext || []).forEach(function(st) { self._stripExportGestures(st, skip, false); });
     },
     // Vega's setState writes a signal's value without marking it changed,
     // so the operators that read it (a formula, a scale's domain, the
