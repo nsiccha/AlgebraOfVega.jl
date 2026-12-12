@@ -18,7 +18,8 @@ failing at run time with a `MethodError`.
 ## 0.2.149
 
 - Non-colour legends beside a colour mapping (for example `marker`, `markersize`,
-  `linestyle`, `linewidth`, or `alpha` mapped to a different field from `color`)
+  `linestyle`, `linewidth`, or `opacity` mapped to a different field from `color`;
+  fixed transparency stays `visual(...; alpha=…)`)
   now draw their symbols in the host theme's ink colour on light and dark pages
   (snag `marker-only-lege-f315131b`). Previously Vega-Lite drew filled marks'
   non-colour legend symbols in literal black (nearly invisible on dark surfaces)
@@ -1891,7 +1892,7 @@ failing at run time with a `MethodError`.
   - The readout names a labelled layer's series by its label (`Observed: 118.6`)
     where it used the y title.
   - A text layer gets no entry. A label whose entry would use a channel that a
-    mapping already uses (`linestyle` or `alpha` mapped to a column) gets none,
+    mapping already uses (`linestyle` or `opacity` mapped to a column) gets none,
     with a warning.
   - Before, AoV ignored `label` with a warning ("no Vega-Lite mark
     counterpart"). `sdraw` already passed it to AlgebraOfGraphics, which draws

@@ -13,7 +13,7 @@
     const themed = ['theme-picker', 'theme-live', 'theme-authored', 'theme-ink', 'theme-line-ink', 'theme-point-ink', 'theme-line-black',
         'theme-bars-ink', 'theme-box-ink', 'theme-bars-black', 'theme-geo-stroke-ink', 'theme-line-stroke-ink', 'theme-point-fill-ink',
         'theme-cats', 'theme-ribbon', 'theme-cats-look',
-        'theme-marker-legend', 'theme-unfilled-marker', 'theme-dash-legend', 'theme-size-legend',
+        'theme-marker-legend', 'theme-unfilled-marker', 'theme-dash-legend', 'theme-size-legend', 'theme-opacity-legend',
         'theme-black-marker', 'theme-legend-authored-fill', 'theme-legend-authored-stroke', 'theme-line-circle'];
     const unthemed = ['theme-none', 'theme-marker-none'];
     async function ready(id, previous) {
@@ -71,6 +71,11 @@
         check(sz['Closed form']?.fill === '#338ced' && sizeEntries.length >= 2 &&
             sizeEntries.every(([, v]) => v.fill === ink),
             label + ': size legend ' + JSON.stringify(sz));
+        const op = legendEntries(views['theme-opacity-legend']);
+        const opacityEntries = Object.entries(op).filter(([k]) => k !== 'Closed form' && k !== 'Refined');
+        check(op['Closed form']?.fill === '#338ced' && opacityEntries.length >= 2 &&
+            opacityEntries.every(([, v]) => v.fill === ink),
+            label + ': opacity legend ' + JSON.stringify(op));
         const blk = legendEntries(views['theme-black-marker']);
         check(blk['Day 39']?.fill === 'black' && blk['Day 48']?.fill === 'black',
             label + ': literal black marker legend changed ' + JSON.stringify(blk));

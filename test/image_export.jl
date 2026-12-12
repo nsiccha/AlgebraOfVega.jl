@@ -31,6 +31,25 @@
     # Frame 1 has 3 points, frame 2 has 5.
     framed = data((; x=collect(1:8), y=[0.1, 0.4, 0.2, 0.5, 0.3, 0.6, 0.8, 0.7], t=[1, 1, 1, 2, 2, 2, 2, 2])) *
         mapping(:x, :y) * visual(Scatter) * config(width=300, height=160, frame=(; field=:t))
+    # Log-scale scatter with legend selection and automatic zoom, plus a
+    # linear-scale sibling and a vconcat stack (log + linear panels) to verify
+    # zero Vega renderer errors and exact zoom/selection restoration across
+    # fresh, wheel-zoom, drag, legend-click and reset downloads (decision 1dkq6sw).
+    log_rows = (; x=[1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0],
+        y=[1.0, 4.0, 2.0, 16.0, 8.0, 64.0, 32.0, 128.0],
+        g=repeat(["A", "B"], 4))
+    log_scatter = data(log_rows) * mapping(:x, :y; color=:g) * visual(Scatter) *
+        config(width=300, height=160, scales=scales(X=(; scale=log10), Y=(; scale=log10)))
+    lin_scatter = data(log_rows) * mapping(:x, :y; color=:g) * visual(Scatter) *
+        config(width=300, height=160)
+    stacked = vconcat(
+        data(log_rows) * mapping(:x, :y) * visual(Scatter) * config(width=280, height=110, scales=scales(X=(; scale=log10))),
+        data(log_rows) * mapping(:x, :y) * visual(Scatter) * config(width=280, height=110);
+        linkxaxes=:none)
+    # User-authored signal whose name ends in `_translate_delta` (no selection
+    # store): must still be carried as user state, not filtered by name match.
+    user_sig_spec = to_vegalite(plain; interactive=true)
+    push!(get!(user_sig_spec, "params", Any[]), Dict{String,Any}("name" => "custom_translate_delta", "value" => 1))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -45,15 +64,22 @@
                 vdraw(refs; id="ie-refs"),
                 vdraw(lzoom; id="ie-lzoom"),
                 vdraw(cells; id="ie-cells"),
+                vdraw(log_scatter; id="ie-log"),
+                vdraw(lin_scatter; id="ie-lin"),
+                vdraw(stacked; id="ie-stack"),
+                vdraw(user_sig_spec; id="ie-user-sig"),
                 h.div(style="--aov-category: light-dark(rgb(1, 2, 3), rgb(4, 5, 6)), rgb(192, 255, 238); " *
                     "--aov-font: 'Courier New', monospace")(vdraw(grouped; id="ie-look"))]
-            css = "<style>body{color:rgb(30,40,50);background:rgb(250,248,240);margin:24px}" *
+            css = "<style>html{overflow-y:scroll}body{color:rgb(30,40,50);background:rgb(250,248,240);margin:24px}" *
                 "html[data-theme=dark]{color-scheme:dark}" *
                 "html[data-theme=dark] body{color:rgb(200,210,220);background:rgb(20,24,31)}</style>"
+            err_hook = "<script>window.__ieConsoleErrors=[];(function(){var ce=console.error;console.error=function(){" *
+                "window.__ieConsoleErrors.push(Array.prototype.slice.call(arguments).map(String).join(' '));" *
+                "return ce.apply(this,arguments);};})();</script>"
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "image_export.js"), String)
             file = joinpath(dir, "image_export.html")
-            write(file, "<!doctype html><html data-theme='dark'><meta charset='utf-8'>" * css * head *
+            write(file, "<!doctype html><html data-theme='dark'><meta charset='utf-8'>" * css * err_hook * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body></html>")
             output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(tmp, "profile")) --window-size=1200,1400
