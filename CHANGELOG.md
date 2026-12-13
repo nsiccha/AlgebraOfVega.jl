@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.153
+
+- **A zoomed figure the runtime sizes to its column keeps its view and zoom
+  across a rows swap.** A stack (`vconcat`, a `row=` facet with per-panel Y
+  scales) or a wrapped or column facet with per-panel Y scales, zoomed so
+  that its axis labels narrow or widen, now keeps its element, Vega view and
+  the reader's zoom when a same-id swap or `update_spec` brings new rows:
+  the swap lays it out again and sets the width it corrects on the view, as
+  a single plot already did. Before, that correction embedded the figure
+  afresh twice and the zoom was lost, whatever the rows (todo `0fpgozy`). On
+  an unzoomed stack the Ribbons | Intervals switch no longer embeds afresh
+  either (todo `0vc06ig`). Clearing a zoom now lays the plot out again, so
+  after a data change made under a zoom that narrowed the y labels, the full
+  labels and the y title fit once the zoom is cleared; before, the title
+  stood partly outside the figure until the next data change.
+
 ## 0.2.152
 
 - **A fixed scale domain that follows the rows is updated in place.** A
@@ -35,7 +51,7 @@ failing at run time with a `MethodError`.
   numbers (a list of categories, dates) still embeds afresh. One case still
   loses the zoom, as a swap of rows alone does: in a stack the runtime sizes
   to its column (`vconcat`), a zoom that narrows an axis's labels makes the
-  swap re-fit the width by an embed (todo `0fpgozy`).
+  swap re-fit the width by an embed (todo `0fpgozy`, fixed in 0.2.153).
 
 ## 0.2.151
 
