@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.151
+
+- Vega-Lite region selections now work in browser plots, including offline
+  HTML. Drag a lasso around points to select them and double-click to clear.
+  The brush has valid SVG path data even when the selection is empty.
+  For `vsave` exports of the initial state, install the matching
+  [vl-convert build `aov-legend-27202c641a2c`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-27202c641a2c).
+  Both builds use Vega-Lite source `124fcc0198caadab6d9368084007ae1d2ec132e4`.
+
 ## 0.2.150
 
 - Conditional colour rules on a continuous colour scale (`nan_color`, `lowclip`,

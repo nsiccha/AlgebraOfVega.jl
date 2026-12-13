@@ -98,17 +98,17 @@ jobs:
       - name: Install vl-convert
         run: |
           # `vsave` renders through the vl-convert CLI (test/vsave.jl). Pin the
-          # maintained build with the same compiler repair as the browser.
-          # Source: nsiccha/vl-convert@e2c97a40060d398a33961d7687affa9e573860a6.
+          # maintained build with the same Vega-Lite compiler as the browser.
+          # Source: nsiccha/vl-convert@27202c641a2c9cc104da619594be7c826c341a37.
           case "$RUNNER_OS-$RUNNER_ARCH" in
-            Linux-X64)   dist=linux-64;  sum=7b186063972e3a73d3f6ea3089064752fae1a508c64b2bec8bb65146fcb86326 ;;
-            macOS-ARM64) dist=osx-arm64; sum=4f52deb45bbd391f7443cb26198dc315d64a06b973d6f6c5bea76b883bb41e8c ;;
-            Windows-X64) dist=win-64;    sum=6bf8d04333d207173f21ebad435d498f3937591a6abcca552e3eaf86160822f0 ;;
+            Linux-X64)   dist=linux-64;  sum=331733a1b4c9b15c15e137f4d78f33f9f825da56132c737bb27731aa5dfe0775 ;;
+            macOS-ARM64) dist=osx-arm64; sum=066a6eb4a8e037479a30f61ff1a99b31d93119ab7030d1918fad06a29ad1f490 ;;
+            Windows-X64) dist=win-64;    sum=14be568c8c566b10ee8d776f679819ccba8f560c4f7eebd30c1c2e156e154bce ;;
             *) echo "no pinned vl-convert build for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
           esac
           dir="$RUNNER_TEMP/vl-convert"
           mkdir -p "$dir"
-          curl -sSfL -o "$dir/vl-convert.zip" "https://github.com/nsiccha/vl-convert/releases/download/aov-legend-e2c97a40060d/vl-convert_$dist.zip"
+          curl -sSfL -o "$dir/vl-convert.zip" "https://github.com/nsiccha/vl-convert/releases/download/aov-legend-27202c641a2c/vl-convert_$dist.zip"
           # Hash stdin: given a path with a backslash (Windows' $RUNNER_TEMP),
           # sha256sum escapes it and prefixes the digest with `\`.
           if command -v sha256sum >/dev/null; then sha=sha256sum; else sha="shasum -a 256"; fi
