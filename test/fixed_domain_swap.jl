@@ -21,17 +21,14 @@ axis) at doses 60, 65 and 80 mg, the same figure again, an `update_spec`
 refresh, and a re-embed after those (the last domain stays). Before the
 80 mg swap the reader zooms the log panel's y (its own zoom selection, as a
 wheel zoom sets it): the zoom stays through the swap and wins over the new
-domain, and clearing it shows that domain. The zoom keeps the axis's widest
-label: one that narrows the labels makes the swap's relayout of this
-runtime-sized stack widen it back by an embed (`_fitCorrection`), which drops
-the zoom with any swap of rows, a fixed domain or not (the linear control
-too); that is a separate defect, AlgebraOfVega todo `0fpgozy`. The
-controls: the same figure on linear axes is kept before and after the
-change; a changed axis title, and a log axis turned linear, still embed
-afresh. A dose ladder whose x domain the figure states, read in the
-Intervals drawing, which widens that domain by half its dodge step, is kept
-across another ladder too, its x scale where an embed of the new ladder at
-the same width puts it.
+domain, and clearing it shows that domain. The zoom narrows the axis's
+labels, so the swap's relayout also widens this runtime-sized stack back, in
+place (`test/zoomed_stack_swap.jl` pins that on its own). The controls: the
+same figure on linear axes is kept before and after the change; a changed
+axis title, and a log axis turned linear, still embed afresh. A dose ladder
+whose x domain the figure states, read in the Intervals drawing, which widens
+that domain by half its dodge step, is kept across another ladder too, its x
+scale where an embed of the new ladder at the same width puts it.
 """
 @testitem "a same-id swap or update_spec whose fixed scale domain follows the rows is kept in place" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON

@@ -128,12 +128,11 @@
     cutIs(ID, 'b', 'same domain');
 
     // The reader zooms the log panel, then the dose changes: the zoom stays,
-    // and clearing it shows the new domain. The zoom keeps the axis's widest
-    // label (10,000): a zoom that narrows the labels makes the swap's
-    // relayout widen this runtime-sized stack back by an embed, which drops
-    // the zoom with any swap of rows, fixed domain or not (_fitCorrection,
+    // and clearing it shows the new domain. The zoom narrows the axis's
+    // labels (100 against 10,000), so the swap's relayout also widens this
+    // runtime-sized stack back, in place (_fitCorrection, _widthSignals;
     // AlgebraOfVega todo 0fpgozy).
-    const zoomed = [1, 10000];
+    const zoomed = [1, 100];
     await zoom(ID, zoomed);
     spans(ID, zoomed, 'zoomed');
     swap(result, answer(FIX.c, '80 mg'));
