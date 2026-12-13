@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.152
+
+- **A fixed scale domain that follows the rows is updated in place.** A
+  figure whose scale states its domain as two numbers it takes from its own
+  rows, such as a clamped log axis cut six decades below the highest value it
+  draws (`config(scales=scales(Y=(; scale=log10, domain=(lo, hi), clamp=true,
+  nice=false)))`), is now updated in place when a same-id swap or
+  `update_spec` brings other rows and another domain: the plot keeps its
+  element and Vega view, the reader's zoom and pan, the legend selection and
+  the Ribbons | Intervals choice, and the axis spans the new domain once the
+  zoom is cleared. Each embed holds a continuous scale's two-number domain in
+  a view signal the scale reads (`aov_domain_<scale>`), and the swap sets it
+  with the rows. An authored x domain, which a ribbon's Intervals drawing
+  widens by half its dodge step, now follows a new dose ladder the same way.
+  Before, a new domain made the change structural: the figure embedded
+  afresh and the reader's zoom was reset, although only data had changed
+  (snag `fixed-scale-doma-0329bebf`). A domain written as anything but two
+  numbers (a list of categories, dates) still embeds afresh.
+
 ## 0.2.151
 
 - Vega-Lite region selections now work in browser plots, including offline
