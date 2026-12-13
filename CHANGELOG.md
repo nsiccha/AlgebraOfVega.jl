@@ -32,7 +32,10 @@ failing at run time with a `MethodError`.
   Before, a new domain made the change structural: the figure embedded
   afresh and the reader's zoom was reset, although only data had changed
   (snag `fixed-scale-doma-0329bebf`). A domain written as anything but two
-  numbers (a list of categories, dates) still embeds afresh.
+  numbers (a list of categories, dates) still embeds afresh. One case still
+  loses the zoom, as a swap of rows alone does: in a stack the runtime sizes
+  to its column (`vconcat`), a zoom that narrows an axis's labels makes the
+  swap re-fit the width by an embed (todo `0fpgozy`).
 
 ## 0.2.151
 
