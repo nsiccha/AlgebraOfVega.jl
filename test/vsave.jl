@@ -160,3 +160,95 @@ end
         end
     end
 end
+
+@testitem "vsave: conditional colour rules stay out of unrelated legends" tags=[:static, :vsave, :regression] begin
+    # Decision `0wz4vud`: `nan_color`, `lowclip`, and `highclip` on a continuous
+    # colour scale must not vanish or tint unrelated `marker`, `markersize`,
+    # `opacity`, `linestyle`, or `linewidth` legends in static exports.
+    using AlgebraOfVega
+    if isnothing(Sys.which("vl-convert")) && !haskey(ENV, "AOV_VL_CONVERT")
+        @test_skip "vl-convert is not installed"
+    else
+        rows = (; x=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], y=[1.0, 2.0, 1.5, 2.5, 1.8, 2.2, 1.2],
+            z=[1.0, 2.0, 3.0, 4.0, NaN, -1.0, 10.0], w=[10.0, 20.0, 30.0, 40.0, 20.0, 30.0, 40.0],
+            day=["Mon", "Tue", "Mon", "Tue", "Mon", "Tue", "Mon"])
+        cond_color = scales(Color=(; colormap=:viridis, colorrange=(0.0, 5.0),
+            nan_color=:transparent, lowclip=:red, highclip=:green))
+        scatter = data(rows) * mapping(:x, :y; color=:z, marker=:day => "Day",
+            markersize=:w => "Size", opacity=:y => "Alpha") *
+            visual(Scatter) * config(; width=260, height=160, scales=cond_color)
+        nan_only = data(rows) * mapping(:x, :y; color=:z, marker=:day => "Day") *
+            visual(Scatter) * config(; width=260, height=160,
+                scales=scales(Color=(; colormap=:viridis, colorrange=(0.0, 5.0), nan_color=:transparent)))
+        lines = data(rows) * mapping(:x, :y; color=:z, linestyle=:day => "Day",
+            linewidth=:w => "Width") * visual(Lines) * config(; width=260, height=160, scales=cond_color)
+
+        function legend_symbol_paths(svg_text, title)
+            # Extract `<path ...>` elements inside the role-legend group carrying `title`,
+            # tracking balanced `<g>` tags instead of assuming fixed closing-tag depth.
+            paths = String[]
+            marker = "<g class=\"mark-group role-legend\""
+            tag_re = r"<g\b[^>]*/>|<g\b|</g>"
+            pos = firstindex(svg_text)
+            while (r = findnext(marker, svg_text, pos)) !== nothing
+                depth = 0
+                cur = first(r)
+                stop = lastindex(svg_text)
+                while cur <= lastindex(svg_text) && (tm = match(tag_re, svg_text, cur)) !== nothing
+                    last_idx = tm.offset + ncodeunits(tm.match) - 1
+                    if !endswith(tm.match, "/>")
+                        depth += tm.match == "</g>" ? -1 : 1
+                    end
+                    if depth == 0
+                        stop = last_idx
+                        break
+                    end
+                    cur = nextind(svg_text, last_idx)
+                end
+                block = SubString(svg_text, first(r), stop)
+                pos = stop < lastindex(svg_text) ? nextind(svg_text, stop) : lastindex(svg_text) + 1
+                occursin(">" * title * "</text>", block) || continue
+                for sm in eachmatch(r"<g class=\"mark-symbol role-legend-symbol\"[^>]*>(.*?)</g>"s, block)
+                    for pm in eachmatch(r"<path\b[^>]*>", sm[1])
+                        push!(paths, pm.match)
+                    end
+                end
+            end
+            paths
+        end
+
+        mktempdir() do dir
+            svg_path = vsave(scatter, joinpath(dir, "cond_scatter.svg"))
+            svg_text = read(svg_path, String)
+            for title in ("Day", "Size", "Alpha")
+                paths = legend_symbol_paths(svg_text, title)
+                @test length(paths) >= 2
+                @test all(p -> occursin("fill=\"black\"", p), paths)
+                @test all(p -> !occursin("fill=\"red\"", p) && !occursin("fill=\"green\"", p), paths)
+            end
+            # Real clipped data marks keep red/green while color gradient stays present.
+            @test occursin("<linearGradient", svg_text)
+            @test occursin("aria-roledescription=\"point\"", svg_text)
+            @test occursin("fill=\"red\"", svg_text) && occursin("fill=\"green\"", svg_text)
+
+            nan_svg = read(vsave(nan_only, joinpath(dir, "cond_nan_only.svg")), String)
+            nan_paths = legend_symbol_paths(nan_svg, "Day")
+            @test length(nan_paths) == 2
+            @test all(p -> occursin("fill=\"black\"", p), nan_paths)
+
+            png_path = vsave(scatter, joinpath(dir, "cond_scatter.png"))
+            @test read(png_path)[1:8] == UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+            pdf_path = vsave(scatter, joinpath(dir, "cond_scatter.pdf"))
+            @test String(read(pdf_path)[1:5]) == "%PDF-"
+
+            lsvg_path = vsave(lines, joinpath(dir, "cond_lines.svg"))
+            lsvg_text = read(lsvg_path, String)
+            for title in ("Day", "Width")
+                paths = legend_symbol_paths(lsvg_text, title)
+                @test length(paths) >= 2
+                @test all(p -> occursin("stroke=\"#888\"", p), paths)
+                @test all(p -> !occursin("stroke=\"red\"", p) && !occursin("stroke=\"green\"", p), paths)
+            end
+        end
+    end
+end

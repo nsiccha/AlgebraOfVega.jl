@@ -14,8 +14,9 @@
         'theme-bars-ink', 'theme-box-ink', 'theme-bars-black', 'theme-geo-stroke-ink', 'theme-line-stroke-ink', 'theme-point-fill-ink',
         'theme-cats', 'theme-ribbon', 'theme-cats-look',
         'theme-marker-legend', 'theme-unfilled-marker', 'theme-dash-legend', 'theme-size-legend', 'theme-opacity-legend',
+        'theme-cond-marker', 'theme-cond-unfilled', 'theme-cond-size-opacity', 'theme-cond-lines',
         'theme-black-marker', 'theme-legend-authored-fill', 'theme-legend-authored-stroke', 'theme-line-circle'];
-    const unthemed = ['theme-none', 'theme-marker-none'];
+    const unthemed = ['theme-none', 'theme-marker-none', 'theme-cond-marker-none'];
     async function ready(id, previous) {
         for (let i = 0; i < 300; i++) {
             const view = AoV.views[id];
@@ -76,6 +77,29 @@
         check(op['Closed form']?.fill === '#338ced' && opacityEntries.length >= 2 &&
             opacityEntries.every(([, v]) => v.fill === ink),
             label + ': opacity legend ' + JSON.stringify(op));
+        const cm = legendEntries(views['theme-cond-marker']);
+        check(cm['Day 39']?.shape === 'circle' && cm['Day 39']?.fill === ink &&
+            cm['Day 48']?.shape === 'diamond' && cm['Day 48']?.fill === ink,
+            label + ': conditional color leaked into marker legend ' + JSON.stringify(cm));
+        const cmMarks = dataItems(views['theme-cond-marker'], 'symbol').map(i => i.fill);
+        check(cmMarks.includes('red') && cmMarks.includes('green') && cmMarks.includes('transparent'),
+            label + ': conditional color data marks lost clip/nan paint ' + JSON.stringify(cmMarks));
+        const cmn = legendEntries(views['theme-cond-marker-none']);
+        check(cmn['Day 39']?.fill === 'black' && cmn['Day 48']?.fill === 'black',
+            label + ': theme none conditional marker legend ' + JSON.stringify(cmn));
+        const cu = legendEntries(views['theme-cond-unfilled']);
+        check(cu['Day 39']?.fill === 'transparent' && cu['Day 39']?.stroke === ink &&
+            cu['Day 48']?.fill === 'transparent' && cu['Day 48']?.stroke === ink,
+            label + ': conditional color leaked into unfilled marker legend ' + JSON.stringify(cu));
+        const cso = legendEntries(views['theme-cond-size-opacity']);
+        const csoEntries = Object.entries(cso);
+        check(csoEntries.length >= 4 && csoEntries.every(([, v]) => v.fill === ink),
+            label + ': conditional color leaked into size/opacity legends ' + JSON.stringify(cso));
+        const cl = legendEntries(views['theme-cond-lines']);
+        const clEntries = Object.entries(cl);
+        check(cl['Day 39']?.stroke === ink && cl['Day 48']?.stroke === ink &&
+            clEntries.length >= 4 && clEntries.every(([, v]) => v.stroke === ink),
+            label + ': conditional color leaked into line dash/width legends ' + JSON.stringify(cl));
         const blk = legendEntries(views['theme-black-marker']);
         check(blk['Day 39']?.fill === 'black' && blk['Day 48']?.fill === 'black',
             label + ': literal black marker legend changed ' + JSON.stringify(blk));

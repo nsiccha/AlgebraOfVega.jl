@@ -13,17 +13,18 @@ to_json(x; interactive::Bool=true, auto_remap::Union{Nothing,NamedTuple}=nothing
 
 # Exact pins, not major-only: a CDN-side release inside the major line used to
 # change rendering with zero repo diff. These are the maintained releases
-# verified on 2026-12-03. Vega-Lite includes the maintained continuous-legend
-# and literal-field repairs; the same builds are vendored under `vendor/`.
+# verified on 2026-12-12. Vega-Lite includes the maintained continuous-legend,
+# literal-field, and conditional-color legend repairs; the same builds are
+# vendored under `vendor/`.
 VEGA_VERSION = "6.4.0"
 VEGALITE_VERSION = "6.5.0"
-VEGALITE_REVISION = "a9564ffcbf5b8f6a187217018f9435c84b5b0821"
+VEGALITE_REVISION = "19e920df48191c179c54c23184a9816de1e6e8e3"
 VEGA_EMBED_VERSION = "7.4.0"
 
 # Subresource-integrity (sha384) hashes of the exact-pinned jsDelivr builds,
 # byte-identical to `vendor/`. Recompute on every trio bump (vendor/README.md).
 VEGA_SRI = "sha384-VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43"
-VEGALITE_SRI = "sha384-eVLeVi+9byNx4/H/sC/ZmpkrhawSCXPELgKoO9jM6jq99nKQ1qLJJxkszdyJ/w2M"
+VEGALITE_SRI = "sha384-C4zJeRqNWcX865Jgn+2R32WAsb0J2TshkltYt9ZEI+o9IyL/CtQs95zCUd3gFLz+"
 VEGA_EMBED_SRI = "sha384-hiU6oY6F3PF7YveRvOwKIAv7+mSYoOwrAFmJrfrlAyNOwvhqFts9SMptMsznvGz8"
 
 const _VEGA_VENDOR_FILES = ("vega.min.js", "vega-lite.min.js", "vega-embed.min.js")

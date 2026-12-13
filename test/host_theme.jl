@@ -250,6 +250,26 @@ end
     opacity_legend = data(probe_rows) * mapping(:share, :gradients;
             color=:series => sorter(names) => "", opacity=:z => "Weight") *
         visual(Scatter) * config(; height=120, scales=scales(Color=(; categories=names, palette=["#338ced", "#00a888"])))
+    # Conditional colour rules (`nan_color`, `lowclip`, `highclip`) on a
+    # continuous colour scale must not leak into unrelated symbol legends
+    # (`marker`, `markersize`, `opacity`, `linestyle`, `linewidth`) on light,
+    # dark, or unthemed pages (decision `0wz4vud`).
+    cond_rows = (; x=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], y=[1.0, 2.0, 1.5, 2.5, 1.8, 2.2, 1.2],
+        z=[1.0, 2.0, 3.0, 4.0, NaN, -1.0, 10.0], w=[10.0, 20.0, 30.0, 40.0, 20.0, 30.0, 40.0],
+        day=["Day 39", "Day 48", "Day 39", "Day 48", "Day 39", "Day 48", "Day 39"])
+    cond_color = scales(Color=(; colormap=:viridis, colorrange=(0.0, 5.0),
+        nan_color=:transparent, lowclip=:red, highclip=:green))
+    cond_marker_scales = scales(Color=(; colormap=:viridis, colorrange=(0.0, 5.0),
+        nan_color=:transparent, lowclip=:red, highclip=:green),
+        Marker=(; categories=day_labels, palette=[:circle, :diamond]))
+    cond_marker_legend = data(cond_rows) * mapping(:x, :y; color=:z, marker=:day => sorter(day_labels) => "") *
+        visual(Scatter) * config(; height=120, scales=cond_marker_scales)
+    cond_unfilled_marker = data(cond_rows) * mapping(:x, :y; color=:z, marker=:day => sorter(day_labels) => "") *
+        visual(Scatter; filled=false) * config(; height=120, scales=cond_marker_scales)
+    cond_size_opacity = data(cond_rows) * mapping(:x, :y; color=:z, markersize=:w => "Size", opacity=:y => "Alpha") *
+        visual(Scatter) * config(; height=120, scales=cond_color)
+    cond_line_legend = data(cond_rows) * mapping(:x, :y; color=:z, linestyle=:day => sorter(day_labels) => "",
+        linewidth=:w => "Width") * visual(Lines) * config(; height=120, scales=cond_color)
     black_marker = data(probe_rows) * mapping(:share, :gradients; marker=:day => sorter(day_labels) => "") *
         visual(Scatter; color="black") * config(; height=120, scales=scales(Marker=(; categories=day_labels, palette=[:circle, :diamond])))
     legend_authored_fill = data(probe_rows) * mapping(:share, :gradients;
@@ -297,6 +317,11 @@ end
                 vdraw(dash_legend; id="theme-dash-legend"),
                 vdraw(size_legend; id="theme-size-legend"),
                 vdraw(opacity_legend; id="theme-opacity-legend"),
+                vdraw(cond_marker_legend; id="theme-cond-marker"),
+                vdraw(cond_marker_legend * config(theme=:none); id="theme-cond-marker-none"),
+                vdraw(cond_unfilled_marker; id="theme-cond-unfilled"),
+                vdraw(cond_size_opacity; id="theme-cond-size-opacity"),
+                vdraw(cond_line_legend; id="theme-cond-lines"),
                 vdraw(black_marker; id="theme-black-marker"),
                 vdraw(legend_authored_fill; id="theme-legend-authored-fill"),
                 vdraw(legend_authored_stroke; id="theme-legend-authored-stroke"),

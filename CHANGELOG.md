@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.150
+
+- Conditional colour rules on a continuous colour scale (`nan_color`, `lowclip`,
+  `highclip` — lowered via `config.scale.invalid` and value conditions on
+  field-encoded `color`/`fill`/`stroke`) no longer leak into unrelated symbol
+  legends (`marker`, `markersize`, `opacity`, `linestyle`, `linewidth`) in
+  browser rendering or static `vsave` exports (decision `0wz4vud`).
+  - Updated the pinned browser compiler (`vendor/vega-lite.min.js`,
+    `VEGALITE_REVISION = "19e920df48191c179c54c23184a9816de1e6e8e3"`,
+    `VEGALITE_SRI`) to the maintained `nsiccha/vega-lite` build from source
+    `db9e0d106540096830f2af7ec1cc1454439e68f3`, so unrelated symbol legends
+    keep host-theme ink on light and dark pages (and default Vega ink under
+    `theme=:none` / static export) while data marks keep their configured
+    `nan_color` / `lowclip` / `highclip` paints and legend-owned conditional
+    rules still apply.
+  - Static export (`vsave`) pins the matching maintained `vl-convert` release
+    `aov-legend-e2c97a40060d` (source `e2c97a40060d398a33961d7687affa9e573860a6`,
+    embedded Vega-Lite source `db9e0d106540096830f2af7ec1cc1454439e68f3`).
+
 ## 0.2.149
 
 - Non-colour legends beside a colour mapping (for example `marker`, `markersize`,
