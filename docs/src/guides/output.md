@@ -18,11 +18,18 @@ DocsPlots.figure(plot, "output"; caption="The browser node draws the three obser
 
 ## Documents
 
-A standalone document can contain the libraries it needs.
+A standalone document can contain the libraries it needs. This example adds
+a lasso to the scatter plot above. The opacity condition highlights the
+enclosed points. Setting `"empty" => false` keeps every point dim until you
+make a selection.
 
 ```@example output
 __docs_output__ = begin # hide
-html = to_html(to_node(plot; id="saved-plot"); source=:inline)
+brush = Dict("name" => "brush", "select" => "region")
+selected = Dict("param" => "brush", "empty" => false, "value" => 1)
+lasso = plot * config(params=[brush],
+    encoding=Dict("opacity" => Dict("condition" => selected, "value" => 0.3)))
+html = to_html(to_node(lasso; id="saved-plot"); source=:inline)
 write("saved-plot.html", html)
 (starts_with_doctype=startswith(lstrip(html), "<!DOCTYPE html>"),
  has_plot=occursin("saved-plot", html))
@@ -31,7 +38,11 @@ show(stdout, MIME"text/plain"(), __docs_output__) # hide
 println() # hide
 ```
 
-Open the generated HTML in a browser. `source=:inline` avoids external script requests; `source=:cdn` uses the package's pinned CDN scripts. For a site that serves its own assets, use `source=:vendor`, mount `vega_vendor_dir()`, and set `base` to that mount's browser URL. `runtime=:linked` then loads the package runtime as a separate cacheable file.
+Open the generated HTML in a browser. Drag around the middle point to
+highlight it and double-click to clear the selection. This works offline
+because `source=:inline` includes the scripts in the file.
+
+`source=:cdn` uses the package's pinned CDN scripts. For a site that serves its own assets, use `source=:vendor`, mount `vega_vendor_dir()`, and set `base` to that mount's browser URL. `runtime=:linked` then loads the package runtime as a separate cacheable file.
 
 The node form above uses the AoV runtime. The bare `to_html(plot)` form uses Vega-Embed directly and retains Vega's default appearance. Use the node form when the figure should follow its host page's theme.
 
@@ -59,18 +70,21 @@ println() # hide
 | Add to a Makie layout | `sdraw!(position, plot)` | AlgebraOfGraphics and a Makie backend loaded |
 | Save through Makie | `sdraw_file(plot, path)` | AlgebraOfGraphics and a Makie backend loaded |
 
-For `vsave`, install the [maintained vl-convert build](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-e2c97a40060d).
-It includes the same continuous fill/stroke legend repair, escaped literal
-column-name handling, and conditional-colour legend isolation as AoV's browser
-renderer, so matching fill and stroke mappings share one colour bar, punctuation
-and backslashes in column names survive static export, and `nan_color`,
-`lowclip`, and `highclip` stay off unrelated symbol legends (`marker`,
-`markersize`, `opacity`, `linestyle`, `linewidth`). AoV 0.2.150 uses this
-matching compiler in the browser and in static exports.
+For `vsave` with AoV 0.2.151, install
+[vl-convert `aov-legend-27202c641a2c`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-27202c641a2c).
 Download the archive for your platform, verify its checksum against the release's
 `SHA256SUMS`, and extract it. Add the extracted `bin` directory to `PATH`, or set
-`ENV["AOV_VL_CONVERT"]` to the executable's full path. AoV explicitly selects
-Vega-Lite 6.5.0; older converters that lack this compiler report an error.
+`ENV["AOV_VL_CONVERT"]` to the executable's full path. AoV selects Vega-Lite
+6.5.0 explicitly. Earlier builds can report the same version, so check the
+release tag or the source commit in `bin/aov-build.json` when upgrading.
+
+For the example above, `vsave(lasso, "points.svg")` renders the initial state
+with an empty brush, even if you have selected points in a browser.
+
+Both renderers preserve punctuation and backslashes in column names. Matching
+fill and stroke mappings share one colour bar, and `nan_color`, `lowclip` and
+`highclip` stay off unrelated symbol legends (`marker`, `markersize`, `opacity`,
+`linestyle`, `linewidth`).
 
 The Makie functions come from the `AlgebraOfVegaMakieExt` extension, which loads once AlgebraOfGraphics and Makie are loaded: `import AlgebraOfGraphics, CairoMakie`. Import them rather than `using` them, because both export names that AlgebraOfVega also exports (`data`, `mapping`, `Scatter`, …); `using CairoMakie: Figure, save` brings in what a script needs.
 
