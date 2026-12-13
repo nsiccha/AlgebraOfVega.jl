@@ -856,7 +856,36 @@ end
 
 function _wire_part(rows)
     ks = collect(keys(first(rows)))
-    _wire_columns(length(rows), (string(k) => [r[k] for r in rows] for k in ks))
+    _wire_columns(length(rows), (string(k) => c for (k, c) in zip(ks, _row_columns(rows, ks))))
+end
+
+# One vector per key of `ks`: the value each of `rows` holds under it. A row
+# is read in its own order, which for the rows of one table is the order of
+# `ks` (`data_to_vl` writes each of them in the table's column order), so a
+# value is taken by its position instead of by hashing its key; that lookup
+# was most of the time this wire took (snag `data-to-vl-build-e5ba7163`). A
+# row in another order is read by key.
+function _row_columns(rows, ks)
+    cols = [Vector{Any}(undef, length(rows)) for _ in ks]
+    for (i, r) in enumerate(rows)
+        _read_row_in_order!(cols, i, r, ks) && continue
+        for (j, k) in enumerate(ks)
+            cols[j][i] = r[k]
+        end
+    end
+    cols
+end
+
+# Whether `r` holds exactly the keys `ks` in that order; its values are then
+# in `cols[j][i]`.
+function _read_row_in_order!(cols, i, r, ks)
+    j = 0
+    for (k, v) in r
+        j += 1
+        (j <= length(ks) && isequal(k, ks[j])) || return false
+        cols[j][i] = v
+    end
+    j == length(ks)
 end
 
 # Start (1-based position) of each run of rows with the same keys, or `nothing`

@@ -174,13 +174,45 @@ const _Row = OrderedDict{String,Any}
 
 function data_to_vl(table)
     isnothing(table) && return nothing
-    rows = Tables.rowtable(table)
-    vals = _Row[
-        _Row(string(k) => _vl_safe(v) for (k, v) in pairs(nt))
-        for nt in rows
-    ]
+    vals = _table_rows(table)
     _note_bound_rows!(vals, table)
     Dict{String,Any}("values" => vals)
+end
+
+# The table's rows as `_Row`s, one per row, holding its columns in order.
+# A table read column by column (every `data(df)` table is `Tables.columns(df)`)
+# is written a column at a time: each row starts as a copy of one row holding
+# the table's keys, so no row hashes a key to insert it or grows, the key
+# strings are made once, and each column is copied by a loop over its own
+# element type (`_set_column!`). Building every row from the table's
+# `NamedTuple` rows instead went through `Pair{Symbol,Any}`s and a fresh key
+# string per value: 32 ms for the 17,289 rows of web-sim's time course, now
+# under 5 ms (snag `data-to-vl-build-e5ba7163`). A table read row by row, or
+# one with no columns, is converted row by row as before.
+function _table_rows(table)
+    Tables.columnaccess(table) || return _rows_by_row(table)
+    cols = Tables.columns(table)
+    names = Tables.columnnames(cols)
+    isempty(names) && return _rows_by_row(table)
+    n = length(Tables.getcolumn(cols, first(names)))
+    template = _Row(string(k) => nothing for k in names)
+    vals = _Row[copy(template) for _ in 1:n]
+    for (key, name) in zip(keys(template), names)
+        _set_column!(vals, key, Tables.getcolumn(cols, name))
+    end
+    vals
+end
+
+_rows_by_row(table) =
+    _Row[_Row(string(k) => _vl_safe(v) for (k, v) in pairs(nt)) for nt in Tables.rowtable(table)]
+
+function _set_column!(rows, key, col)
+    length(col) == length(rows) || throw(DimensionMismatch(
+        "column \"$key\" holds $(length(col)) values, but the table's first column holds $(length(rows))"))
+    for (row, v) in zip(rows, col)
+        row[key] = _vl_safe(v)
+    end
+    rows
 end
 
 """Vega-Lite `size` matching a scalar Makie Scatter `markersize`.
