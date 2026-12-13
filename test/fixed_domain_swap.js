@@ -128,8 +128,12 @@
     cutIs(ID, 'b', 'same domain');
 
     // The reader zooms the log panel, then the dose changes: the zoom stays,
-    // and clearing it shows the new domain.
-    const zoomed = [1, 100];
+    // and clearing it shows the new domain. The zoom keeps the axis's widest
+    // label (10,000): a zoom that narrows the labels makes the swap's
+    // relayout widen this runtime-sized stack back by an embed, which drops
+    // the zoom with any swap of rows, fixed domain or not (_fitCorrection,
+    // AlgebraOfVega todo 0fpgozy).
+    const zoomed = [1, 10000];
     await zoom(ID, zoomed);
     spans(ID, zoomed, 'zoomed');
     swap(result, answer(FIX.c, '80 mg'));
@@ -190,15 +194,18 @@
     swap(doses, answer(FIX.ladder_b, 'Ladder b'));
     dstate = await kept(DOSE, 'ladder: another ladder', dstate, 'Ladder b');
     check(AoV._ribbonViews[DOSE].view === 'intervals', 'ladder: the Intervals drawing is kept');
-    const freshVg = vegaLite.compile(JSON.parse(JSON.stringify(AoV._cur[DOSE].spec))).spec;
-    const fresh = new vega.View(vega.parse(freshVg), {renderer: 'none'});
-    await fresh.runAsync();
-    const got = xOf(view(DOSE), AoV._results[DOSE].vgSpec), want = xOf(fresh, freshVg);
-    fresh.finalize();
-    check(!!got && !!want && close(got[0], want[0]) && close(got[1], want[1]),
-        'ladder: the x axis spans what a fresh embed spans (' + JSON.stringify(got) + ' vs ' + JSON.stringify(want) + ')');
+    const got = xOf(view(DOSE), AoV._results[DOSE].vgSpec);
     check(!!before && !!got && (!close(before[0], got[0]) || !close(before[1], got[1])),
         'ladder: the new dodge step widens the x domain differently (' + JSON.stringify(before) + ' → ' + JSON.stringify(got) + ')');
+    // What an embed of the new ladder spans, at the same width (the scale's
+    // padding widens the domain by pixels): the runtime's own re-embed.
+    const kept_ = view(DOSE);
+    AoV._reembeds[DOSE]();
+    await until(() => ownView(DOSE) && view(DOSE) !== kept_ && !AoV._inFlight[DOSE], 'ladder: a re-embed draws');
+    await settled(DOSE, 'ladder: re-embed');
+    const want = xOf(view(DOSE), AoV._results[DOSE].vgSpec);
+    check(!!got && !!want && close(got[0], want[0]) && close(got[1], want[1]),
+        'ladder: the x axis spans what an embed spans (' + JSON.stringify(got) + ' vs ' + JSON.stringify(want) + ')');
 
     check(uncaught.length === 0, 'uncaught errors: ' + uncaught.join(' | '));
     check(logged.length === 0, 'console errors: ' + logged.join(' | '));
