@@ -1860,9 +1860,10 @@ window.AoV = window.AoV || {
     // the finished answer after them), updates that figure in place, as
     // update_spec does: the drawing, its view and what the reader set on it
     // (zoom and pan, the legend selection, the Ribbons | Intervals choice)
-    // stay, and only the new rows (and the tick values axes list, which
-    // often follow them) are swapped in. The caption, tables and
-    // everything else around the plot come from the new fragment.
+    // stay, and only the new rows (and the tick values axes list and the
+    // domains scales fix, which often follow them) are swapped in. The
+    // caption, tables and everything else around the plot come from the new
+    // fragment.
     //
     // htmx runs a swapped fragment's scripts as it inserts them, before it
     // removes what they replace (HTMXObjects' first part sent ahead removes
@@ -4472,8 +4473,9 @@ window.AoV = window.AoV || {
     // Refresh a plot from a newly lowered spec (`update_spec`), keeping the
     // reader's state. The picker's current channel assignment is re-applied
     // to the new spec. When the result differs from the embedded spec only
-    // in inline data and listed axis tick values, the view's datasets and
-    // tick lists are swapped in place, so zoom/pan,
+    // in inline data, listed axis tick values and fixed two-number scale
+    // domains, the view's datasets, tick lists and domains are swapped in
+    // place, so zoom/pan,
     // legend selection and the canvas survive; any structural change
     // (panels, layers, encodings, size) re-embeds in place.
     updateSpec: function(id, spec, opts) {
@@ -4528,19 +4530,21 @@ window.AoV = window.AoV || {
         return {pristine: pristine, shown: shown, prepared: prepared};
     },
     // Whether `prepared` differs from what plot `id` shows only in its
-    // inline rows and the tick values its axes list, so they can be swapped
-    // into its view. A framed plot's fixed domains come from all its rows,
-    // and a dropped empty legend comes back only on an embed: both re-embed.
+    // inline rows, the tick values its axes list and the two numbers its
+    // scales fix as their domains, so they can be swapped into its view. A
+    // framed plot's fixed domains come from all its rows, and a dropped
+    // empty legend comes back only on an embed: both re-embed.
     _sameStructure: function(id, prepared) {
         var cur = this._cur[id];
         return !!cur && !this._droppedLegends[id] && !this._framed(prepared) && !this._framed(cur.spec) &&
             this._structureKey(prepared) === this._structureKey(cur.spec);
     },
 
-    // A spec's JSON with its inline data rows, its listed tick values and
-    // its interval dodge's step blanked: equal keys mean two specs compile to
-    // the same dataflow, differing only in the rows, in tick lists and in the
-    // dodge step, which the view holds in signals (_bindTicks, _bindDodge).
+    // A spec's JSON with its inline data rows, its listed tick values, its
+    // fixed two-number scale domains and its interval dodge's step blanked:
+    // equal keys mean two specs compile to the same dataflow, differing only
+    // in the rows, in tick lists, in those domains and in the dodge step,
+    // which the view holds in signals (_bindTicks, _bindDomains, _bindDodge).
     _structureKey: function(spec) {
         var self = this, dx = spec && spec._aov && spec._aov.dodgeX;
         var dodged = self._dodgeStep(dx) !== undefined;
@@ -4551,7 +4555,9 @@ window.AoV = window.AoV || {
                 return shape;
             }
             if (k === 'datasets' && v && typeof v === 'object') return Object.keys(v).sort();
-            if (k === 'encoding' && v && typeof v === 'object' && !Array.isArray(v)) return self._ticksBlanked(v);
+            if (k === 'encoding' && v && typeof v === 'object' && !Array.isArray(v)) {
+                return self._domainsBlanked(self._ticksBlanked(v));
+            }
             // The recipe's field, groups and scale stay: with them, the
             // expression depends on the step alone.
             if (dodged && v === dx) return Object.assign({}, v, {span: null});
@@ -4574,6 +4580,23 @@ window.AoV = window.AoV || {
             out[ch] = Object.assign({}, def, {axis: blank});
         });
         return out || enc;
+    },
+    // An encoding whose scales that fix their domain as two numbers are
+    // written without it. The compiled scale holds it in a signal only when
+    // it is continuous (_bindDomains); any other such domain that changed
+    // fails the swap (_swappedDomains), which then re-embeds.
+    _domainsBlanked: function(enc) {
+        var self = this, out = null;
+        Object.keys(enc).forEach(function(ch) {
+            var def = enc[ch], sc = def && typeof def === 'object' ? def.scale : null;
+            if (!sc || typeof sc !== 'object' || !self._twoNumbers(sc.domain)) return;
+            out = out || Object.assign({}, enc);
+            out[ch] = Object.assign({}, def, {scale: Object.assign({}, sc, {domain: null})});
+        });
+        return out || enc;
+    },
+    _twoNumbers: function(d) {
+        return Array.isArray(d) && d.length === 2 && d.every(function(v) { return typeof v === 'number' && isFinite(v); });
     },
     // A tick list written out: numbers, strings, booleans or Vega-Lite
     // DateTime objects, not a list a signal or an expression computes.
@@ -4683,13 +4706,91 @@ window.AoV = window.AoV || {
         return ok ? sets : null;
     },
 
+    // --- Fixed scale domains follow the rows ---
+    // A figure often fixes a scale's domain from its own rows, such as a
+    // clamped log axis cut a number of decades below the highest value it
+    // draws (`scales(Y = (; scale = log10, domain = (lo, hi), clamp = true))`).
+    // Written into the compiled scale, a new domain would make every new
+    // spec with other rows structural: an embed, which resets zoom and the
+    // legend selection and redraws. So each embed holds a continuous scale's
+    // domain of two numbers in a signal of the view (`aov_domain_<scale>`)
+    // that the scale reads, and a swap of rows sets it to the new spec's
+    // domain. The reader's zoom (`domainRaw`) still takes precedence.
+    _DOMAIN_SCALES: ['linear', 'log', 'pow', 'sqrt', 'symlog', 'time', 'utc'],
+    _domainSignal: function(scale) {
+        return 'aov_domain_' + String(scale).replace(/\W/g, '_');
+    },
+    // Whether a compiled scale's domain is one the figure states: a literal
+    // list, or one such list that _bindDomains moved into a signal.
+    _statedDomain: function(d) {
+        return Array.isArray(d) || !!(d && typeof d.signal === 'string' && d.signal.indexOf('aov_domain_') === 0);
+    },
+    // Per scale of a compiled spec, its domains: `raw`, as written, in walk
+    // order, and `fixed`, the two numbers every definition of a continuous
+    // scale of that name writes; null when they differ or a domain is
+    // anything else.
+    _scaleDomains: function(vg) {
+        var self = this, out = {};
+        (function walk(g) {
+            (g.scales || []).forEach(function(s) {
+                var e = out[s.name] = out[s.name] || {raw: [], fixed: undefined};
+                e.raw.push(JSON.stringify(s.domain === undefined ? null : s.domain));
+                var d = self._DOMAIN_SCALES.indexOf(s.type || 'linear') !== -1 && self._twoNumbers(s.domain) ?
+                    s.domain.slice() : null;
+                if (e.fixed === undefined) e.fixed = d;
+                else if (!d || !e.fixed || d[0] !== e.fixed[0] || d[1] !== e.fixed[1]) e.fixed = null;
+            });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg || {});
+        return out;
+    },
+    // At embed (_withLiveRows), after every patch that reads a literal
+    // domain: each such scale holds its domain in a signal it reads.
+    _bindDomains: function(vg) {
+        if (!vg) return vg;
+        var self = this, lists = self._scaleDomains(vg), bound = {};
+        Object.keys(lists).forEach(function(scale) {
+            var d = lists[scale].fixed;
+            if (!d) return;
+            var n = bound[scale] = self._domainSignal(scale);
+            vg.signals = vg.signals || [];
+            vg.signals.push({name: n, value: d});
+        });
+        (function walk(g) {
+            (g.scales || []).forEach(function(s) { if (bound[s.name]) s.domain = {signal: bound[s.name]}; });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg);
+        return vg;
+    },
+    // The new compiled spec `vg`'s fixed domains as a swap into plot `id`'s
+    // view sets them: [signal, value] pairs. null when the view cannot show
+    // them without an embed: a domain its scales hold as written that
+    // changed, or a held domain the new spec does not fix as two numbers.
+    _swappedDomains: function(id, view, vg) {
+        var self = this, lists = self._scaleDomains(vg), sets = [];
+        var held = self._results[id] && self._results[id].vgSpec;
+        var written = held ? self._scaleDomains(held) : {};
+        var has = function(name) { try { view.signal(name); return true; } catch (e) { return false; } };
+        var ok = Object.keys(lists).every(function(scale) {
+            var n = self._domainSignal(scale), d = lists[scale].fixed;
+            if (!has(n)) {
+                return !!written[scale] && JSON.stringify(written[scale].raw) === JSON.stringify(lists[scale].raw);
+            }
+            if (!d) return false;
+            sets.push([n, d]);
+            return true;
+        });
+        return ok ? sets : null;
+    },
+
     // Insert `spec`'s inline datasets into the live view in place of its
-    // current rows, and its listed tick values into the view's tick signals
-    // (_bindTicks). `spec` matches the embedded one up to data rows and tick
-    // lists, so its compiled dataset names are the view's. Returns false (the
-    // caller then re-embeds) when that cannot be established or a legend
-    // would be left with an empty domain (handled by the embed-time legend
-    // drop).
+    // current rows, its listed tick values into the view's tick signals
+    // (_bindTicks) and its fixed domains into the view's domain signals
+    // (_bindDomains). `spec` matches the embedded one up to data rows, tick
+    // lists and those domains, so its compiled dataset names are the view's.
+    // Returns false (the caller then re-embeds) when that cannot be
+    // established or a legend would be left with an empty domain (handled by
+    // the embed-time legend drop).
     _swapData: function(id, view, spec) {
         var vg, self = this, opts = self._embedOpts[id] || {};
         try {
@@ -4702,8 +4803,9 @@ window.AoV = window.AoV || {
             if (typeof opts.patch === 'function') vg = opts.patch(vg);
         } catch (e) { return false; }
         if (self._emptyLegends(vg).length) return false;
-        var ticks = self._swappedTicks(id, view, vg);
-        if (!ticks) return false;
+        var ticks = self._swappedTicks(id, view, vg), domains = self._swappedDomains(id, view, vg);
+        if (!ticks || !domains) return false;
+        ticks = ticks.concat(domains);
         var step = self._dodgeStep(spec._aov && spec._aov.dodgeX);
         if (step !== undefined) {
             try { view.signal(self._DODGE_STEP); } catch (e) { return false; }
@@ -5227,7 +5329,7 @@ window.AoV = window.AoV || {
         }
         (function walk(g, gname, facet) {
             (g.scales || []).forEach(function(s) {
-                if (self._LEGEND_ZOOM_SCALES.indexOf(s.type || 'linear') === -1 || Array.isArray(s.domain)) return;
+                if (self._LEGEND_ZOOM_SCALES.indexOf(s.type || 'linear') === -1 || self._statedDomain(s.domain)) return;
                 if (s.domainRaw && typeof s.domainRaw.signal !== 'string') return;
                 defs[s.name] = {type:s.type || 'linear', group:gname, facet:facet};
             });
@@ -5455,6 +5557,8 @@ window.AoV = window.AoV || {
             if (self._legendClearOn(spec)) self._legendClearPatch(vg, spec);
             if (self._legendZoomOn(spec)) self._legendZoomPatch(vg);
             self._bindTicks(vg);
+            // A framed plot's domains are the frame plan's (_withFrame).
+            if (!self._framed(spec)) self._bindDomains(vg);
             // An embed superseded or disposed while compiling still compiles;
             // it must not re-create the plot's state. An image is drawn
             // whole whatever embed runs meanwhile.
