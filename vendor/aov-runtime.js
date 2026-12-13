@@ -1699,7 +1699,8 @@ window.AoV = window.AoV || {
     // so a plain run keeps the layout of the rows it was embedded with. A
     // plot that starts empty has no axis labels then, and its axis titles
     // and the labels new rows bring end up outside the canvas. Only data
-    // changes lay out again; pan and zoom keep the plot in place.
+    // changes lay out again, and a cleared zoom (_relayoutOnZoomClear);
+    // pan and zoom keep the plot in place.
     _runRelayout: function(view) {
         view.resize().run();
     },
@@ -1710,12 +1711,14 @@ window.AoV = window.AoV || {
     // embed only a relayout does, and the overshoot is corrected as a first
     // paint's is, once for each data change that brings it. A correction
     // of the plot's width is applied to the mounted view (its width
-    // signal), so a data change keeps the view, its canvas and its zoom:
+    // signals), so a data change keeps the view, its canvas and its zoom:
     // a keyed removal whose axis labels come out a few pixels wider no
-    // longer rebuilds the plot. Only a wrap count, or a composition whose
-    // width has no single signal, re-embeds. The resize that in-place
-    // correction causes is checked as a corrected regime's, so the width
-    // can only keep shrinking towards the readable minimum, never swing.
+    // longer rebuilds the plot, and neither does a swap of a stack's rows
+    // under a zoom that narrowed its labels (todo 0fpgozy). Only a wrap
+    // count, a legend's columns, or a plot whose width no signal holds,
+    // re-embeds. The resize that in-place correction causes is checked as
+    // a corrected regime's, so the width can only keep shrinking towards
+    // the readable minimum, never swing.
     _refitOnRelayout: function(id, view, reembed) {
         var self = this;
         if (!(self._computedWidths || {})[id]) return;
@@ -1725,27 +1728,87 @@ window.AoV = window.AoV || {
             if (!applying && self._correctedRegime) delete self._correctedRegime[id];
             // A legend's columns are compiled into the spec: no signal holds them.
             self._fitCorrection(id, function(budget, legends) {
-                var sig = !legends && self._widthSignal(id, view);
-                if (!sig) return reembed(budget);
-                self._computedWidths[id].width = self._corrections[id].width;
+                var sigs = !legends && self._widthSignals(id, view);
+                if (!sigs) return reembed(budget);
+                var width = self._corrections[id].width;
+                self._computedWidths[id].width = width;
                 applying = true;
-                view.signal(sig, self._corrections[id].width);
+                sigs.forEach(function(sig) { view.signal(sig, width); });
                 view.resize().runAsync().then(function() { applying = false; }, function() { applying = false; });
             });
         });
     },
 
-    // The view signal holding the width a fit correction sets, when the
-    // correction is a width (not a wrap count) and one signal holds it: a
-    // single or layered plot's `width`, a facet's `child_width`.
-    _widthSignal: function(id, view) {
+    // The view signals holding the width a fit correction sets, when the
+    // correction is a width (not a wrap count) and signals hold it: a
+    // single or layered plot's `width`, a facet's `child_width`, and the
+    // panel width of a composition (_panelWidthSignals). Null otherwise.
+    _widthSignals: function(id, view) {
         var info = (this._computedWidths || {})[id], corr = (this._corrections || {})[id];
         if (!info || !corr || corr.width === undefined || corr.regime !== info.regime) return null;
         // A plot with an aspect changes its height with its width.
         if (this._aspectRatio(id, (this._cur[id] || {}).spec)) return null;
         var sig = {top: 'width', facet: 'child_width', inner: 'child_width', encfacet: 'child_width'}[info.kind];
-        if (!sig) return null;
-        try { return typeof view.signal(sig) === 'number' ? sig : null; } catch (e) { return null; }
+        var sigs = sig ? [sig] : this._panelWidthSignals((this._results[id] || {}).vgSpec);
+        if (!sigs || !sigs.length) return null;
+        try {
+            return sigs.every(function(s) { return typeof view.signal(s) === 'number'; }) ? sigs : null;
+        } catch (e) { return null; }
+    },
+
+    // The signals a composition's panels read their width from, one per
+    // panel at most: the runtime writes every panel of a `vconcat` stack,
+    // a per-panel-Y wrap (`concat`) or a per-column-Y `hconcat` the same
+    // width (_applyResponsiveWidth), and Vega-Lite compiles equal widths to
+    // one signal, `width` for a stack and `childWidth` for a wrap, and a
+    // column's facet to its own `concat_<k>_child_width`. Null when a panel
+    // reads its width from anywhere else, such as a number.
+    _panelWidthSignals: function(vgSpec) {
+        var marks = (vgSpec && vgSpec.marks) || [], top = {}, out = [];
+        ((vgSpec && vgSpec.signals) || []).forEach(function(s) { top[s.name] = true; });
+        var panels = marks.filter(function(m) { return m.type === 'group' && /^concat_\d+_group$/.test(m.name || ''); });
+        if (!panels.length) return null;
+        for (var i = 0; i < panels.length; i++) {
+            var w = panels[i].encode && panels[i].encode.update && panels[i].encode.update.width;
+            var cell = panels[i].name.replace(/_group$/, '_child_width');
+            var sig = w && typeof w.signal === 'string' && /^[A-Za-z_$][\w$]*$/.test(w.signal) ? w.signal :
+                !w && top[cell] ? cell : null;
+            if (!sig) return null;
+            if (out.indexOf(sig) === -1) out.push(sig);
+        }
+        return out;
+    },
+
+    // A data change under a zoom lays the plot out for the zoomed axis
+    // labels (_runRelayout), and clearing the zoom brings the full labels
+    // back without a relayout: on a figure whose zoom narrowed its labels,
+    // the y title then stood 14 px past the drawing's left edge until the
+    // next data change. So the plot is laid out again when the reader
+    // clears the last of its zoom selections (`grid`, `grid_p<k>`). A plot
+    // last laid out unzoomed keeps its layout: the relayout changes
+    // nothing. A facet whose cells zoom alone (_facetCellZoom) keeps its
+    // top-level selections empty and is not covered.
+    _relayoutOnZoomClear: function(id, view, vgSpec) {
+        var self = this;
+        var names = ((vgSpec && vgSpec.signals) || []).map(function(s) { return s.name; })
+            .filter(function(n) { return self._isZoomSignal(n); });
+        if (!names.length) return;
+        var zoomed = function() {
+            return names.some(function(n) {
+                var v;
+                try { v = view.signal(n); } catch (e) { return false; }
+                return !!v && typeof v === 'object' && Object.keys(v).some(function(f) {
+                    return Array.isArray(v[f]) && v[f].length > 0;
+                });
+            });
+        };
+        var was = zoomed();
+        var heard = function() {
+            var now = zoomed();
+            if (was && !now) view.runAfter(function(v) { if (self.views[id] === v) self._runRelayout(v); });
+            was = now;
+        };
+        names.forEach(function(n) { view.addSignalListener(n, heard); });
     },
 
     // ggplot-style "broadcast across all facet panels" pass.
@@ -2988,6 +3051,7 @@ window.AoV = window.AoV || {
                 if (self._embedTok[id] === tok && !self._fitAspect(id, view, function(budget) { doEmbed(budget); }))
                     self._fitCorrection(id, function(budget) { doEmbed(budget); });
                 self._refitOnRelayout(id, view, function(budget) { doEmbed(budget); });
+                self._relayoutOnZoomClear(id, view, result.vgSpec);
                 self._watchScrollFrame(id);
                 self._syncCsvEntries(id);
                 return result;
