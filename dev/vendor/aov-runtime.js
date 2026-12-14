@@ -1705,38 +1705,63 @@ window.AoV = window.AoV || {
         view.resize().run();
     },
 
-    // The relayout of a JS-sized plot can widen its chrome past the budget
-    // it was sized for (an empty first paint has no axis labels). Vega calls
-    // a view's resize listeners when it resizes the canvas, which after the
-    // embed only a relayout does, and the overshoot is corrected as a first
-    // paint's is, once for each data change that brings it. A correction
-    // of the plot's width is applied to the mounted view (its width
-    // signals), so a data change keeps the view, its canvas and its zoom:
-    // a keyed removal whose axis labels come out a few pixels wider no
-    // longer rebuilds the plot, and neither does a swap of a stack's rows
-    // under a zoom that narrowed its labels (todo 0fpgozy). Only a wrap
-    // count, a legend's columns, or a plot whose width no signal holds,
-    // re-embeds. The resize that in-place correction causes is checked as
-    // a corrected regime's, so the width can only keep shrinking towards
-    // the readable minimum, never swing.
-    _refitOnRelayout: function(id, view, reembed) {
+    // A JS-sized plot's chrome (axis labels, titles, legends) can overshoot
+    // the budget it was sized for — on first paint, after a data relayout
+    // (an empty first paint has no axis labels), or after clearing a zoom.
+    // Whenever the correction is a width held in view signals
+    // (_widthSignals), apply it in place on the mounted view instead of
+    // re-embedding: a fresh embed of a stack or facet runs vegaEmbed once
+    // and keeps its single canvas, and a data change keeps the view, its
+    // canvas and its zoom (todo 0fpgozy). Only a wrap count, a legend's
+    // columns, a layout remedy, an aspect ratio, or a plot whose width no
+    // signal holds re-embeds. Follow-up passes run after `runAsync` settles
+    // (so a zero-gain shrink whose canvas size did not move still reaches
+    // its remedy or restores its width), while Vega's resize listener
+    // triggers a fresh pass on a later data relayout. Returns the initial
+    // fit runner (or null when the plot is not runtime-sized).
+    _refitOnRelayout: function(id, view, reembed, tok, gen) {
         var self = this;
-        if (!(self._computedWidths || {})[id]) return;
+        if (!(self._computedWidths || {})[id]) return null;
         var applying = false;
-        view.addResizeListener(function() {
-            if (self.views[id] !== view) return;
-            if (!applying && self._correctedRegime) delete self._correctedRegime[id];
-            // A legend's columns are compiled into the spec: no signal holds them.
+        var passes = 0;
+        var live = function() {
+            return self.views[id] === view &&
+                (!gen || self._gens[id] === gen) &&
+                (!tok || self._embedTok[id] === tok);
+        };
+        var run = function() {
+            if (!live()) return null;
+            var pending = null;
+            // A legend's columns or a layout remedy are compiled into the
+            // spec (`legends` is true): no signal holds them.
             self._fitCorrection(id, function(budget, legends) {
-                var sigs = !legends && self._widthSignals(id, view);
-                if (!sigs) return reembed(budget);
+                var sigs = !legends && passes < 20 && self._widthSignals(id, view);
+                if (!sigs) { reembed(budget); return; }
                 var width = self._corrections[id].width;
                 self._computedWidths[id].width = width;
                 applying = true;
+                passes++;
                 sigs.forEach(function(sig) { view.signal(sig, width); });
-                view.resize().runAsync().then(function() { applying = false; }, function() { applying = false; });
+                pending = view.resize().runAsync().then(function() {
+                    applying = false;
+                    if (!live()) return;
+                    self._keepDrawingSize(self._elOf(id));
+                    return run();
+                }, function(err) {
+                    applying = false;
+                    if (live()) throw err;
+                });
             });
+            return pending;
+        };
+        view.addResizeListener(function() {
+            if (applying || !live()) return;
+            if (self._correctedRegime) delete self._correctedRegime[id];
+            passes = 0;
+            var p = run();
+            if (p) p.catch(function(err) { (self._console || console).error.call(console, '[' + id + ']', err); });
         });
+        return function() { passes = 0; return run(); };
     },
 
     // The view signals holding the width a fit correction sets, when the
@@ -3012,8 +3037,8 @@ window.AoV = window.AoV || {
             try { embedded = vegaEmbed('#' + id, s, self._withViewLog(id, self._withLiveRows(id, embedOpts, gen, s))); }
             catch (err) { settle(); throw err; }
             return Promise.resolve(embedded).then(function(result) {
-                settle();
                 if (self._gens[id] !== gen || self._embedTok[id] !== tok) {
+                    settle();
                     result.finalize();
                     // Disposed while in flight, and no newer embed owns the
                     // element: this embed's drawing stays, so release it as
@@ -3045,17 +3070,37 @@ window.AoV = window.AoV || {
                 delete self._pending[id];
                 pending.forEach(function(fn) { fn(view); });
                 // Bounded correction passes for JS-sized specs whose
-                // rendered chrome overshoots the computed budget. Not for an
-                // embed a newer spec has superseded before it resolved: its
-                // correction would describe the old chrome and be read by
-                // the newer spec's first render.
-                if (self._embedTok[id] === tok && !self._fitAspect(id, view, function(budget) { doEmbed(budget); }))
-                    self._fitCorrection(id, function(budget) { doEmbed(budget); });
-                self._refitOnRelayout(id, view, function(budget) { doEmbed(budget); });
+                // rendered chrome overshoots the computed budget. Pure-width
+                // corrections adjust the mounted view in place via
+                // _refitOnRelayout so fresh embeds draw one canvas instead
+                // of running vegaEmbed twice; compiled layout remedies still
+                // re-embed. Not for an embed a newer spec has superseded
+                // before it resolved: its correction would describe the old
+                // chrome and be read by the newer spec's first render.
+                var refit = self._refitOnRelayout(id, view, function(budget) { doEmbed(budget); }, tok, gen);
                 self._relayoutOnZoomClear(id, view, result.vgSpec);
-                self._watchScrollFrame(id);
-                self._syncCsvEntries(id);
-                return result;
+                var fitted = null;
+                if (self._gens[id] === gen && self._embedTok[id] === tok && !self._fitAspect(id, view, function(budget) { doEmbed(budget); })) {
+                    fitted = refit ? refit() : (self._fitCorrection(id, function(budget) { doEmbed(budget); }), null);
+                }
+                var finish = function() {
+                    settle();
+                    if (self.views[id] === view && self._gens[id] === gen && self._embedTok[id] === tok) {
+                        var curEl = self._elOf(id);
+                        self._keepDrawingSize(curEl);
+                        var reset = curEl && curEl.querySelector('.aov-zoom-reset');
+                        if (reset) {
+                            var o = view.origin(), pad = view.padding();
+                            reset.style.left = (o[0] + pad.left + 6) + 'px';
+                            reset.style.top = (o[1] + pad.top + 6) + 'px';
+                        }
+                        self._watchScrollFrame(id);
+                        self._syncCsvEntries(id);
+                    }
+                    return result;
+                };
+                if (!fitted) return finish();
+                return fitted.then(finish, function(err) { settle(); throw err; });
             }).catch(function(err) { settle(); throw err; });
         };
 
