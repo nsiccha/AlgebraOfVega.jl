@@ -115,9 +115,9 @@ window.AOV_EMBEDS = {};
     swap(result, answer(FIX.a, '60 mg'));
     let state = await settled(ID, 'stack: first render');
     check(fit(ID).kind === 'vconcat', 'stack: the runtime sizes it as a stack (' + fit(ID).kind + ')');
-    // The first paint overshot its column and was corrected, by an embed.
-    check(fit(ID).width < fit(ID).computed && state.embeds === 2,
-        'stack: first render: corrected once (' + fit(ID).computed + ' → ' + fit(ID).width + ' px, ' + state.embeds + ' embeds)');
+    // The first paint overshot its column and was corrected in place, with one embed.
+    check(fit(ID).width < fit(ID).computed && state.embeds === 1,
+        'stack: first render: corrected in place (' + fit(ID).computed + ' → ' + fit(ID).width + ' px, ' + state.embeds + ' embeds)');
     fits(ID, 'stack: first render');
     const unzoomedWidth = state.width;
 

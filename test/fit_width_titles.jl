@@ -38,13 +38,26 @@ using TestItemRunner
     floor_plot = html(vdraw(unbroken * config(config=(; header=(; labelFontSize=80, labelLimit=0)));
         id="ft-floor", height=120))
     probe = """<script>window.fitTitleEmbeds = {};
+        window.fitTitleWidths = {};
         const originalEmbed = window.vegaEmbed;
         window.vegaEmbed = function(selector, spec, opts) {
             const id = selector.slice(1);
-            const widths = fitTitleEmbeds[id] = fitTitleEmbeds[id] || [];
+            const embeds = fitTitleEmbeds[id] = fitTitleEmbeds[id] || [];
+            const widths = fitTitleWidths[id] = fitTitleWidths[id] || [];
+            embeds.push(spec.spec.width);
             widths.push(spec.spec.width);
-            if (widths.length > 20) throw new Error(id + ': fit did not converge');
-            return originalEmbed(selector, spec, opts);
+            if (embeds.length > 20 || widths.length > 40) throw new Error(id + ': fit did not converge');
+            return Promise.resolve(originalEmbed(selector, spec, opts)).then(result => {
+                const origSignal = result.view.signal.bind(result.view);
+                result.view.signal = function(name, value) {
+                    if (name === 'child_width' && arguments.length >= 2 && typeof value === 'number') {
+                        widths.push(value);
+                        if (widths.length > 40) throw new Error(id + ': fit did not converge');
+                    }
+                    return origSignal.apply(this, arguments);
+                };
+                return result;
+            });
         };</script>"""
     mktempdir(prefix="kb-fit-titles-") do dir
         HTMXObjects.copy_vendorfiles(dir; packages=(:pico,), runtime=false)

@@ -34,9 +34,11 @@
     try {
         await settle('ft-cached'); await settle('ft-floor');
         fitted('cached');
-        const initial = fitTitleEmbeds['ft-cached'];
-        check(initial.length >= 3 && initial.length <= 6, 'cached: expected a measured correction after the first, got ' + initial);
-        check(initial.every((w, i) => !i || w < initial[i - 1]), 'cached: corrections did not strictly shrink: ' + initial);
+        const initialEmbeds = fitTitleEmbeds['ft-cached'];
+        const initialWidths = fitTitleWidths['ft-cached'];
+        check(initialEmbeds.length === 1, 'cached: expected a single embed with in-place width correction, got ' + initialEmbeds);
+        check(initialWidths.length >= 3 && initialWidths.length <= 6, 'cached: expected a measured correction after the first, got ' + initialWidths);
+        check(initialWidths.every((w, i) => !i || w < initialWidths[i - 1]), 'cached: corrections did not strictly shrink: ' + initialWidths);
         const floor = AoV._computedWidths['ft-floor'], el = document.getElementById('ft-floor');
         // Narrowing the one column no longer narrows a figure whose header
         // alone is wider than the frame: its plot keeps the width it had,
@@ -64,12 +66,14 @@
         document.querySelector('[data-aov-ribbon-view-for="ft-cached"][data-view="intervals"]').click();
         await settle('ft-cached');
         fitted('intervals');
-        const widths = fitTitleEmbeds['ft-cached'], count = widths.length;
-        const lastWidth = widths[count - 1];
+        const embeds = fitTitleEmbeds['ft-cached'], count = embeds.length;
+        const widths = fitTitleWidths['ft-cached'], widthCount = widths.length;
+        const settledWidth = AoV._computedWidths['ft-cached'].width;
         AoV._resizeReembed('ft-cached');
         await settle('ft-cached');
-        check(widths.length === count + 1, 'unchanged resize restarted the correction sequence');
-        check(widths[widths.length - 1] === lastWidth, 'unchanged resize changed the settled cell width');
+        check(embeds.length === count + 1 && widths.length === widthCount + 1, 'unchanged resize restarted the correction sequence');
+        check(embeds[embeds.length - 1] === settledWidth && AoV._computedWidths['ft-cached'].width === settledWidth,
+            'unchanged resize changed the settled cell width');
     } catch (error) {
         failures.push(error.stack || String(error));
     }

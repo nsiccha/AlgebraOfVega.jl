@@ -330,7 +330,7 @@
         check(m.legends[0] === 'right', 'resized 980: legend at ' + m.legends);
         m = await resize(281);
         check(m.legends[0] === 'top' && !m.scrolls, 'resized 281: legend at ' + m.legends);
-        check(embeds === 2, 'resized 281: ' + embeds + ' embeds; the layout kept for its budget');
+        check(embeds === 1, 'resized 281: ' + embeds + ' embeds; the layout kept for its budget');
         m = await resize(311);
         check(m.legends[0] === 'top' && !m.scrolls, 'resized 311: legend at ' + m.legends);
         // The same for a key moved above a plot that still fit beside it.
