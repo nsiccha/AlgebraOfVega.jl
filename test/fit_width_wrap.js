@@ -102,9 +102,11 @@
             document.getElementById('column-' + id).style.width = room + 'px';
             AoV._resizeReembed(id); await settle(id); inspect(id, 'resize ' + room);
         }
-        const previous = wrapFits[id].length, last = JSON.stringify(wrapFits[id].at(-1));
+        const previous = wrapFits[id].length;
+        const settled = JSON.stringify({cols: AoV._computedWidths[id].nCols, width: AoV._computedWidths[id].width});
         AoV._resizeReembed(id); await settle(id);
-        check(wrapFits[id].length === previous + 1 && JSON.stringify(wrapFits[id].at(-1)) === last,
+        check(wrapFits[id].length === previous + 1 && JSON.stringify(wrapFits[id].at(-1)) === settled &&
+            JSON.stringify({cols: AoV._computedWidths[id].nCols, width: AoV._computedWidths[id].width}) === settled,
             'unchanged width lost its settled columns or restarted correction');
     } catch (error) { failures.push(error.stack || String(error)); }
     const result = document.createElement('pre');
