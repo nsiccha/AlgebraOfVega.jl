@@ -61,6 +61,11 @@
                         view = AoV.views[container.id];
                     }
                     check(!!view, container.id + ': embed failed');
+                    if (name === 'titled') {
+                        const titles = [...container.querySelectorAll('.role-legend-title text')];
+                        check(titles.length === 1 && titles[0].textContent === 'Cohort',
+                            container.id + ': missing scale label on the selectable legend');
+                    }
                     const before = marks(view);
                     check(before.some(m => m.group === 'A') && before.some(m => m.group === 'B'),
                         container.id + ': initial series missing');

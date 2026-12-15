@@ -1,5 +1,5 @@
 // Render the emitted specs with the shipped Vega versions. Inspect scenegraph
-// axis text and evaluated mark tooltips, not just the input encoding titles.
+// axis and legend text and evaluated mark tooltips.
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
@@ -14,14 +14,16 @@ for (const name of ['vega.min.js', 'vega-lite.min.js']) {
         const view = new ctx.vega.View(ctx.vega.parse(ctx.vegaLite.compile(spec).spec), {renderer: 'none'});
         try {
             await view.runAsync();
-            const axis_titles = [], tooltips = [];
+            const axis_titles = [], legend_titles = [], legend_labels = [], tooltips = [];
             function walk(item) {
                 if (item.mark?.role === 'axis-title') axis_titles.push(item.text);
+                if (item.mark?.role === 'legend-title') legend_titles.push(item.text);
+                if (item.mark?.role === 'legend-label') legend_labels.push(item.text);
                 if (item.mark?.marktype === 'rect' && item.tooltip) tooltips.push(item.tooltip);
                 for (const child of item.items || []) walk(child);
             }
             walk(view.scenegraph().root);
-            results.push({axis_titles, tooltips});
+            results.push({axis_titles, legend_titles, legend_labels, tooltips});
         } finally {
             view.finalize();
         }

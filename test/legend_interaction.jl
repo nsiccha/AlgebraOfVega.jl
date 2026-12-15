@@ -10,6 +10,7 @@ using TestItemRunner
     base = data(rows) * mapping(:x, :y; color=:group)
     fixtures = Dict(
         "single" => base * visual(Scatter),
+        "titled" => base * visual(Scatter) * config(scales=scales(Color=(; label="Cohort"))),
         "layered" => base * (visual(Scatter) + visual(Lines)),
         "translucent" => base * (visual(Scatter) + visual(Lines; opacity=0.2)),
         "facet" => data(rows) * mapping(:x, :y; color=:group, col=:panel) *

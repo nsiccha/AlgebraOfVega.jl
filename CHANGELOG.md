@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.161
+
+- **A `Color`, `Marker` or `LineStyle` scale's `label` titles its legend on
+  the Vega-Lite path.** For example, `scales(Color=(; label="Cohort"))`
+  replaces the mapping's title on a categorical legend or a continuous
+  colour bar. Use `label=""` to hide the title and keep the entries.
+  When colour and marker or line style map the same column, matching
+  titles share one legend and different titles draw separate legends.
+  Previously `vdraw`, `to_vegalite` and `vsave` warned and ignored these labels.
+
 ## 0.2.160
 
 - **Move directly to a mark beneath an open tooltip.** The default Vega
