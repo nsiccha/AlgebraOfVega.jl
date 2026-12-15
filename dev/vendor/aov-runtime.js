@@ -5796,13 +5796,15 @@ window.AoV = window.AoV || {
             Math.abs(event.clientY - press[1]) > this._CLICK_SLOP)) return false;
         var item = event.item;
         if (!item || !item.mark || item.mark.marktype === 'group') return true;
-        if (!item.isVoronoi) return !item.datum;
-        // The overlay's datum is the nearest point's scenegraph item, its
-        // bounds in the coordinates of its group.
-        var point = item.datum, group = point && point.mark && point.mark.group;
-        if (!point || !point.bounds || !group || !event.vega.xy) return true;
+        return item.isVoronoi ? !this._overlayPoint(event) : !item.datum;
+    },
+    // A nearest-point overlay covers the plot. Only count a hit inside
+    // the point's own bounds, in the coordinates of its group.
+    _overlayPoint: function(event) {
+        var point = event.item.datum, group = point && point.mark && point.mark.group;
+        if (!point || !point.bounds || !group || !event.vega || !event.vega.xy) return null;
         var xy = event.vega.xy(group);
-        return !point.bounds.contains(xy[0], xy[1]);
+        return point.bounds.contains(xy[0], xy[1]) ? point : null;
     },
     _registerLegendClear: function() {
         if (this._legendClearRegistered || typeof vega === 'undefined' || !vega.expressionFunction) return;
@@ -8258,7 +8260,8 @@ window.AoV = window.AoV || {
     //   `142 (138–148)`, all three rounded at the second significant digit of
     //   the interval's width;
     // - a line or a single point as its value, to four significant digits;
-    // - a cloud of points at one x (single runs) is left out.
+    // - a cloud of points at one x (single runs) is left out except for
+    //   the point under the pointer, shown first in its panel.
     // A layer drawn with `visual(...; inspectable=false)` (marks styled
     // `aov-passive`) is left out, as Makie's DataInspector skips such a
     // plot: a `Band` from 0 to a line's value is a wash under that line, not
@@ -8522,8 +8525,20 @@ window.AoV = window.AoV || {
             items = scope ? this._readoutItems(st.plan, scope) : [];
         }
         if (!items.length) { this._readoutHide(id, true); return; }
+        // Vega has already picked the mark on this pointermove. Match the
+        // exact item in this panel's inspectable layers, even if a nearby
+        // line sample is closer in x. These records live for one move only.
+        var hit = ev.item && ev.item.isVoronoi ? this._overlayPoint(ev) : ev.item;
         var best = items[0];
-        items.forEach(function(c) { if (Math.abs(c.x - px) < Math.abs(best.x - px)) best = c; });
+        for (var i = 0; i < items.length; i++) {
+            var c = items[i];
+            if (c.item === hit && hit.mark.marktype === 'symbol' && !c.unit.y2) {
+                c.hovered = true;
+                best = c;
+                break;
+            }
+            if (Math.abs(c.x - px) < Math.abs(best.x - px)) best = c;
+        }
         this._readoutShow(id, view, f, scope, items.filter(function(c) { return c.value === best.value; }), items, true);
     },
     // Show the x a link-group member announced: the first panel that has it.
@@ -8610,6 +8625,7 @@ window.AoV = window.AoV || {
             }
             rows.forEach(function(r) { list.push(r); });
         });
+        var point = null;
         list.forEach(function(s) {
             // The series' colour: a line's or rule's stroke, an area's or
             // bar's fill, else a point's (never the white of a median dot).
@@ -8620,6 +8636,8 @@ window.AoV = window.AoV || {
                         (it.fill && !/^(#fff(fff)?|white)$/i.test(it.fill) ? it.fill : it.stroke);
                     if (rank === undefined) rank = 2;
                     if (col && (s.rank === undefined || rank < s.rank)) { s.colour = col; s.rank = rank; }
+                    if (c.hovered) point = {row: s, value: +c.datum[c.unit.y], colour: col, tooltip: it.tooltip,
+                        name: c.unit.color ? String(c.datum[c.unit.color]) : s.name, single: s.units[k].length === 1};
                 });
             });
         });
@@ -8644,10 +8662,25 @@ window.AoV = window.AoV || {
             }, this);
             if (s.median === null && s.single.length) s.median = s.single[0];
         }, this);
+        list = list.filter(function(s) { return s.median !== null || s.lo !== null; });
+        // With no comparison to show, keep the point's full tooltip if it has one.
+        if (point && (list.length || !point.tooltip)) {
+            // Promote a point already shown (including its own interval).
+            // A single run from a cloud gets its own row, never the fit's
+            // interval, even when both layers use the same y field.
+            var row = point.row;
+            if (!point.single || row.median !== point.value) {
+                row = {name: row.name, panel: row.panel, colour: point.colour, median: point.value, lo: null, hi: null};
+                list.push(row);
+            }
+            if (row.name !== point.name) row.name = point.name + ' · ' + row.name;
+            row.hovered = true;
+        }
         var domain = [];
         try { domain = view.scale('color').domain().map(String); } catch (e) { domain = []; }
-        return list.filter(function(s) { return s.median !== null || s.lo !== null; }).sort(function(a, b) {
+        return list.sort(function(a, b) {
             if (a.panel !== b.panel) return a.panel - b.panel;
+            if (a.hovered !== b.hovered) return a.hovered ? -1 : 1;
             var ia = domain.indexOf(a.name), ib = domain.indexOf(b.name);
             if ((ia < 0) !== (ib < 0)) return ia < 0 ? 1 : -1;
             return ia !== ib ? ia - ib : a.first - b.first;
@@ -8820,6 +8853,7 @@ window.AoV = window.AoV || {
             g.rows.forEach(function(s) {
                 var row = document.createElement('div');
                 row.style.whiteSpace = 'nowrap';
+                if (s.hovered) row.style.fontWeight = '600';
                 if (headed) row.style.paddingLeft = '0.9em';
                 var sw = document.createElement('span');
                 sw.style.cssText = 'display:inline-block;width:0.6em;height:0.6em;border-radius:50%;margin-right:0.4em;' +
