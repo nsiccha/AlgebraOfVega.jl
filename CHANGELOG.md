@@ -15,6 +15,28 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.154
+
+- **Every tooltip row is shown, also when two rows share a title.** A
+  tooltip whose rows have the same title, such as a status and a share both
+  headed `Progress (%)` in
+  `config(encoding=Dict(:tooltip => [Dict("field" => "status", "title" => "Progress (%)"),
+  Dict("field" => "progress", "title" => "Progress (%)")]))`, or an automatic
+  tooltip whose mapping labels coincide (`mapping(:x => "Value", :y => "Value")`),
+  now lists every row under its own title. Before, Vega-Lite kept only the
+  first row of each title, without a warning, because it keys the compiled
+  tooltip by title; the mark's accessible description lost the row too.
+  AoV now ends each repeated title in one more WORD JOINER (U+2060) than the
+  row before it with that title. A browser draws that character as nothing,
+  so the titles read as written while their keys differ. `to_vegalite` does
+  this (so `vdraw`, `to_node`, `with_plot_caption` and `to_html` do), bare
+  `to_html` also does it to a hand-written Vega-Lite Dict, and the browser
+  runtime does it to the rows it writes (a picker remap) and to a
+  hand-written spec it draws. Code that reads
+  `encoding.tooltip` titles or a hovered item's `tooltip` keys sees those
+  marks on the repeated rows only; a title read with them removed is the
+  title as written.
+
 ## 0.2.153
 
 - **A zoomed figure the runtime sizes to its column keeps its view and zoom

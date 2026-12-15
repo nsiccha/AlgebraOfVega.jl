@@ -3485,11 +3485,36 @@ end
 # Vega-Lite Dict is the caller's spec, and AoV adds no default to it. The wrap
 # default follows every authored count (`config(columns=…)`, a positional
 # `scales(Layout=…)`), so it only fills a count nobody set.
-_finish_vegalite!(spec, ::Dict) = _apply_axis_category_labels!(spec)
+_finish_vegalite!(spec, ::Dict) = _apply_tooltip_titles!(_apply_axis_category_labels!(spec))
 # A stroke that paints what its fill paints is tied to the fill's scale last, once
 # the views are laid out as they compile (`_tie_paint_scales!`, src/paint_scales.jl).
-_finish_vegalite!(spec, v) = _each_ribbon_view!(_tie_paint_scales!, _name_tables!(_record_summary!(_each_ribbon_view!(s -> _apply_single_axis_titles!(_apply_panel_labels!(s, v), v),
-    _each_ribbon_view!(_apply_axis_defaults!, _finish_ribbon_views!(_each_ribbon_view!(_apply_finish_defaults!, spec)))), v)))
+# Repeated tooltip titles are told apart after every pass that writes a row.
+_finish_vegalite!(spec, v) = _each_ribbon_view!(_apply_tooltip_titles!, _each_ribbon_view!(_tie_paint_scales!, _name_tables!(_record_summary!(_each_ribbon_view!(s -> _apply_single_axis_titles!(_apply_panel_labels!(s, v), v),
+    _each_ribbon_view!(_apply_axis_defaults!, _finish_ribbon_views!(_each_ribbon_view!(_apply_finish_defaults!, spec)))), v))))
+# Each tooltip list of a spec tree with its repeated titles told apart, so
+# every row is shown (`_distinct_tooltip_titles`, src/vl_helpers.jl).
+_apply_tooltip_titles!(spec) = spec
+function _apply_tooltip_titles!(spec::Dict)
+    _each_encoded(spec) do node, _
+        enc = node["encoding"]
+        enc isa AbstractDict || return
+        tt = get(enc, "tooltip", nothing)
+        tt isa AbstractVector || return
+        distinct = _distinct_tooltip_titles(tt)
+        distinct === tt || (enc["tooltip"] = distinct)
+    end
+    spec
+end
+# Whether a tooltip list of `spec` repeats a title (`_apply_tooltip_titles!` would change it).
+function _repeats_tooltip_titles(spec::Dict)
+    found = false
+    _each_encoded(spec) do node, _
+        enc = node["encoding"]
+        tt = enc isa AbstractDict ? get(enc, "tooltip", nothing) : nothing
+        found |= tt isa AbstractVector && _distinct_tooltip_titles(tt) !== tt
+    end
+    found
+end
 # Log tick values and tick counts, again once a ribbon's interval drawing is
 # built (it gets x encodings of its own); every pass keeps what is set.
 _apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))

@@ -2984,7 +2984,7 @@ window.AoV = window.AoV || {
         // plot's sizing record and its theme key as they were.
         var build = function(budget, plan, look) {
             var widths = self._computedWidths || {}, sized = widths[id], unmeasured = self._unmeasured[id];
-            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget))))))));
+            var s = self._distinctTooltips(self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget)))))))));
             if (look) {
                 if (sized === undefined) delete widths[id]; else widths[id] = sized;
                 if (unmeasured === undefined) delete self._unmeasured[id]; else self._unmeasured[id] = unmeasured;
@@ -6498,17 +6498,84 @@ window.AoV = window.AoV || {
         if (!renames.length) return value;
         var out = {};
         Object.keys(value).forEach(function(k) {
-            var nk = k;
+            // A row told apart from an earlier one of its title
+            // (_distinctTooltips) is renamed as that title, and stays apart.
+            var plain = self._plainTooltipTitle(k), mark = k.slice(plain.length), nk = k;
             for (var i = 0; i < renames.length; i++) {
                 var from = renames[i][0], to = renames[i][1];
-                if (k === from) { nk = to; break; }
-                if (k.indexOf(from + ': ') === 0) { nk = to + k.slice(from.length); break; }
+                if (plain === from) { nk = to + mark; break; }
+                if (plain.indexOf(from + ': ') === 0) { nk = to + plain.slice(from.length) + mark; break; }
             }
-            // A row whose new name another row already has keeps its own.
-            if (nk !== k && (nk in value || nk in out)) nk = k;
+            // A row whose new name another row already has is shown under it
+            // too, told apart as _distinctTooltips does.
+            while (nk !== k && (nk in value || nk in out)) nk += self._TOOLTIP_KEY_MARK;
             out[nk] = value[k];
         });
         return out;
+    },
+    // Every tooltip row is shown, also when two rows share a title. Vega-Lite
+    // compiles a tooltip to one object keyed by the rows' titles, and of two
+    // rows titled alike it keeps only the first (snag
+    // `tooltip-rows-wit-3d907aff`), so a repeated title gets one more WORD
+    // JOINER (U+2060) than the row before it with that title: the key
+    // differs, and the title reads the same, since a browser draws the
+    // character as nothing. AoV's lowering does this to every spec it
+    // writes; this does it to the rows the runtime writes (a picker remap)
+    // and to a hand-written spec, on the copy an embed draws. LOCKSTEP:
+    // `_TOOLTIP_KEY_MARK`, `_tooltip_key` and `_distinct_tooltip_titles`
+    // (src/vl_helpers.jl).
+    _TOOLTIP_KEY_MARK: '⁠',
+    // The key Vega-Lite gives tooltip row `t`: its title (a multi-line one
+    // joined by ', '), else, untitled, its column's name; null where AoV
+    // cannot tell (a title that is no text, or the default title of an
+    // aggregate, bin or time unit, which Vega-Lite words itself).
+    _tooltipKey: function(t) {
+        if (!t || typeof t !== 'object') return null;
+        var title = t.title;
+        if (typeof title === 'string' && title) return title;
+        if (Array.isArray(title)) return title.join(', ');
+        if (title !== undefined && title !== null && title !== false && title !== '') return null;
+        if (typeof t.field !== 'string') return null;
+        if ([t.aggregate, t.bin, t.timeUnit].some(function(v) { return v !== undefined && v !== null && v !== false && v !== ''; })) return null;
+        return t.field;
+    },
+    // Tell apart the repeated titles of every tooltip list in `spec`, in
+    // place: a spec an embed owns (a copy).
+    _distinctTooltips: function(spec) {
+        var self = this, M = this._TOOLTIP_KEY_MARK;
+        (function walk(node) {
+            if (!node || typeof node !== 'object') return;
+            var tt = node.encoding && node.encoding.tooltip;
+            if (Array.isArray(tt)) {
+                var keys = tt.map(function(t) { return self._tooltipKey(t); }), taken = {}, seen = {};
+                keys.forEach(function(k) { if (k !== null) taken[k] = true; });
+                keys.forEach(function(k, i) {
+                    if (k === null) return;
+                    if (seen[k]) {
+                        var mark = M;
+                        while (taken[k + mark]) mark += M;
+                        var row = Object.assign({}, tt[i]);
+                        if (Array.isArray(row.title) && row.title.length) {
+                            row.title = row.title.slice();
+                            row.title[row.title.length - 1] = String(row.title[row.title.length - 1]) + mark;
+                        } else row.title = k + mark;
+                        tt[i] = row;
+                        k += mark;
+                        taken[k] = true;
+                    }
+                    seen[k] = true;
+                });
+            }
+            ['layer', 'hconcat', 'vconcat', 'concat'].forEach(function(key) {
+                if (Array.isArray(node[key])) node[key].forEach(walk);
+            });
+            if (node.spec) walk(node.spec);
+        })(spec);
+        return spec;
+    },
+    // A tooltip title as its reader sees it: without those marks.
+    _plainTooltipTitle: function(s) {
+        return typeof s === 'string' ? s.replace(/⁠+$/, '') : s;
     },
     // After a picker remap: per-panel titles hold while their panels are the
     // ones they were written for (their facet fields are still facets) and the
@@ -7831,6 +7898,9 @@ window.AoV = window.AoV || {
     // A title as text: Vega-Lite writes a multi-line one as an array.
     _readoutTitleText: function(t) {
         if (Array.isArray(t)) t = t.join(' ');
+        // A tooltip row's title, without the marks that tell it apart
+        // from an earlier row of the same title (_distinctTooltips).
+        t = this._plainTooltipTitle(t);
         return typeof t === 'string' && t ? t : null;
     },
     // A unit coloured by a constant (`"color": {"datum": "Observed"}`, or

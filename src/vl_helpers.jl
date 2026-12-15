@@ -155,6 +155,73 @@ function vl_tooltips(encoding)
     tt
 end
 
+# Every tooltip row is shown, also when two rows share a title. Vega-Lite
+# compiles a tooltip to one object keyed by the rows' titles, so of two rows
+# titled alike it kept the first and dropped the other without a warning, and
+# the mark's accessible description, built the same way, lost it too:
+# ProjectPlans' `Progress (%)` status and `Progress (%)` share showed only the
+# status (snag `tooltip-rows-wit-3d907aff`). A repeated title now gets one more
+# WORD JOINER (U+2060) than the row before it with that title: the key differs,
+# and the title reads the same, since a browser draws the character as nothing.
+# LOCKSTEP: `_distinctTooltips`, `_tooltipKey` and `_plainTooltipTitle`
+# (vendor/aov-runtime.js), which do the same to the rows the runtime writes.
+const _TOOLTIP_KEY_MARK = "⁠"
+
+# The key Vega-Lite gives tooltip row `e`: its title (a multi-line one joined
+# by ", "), else, untitled, its column's name. `nothing` where AoV cannot tell:
+# a title that is no text, or the default title of an aggregate, bin or time
+# unit, which Vega-Lite words itself.
+function _tooltip_key(e)
+    e isa AbstractDict || return nothing
+    t = get(e, "title", nothing)
+    t isa AbstractString && !isempty(t) && return String(t)
+    t isa AbstractVector && return join((string(x) for x in t), ", ")
+    # Untitled, as Vega-Lite reads `title || …`: absent, null, "" or false.
+    (isnothing(t) || t === false || t == "") || return nothing
+    f = get(e, "field", nothing)
+    f isa AbstractString || return nothing
+    any(k -> get(e, k, nothing) ∉ (nothing, false, ""), ("aggregate", "bin", "timeUnit")) && return nothing
+    String(f)
+end
+
+# Row `e` (left as it is) shown under its key followed by `mark`.
+function _with_tooltip_mark(e::AbstractDict, mark)
+    out = Dict{String,Any}(string(k) => v for (k, v) in e)
+    t = get(out, "title", nothing)
+    if t isa AbstractVector && !isempty(t)
+        t = collect(Any, t)
+        t[end] = string(t[end]) * mark
+        out["title"] = t
+    else
+        out["title"] = _tooltip_key(e) * mark
+    end
+    out
+end
+
+"""Tooltip rows `tt` with each repeated title told apart by trailing `_TOOLTIP_KEY_MARK`s:
+`tt` itself when no title repeats, else a new list with new rows where they changed."""
+function _distinct_tooltip_titles(tt::AbstractVector)
+    ks = map(_tooltip_key, tt)
+    taken = Set{String}(k for k in ks if !isnothing(k))
+    seen = Set{String}()
+    out = nothing
+    for (i, k) in enumerate(ks)
+        isnothing(k) && continue
+        if k in seen
+            mark = _TOOLTIP_KEY_MARK
+            while k * mark in taken
+                mark *= _TOOLTIP_KEY_MARK
+            end
+            isnothing(out) && (out = collect(Any, tt))
+            out[i] = _with_tooltip_mark(tt[i], mark)
+            k *= mark
+            push!(taken, k)
+        end
+        push!(seen, k)
+    end
+    something(out, tt)
+end
+
 # --- Vega-specific types ---
 
 struct Config
