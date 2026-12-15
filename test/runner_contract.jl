@@ -53,13 +53,22 @@
         function run_case(args...; gate="1")
             trace = joinpath(root, "trace.txt")
             write(trace, "")
-            output = IOBuffer()
+            # Julia 1.10 closes a redirected IOBuffer for writing when either
+            # pipe reaches EOF. Give each stream its own file for the child.
+            stdout_path = joinpath(root, "stdout.txt")
+            stderr_path = joinpath(root, "stderr.txt")
             command = `$(Base.julia_cmd()) --startup-file=no --history-file=no --project=$environment $(joinpath(root, "test", "runtests.jl")) $args`
             process = run(pipeline(ignorestatus(addenv(command,
                 "AOV_RUNNER_TRACE" => trace, "AOV_RUNNER_GATE" => gate));
-                stdout=output, stderr=output))
-            (; ok=success(process), output=String(take!(output)), ran=sort!(readlines(trace)))
+                stdout=stdout_path, stderr=stderr_path))
+            (; ok=success(process), stdout=read(stdout_path, String),
+                stderr=read(stderr_path, String), ran=sort!(readlines(trace)))
         end
+        function expect_streams(result)
+            @test occursin("fixture stdout first", result.stdout)
+            @test occursin("fixture stderr first", result.stderr)
+        end
+        diagnostics(result) = result.stdout * "\n" * result.stderr
         function expect_run(expected, args...; gate="1")
             result = run_case(args...; gate)
             @test result.ok
@@ -69,14 +78,13 @@
         function expect_error(needle, args...; ran=String[])
             result = run_case(args...)
             @test !result.ok
-            @test occursin(needle, lowercase(result.output))
+            @test occursin(needle, lowercase(diagnostics(result)))
             @test result.ran == sort(ran)
             result
         end
 
         full = expect_run(["first", "second", "third"])
-        @test occursin("fixture stdout first", full.output)
-        @test occursin("fixture stderr first", full.output)
+        expect_streams(full)
         expect_run(["first"], exact(first_key))
         expect_run(["first", "second"], exact(first_key), exact(second_key), exact(first_key))
         expect_run(["second"], exact(second_key))
@@ -89,13 +97,13 @@
         expect_run(["first", "second"]; gate="0")
 
         listed = expect_run(String[], "--list")
-        keys = filter(line -> startswith(line, "test/"), split(listed.output, '\n'))
+        keys = filter(line -> startswith(line, "test/"), split(listed.stdout, '\n'))
         @test keys == sort([first_key, second_key, third_key])
         listed_one = expect_run(String[], "--list", exact(second_key))
-        @test filter(line -> startswith(line, "test/"), split(listed_one.output, '\n')) == [second_key]
+        @test filter(line -> startswith(line, "test/"), split(listed_one.stdout, '\n')) == [second_key]
         # Listing a known but empty intersection has always been allowed.
         empty_list = expect_run(String[], "--list", exact(first_key), "--tag=slow")
-        @test !any(startswith("test/"), split(empty_list.output, '\n'))
+        @test !any(startswith("test/"), split(empty_list.stdout, '\n'))
         expect_error("unknown", exact("test/missing.jl::absent"))
         expect_error("unknown", exact(first_key), exact("test/missing.jl::absent"); ran=["first"])
         expect_error("unknown", "--list", exact("test/missing.jl::absent"))
@@ -114,9 +122,8 @@
         original = read(first_file, String)
         write(first_file, replace(original, "value + 1 == 42" => "value + 1 == 43"))
         failed = expect_error("test failed", exact(first_key); ran=["first"])
-        @test occursin("fixture stdout first", failed.output)
-        @test occursin("fixture stderr first", failed.output)
-        @test occursin("first.jl", failed.output)
+        expect_streams(failed)
+        @test occursin("first.jl", diagnostics(failed))
         write(first_file, original)
         expect_run(["first"], exact(first_key))
     end
