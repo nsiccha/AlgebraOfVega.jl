@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.155
+
+- **A faceted `dotinterval()` draws its panels.** `dotinterval()` with
+  `col=`, `row=` or `layout=` now draws each panel's dots, medians and
+  intervals, sparse panels included (a panel missing a colour draws the
+  groups it has). Its dots and its summary are two tables, and a Vega-Lite
+  facet splits only the rows its layers inherit, so they now go into the
+  facet's one table, each layer keeping its own rows by a `__src` tag, as a
+  faceted figure of several layers already did. Before, a faceted
+  `dotinterval()` on its own drew an empty figure; beside another faceted
+  layer it already drew (todo `1fe7qpn`).
+
 ## 0.2.154
 
 - **A fixed `visual(...)` attribute reaches the bars of `histogram()`,

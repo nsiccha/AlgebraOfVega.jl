@@ -889,7 +889,6 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         # Rows go in as they are: a `Dict{String,Any}[]` would turn a given
         # table's ordered rows (`_Row`) back into hash-ordered copies.
         merged_values = AbstractDict{String,Any}[]
-        src_id = 0
         seen_data = Dict{UInt,String}()  # objectid(values) → source tag
 
         # Re-include hoisted shared_data for sublayers that had their data removed
@@ -897,18 +896,8 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         if !isnothing(shared_data) && !isempty(hoisted_layers)
             vals = get(shared_data, "values", nothing)
             if !isnothing(vals)
-                src_id += 1
-                tag = "_s$(src_id)"
-                seen_data[objectid(vals)] = tag
-                for row in vals
-                    row["__src"] = tag
-                end
-                append!(merged_values, vals)
-                for ls in hoisted_layers
-                    existing = get(ls, "transform", Dict{String,Any}[])
-                    pushfirst!(existing, Dict{String,Any}("filter" => "datum.__src === '$(tag)'"))
-                    ls["transform"] = existing
-                end
+                tag = _facet_source!(merged_values, seen_data, vals)
+                foreach(ls -> _facet_source_filter!(ls, tag), hoisted_layers)
             end
         end
 
@@ -917,22 +906,9 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
             isnothing(data) && continue
             vals = get(data, "values", nothing)
             isnothing(vals) && continue
-            oid = objectid(vals)
-            tag = get(seen_data, oid, nothing)
-            if isnothing(tag)
-                src_id += 1
-                tag = "_s$(src_id)"
-                seen_data[oid] = tag
-                for row in vals
-                    row["__src"] = tag
-                end
-                append!(merged_values, vals)
-            end
             # Replace per-sublayer data with a filter transform
             delete!(ls, "data")
-            existing = get(ls, "transform", Dict{String,Any}[])
-            pushfirst!(existing, Dict{String,Any}("filter" => "datum.__src === '$(tag)'"))
-            ls["transform"] = existing
+            _facet_source_filter!(ls, _facet_source!(merged_values, seen_data, vals))
             map_figure && _hoist_map_lookup!(spec, ls)
         end
         # Strip column/row/facet from sublayer encodings — facet is at top level

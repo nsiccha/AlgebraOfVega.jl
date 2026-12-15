@@ -34,9 +34,6 @@ using TestItemRunner
         push!(fixtures, (; spec, vertical, expected, field, median=kind == :precomputed ? "value" : "__point__"))
     end
     for kind in (:point, :precomputed, :gradient, :dot), vertical in (false, true), facet in (false, true)
-        # Dotinterval's separate dot/summary datasets currently do not render
-        # through a facet; cover facets with the other interval emitters.
-        kind == :dot && facet && continue
         ch = vertical ? "xOffset" : "yOffset"
         f = figure(kind, vertical; facet)
         # Both scale entry points finish after the scale override is applied.

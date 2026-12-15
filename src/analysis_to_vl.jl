@@ -923,6 +923,18 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
     spec = Dict{String,Any}("layer" => layers)
     if !is_sublayer
         spec["\$schema"] = VL_SCHEMA
+        # The dots and the summary are two tables, each on its own layer, and a
+        # facet splits only the data its layers inherit: merge them into the
+        # facet's one table (`_facet_source!`). A sublayer keeps them, since
+        # `layers_to_vl` merges them with its sibling layers' tables.
+        if !isempty(facet)
+            merged, seen = AbstractDict{String,Any}[], Dict{UInt,String}()
+            for l in layers
+                vals = pop!(l, "data")["values"]
+                _facet_source_filter!(l, _facet_source!(merged, seen, vals))
+            end
+            spec["data"] = Dict{String,Any}("values" => merged)
+        end
     end
     _wrap_with_facet!(spec, facet)
     spec
