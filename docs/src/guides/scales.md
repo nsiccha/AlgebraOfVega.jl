@@ -67,6 +67,10 @@ Axis options also include `zero`, `nice`, `domain`, and `clamp`. AoV's quantitat
 
 Every one of these Y options can also be given per panel, keyed the same way. `scales(Y=(scale=Dict(p => log10 for p in panels), domain=Dict("Ctrough (ng/mL)" => (0.3, 3e5)), clamp=Dict("Ctrough (ng/mL)" => true)))` puts every panel on a log axis and cuts the Ctrough panel's at 0.3, drawing its lower values on the axis edge, while the other panels fit their own ranges. The values themselves are unchanged, so tooltips, the readout and the CSV download still show them. An option given as a plain value applies to every panel, beside the per-panel ones.
 
+## Axis titles
+
+An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A scale's `label` titles it instead: `scales(Y=(label="Draws",))` names the count axis of a `histogram()` or `frequency()`, which no mapping labels, and replaces the mapping's label on a mapped axis. The axis attributes `config(axis=(ylabel="Draws",))` and `xlabel=` do the same and win over a scale's `label`, as in AlgebraOfGraphics. An empty label hides the title. A generated tooltip names the column by the same title. This requires AlgebraOfVega 0.2.159 or later.
+
 ## Appearance
 
 The browser runtime follows the page's foreground color for axes and text. An authored categorical palette keeps its colors when the theme changes. Use `color=:ink` for reference rules that should follow the foreground, instead of a fixed black mark that could disappear on a dark page.
