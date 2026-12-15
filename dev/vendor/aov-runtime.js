@@ -3872,11 +3872,12 @@ window.AoV = window.AoV || {
     _viewLogging: false,
     _withViewLog: function(id, opts) {
         var self = this, patch = opts.patch, Base = opts.viewClass || vega.View, refs = null;
+        var extent = null;
         var View = function(spec, viewOpts) {
             var view = null;
             var logger = vega.logger(vega.Warn, undefined, function(method, level, args) {
                 args = Array.prototype.slice.call(args);
-                if (method === 'warn' && self._emptyExtent(id, view, refs, args)) return;
+                if (method === 'warn' && self._emptyExtent(id, view, refs, args, extent)) return;
                 self._viewLogging = true;
                 try { console[method].apply(console, ['[' + id + '] ' + level].concat(args)); }
                 finally { self._viewLogging = false; }
@@ -3884,12 +3885,47 @@ window.AoV = window.AoV || {
             view = Reflect.construct(Base, [spec, Object.assign({}, viewOpts, {logger: logger})], View);
             return view;
         };
-        View.prototype = Base.prototype;
+        // Extent warns synchronously, naming only the field. Keep the actual
+        // operator for that call: even the same layer and field in two facet
+        // cells have different inputs. Vega adds the cells as they appear,
+        // including on later updates. Wrap only this view's own instances.
+        View.prototype = Object.create(Base.prototype);
+        var add = function() {
+            var op = Base.prototype.add.apply(this, arguments);
+            if (op instanceof vega.transforms.extent) {
+                var transform = op.transform;
+                op.transform = function(params, pulse) {
+                    var previous = extent;
+                    extent = this;
+                    try { return transform.call(this, params, pulse); }
+                    finally { extent = previous; }
+                };
+            }
+            return op;
+        };
         return Object.assign({}, opts, {viewClass: View, patch: function(vg) {
             if (typeof patch === 'function') vg = patch(vg);
-            refs = self._extentRefs(vg);
+            refs = self._extentRefs(vg, function() { View.prototype.add = add; });
             return vg;
         }});
+    },
+
+    // Vega 6.4 materializes the rows after a Filter in a Collect. Read the
+    // one immediately after the layer partition, before Vega-Lite's validity
+    // filter can turn all-missing positions into an empty mark dataset.
+    // Walk only the emitting operator's input chain, never other cells or
+    // their rows. An unrecognized chain gives no evidence of emptiness.
+    _emptyLayerSource: function(extent) {
+        var t = vega.transforms, input = extent && extent.source;
+        if (!input || !Array.isArray(input.value) || input.value.length) return false;
+        for (var op = input; op; op = op.source) {
+            if (!(op instanceof t.collect && op.source instanceof t.filter)) continue;
+            var params = op.source._argval, fields = params && params.expr && params.expr.fields;
+            if (fields && fields.length === 1 && fields[0] === '__src') {
+                return Array.isArray(op.value) && op.value.length === 0;
+            }
+        }
+        return false;
     },
 
     // Vega takes one extent per dataset and field of a continuous scale's
@@ -3897,7 +3933,7 @@ window.AoV = window.AoV || {
     // rows (a bound reference that is off, a typed-empty start) leaves the
     // domain to the other layers. It still warns `Infinite extent for
     // field "f": [Infinity, -Infinity]` for it, on every update. The
-    // message names only the field, so it is left out when every dataset
+    // message is left out for an empty layer in this cell, or when every dataset
     // over that field with no finite value comes from source rows that
     // are empty. On a plot that follows a click selection, source rows the
     // selection lets none of through count as empty too: a chart opened at
@@ -3911,12 +3947,13 @@ window.AoV = window.AoV || {
     // have no finite value (all missing or non-finite)
     // still warn: those are rows the layer cannot draw.
     _EMPTY_EXTENT: /^Infinite extent for field "(.*)": \[Infinity, -Infinity\]$/,
-    _emptyExtent: function(id, view, refs, args) {
+    _emptyExtent: function(id, view, refs, args, extent) {
         var m = view && refs && args.length === 1 && typeof args[0] === 'string' &&
             this._EMPTY_EXTENT.exec(args[0]);
         var list = m && Object.prototype.hasOwnProperty.call(refs, m[1]) && refs[m[1]];
         if (!list) return false;
         try {
+            if (this._emptyLayerSource(extent)) return true;
             var kept = this._selectKeptBy(id, view), intervalSignal = this._INTERVALS, empty = false;
             var finiteValue = function(v) { return v != null && v !== '' && Number.isFinite(+v); };
             var none = function(root) {
@@ -3943,14 +3980,16 @@ window.AoV = window.AoV || {
             return empty;
         } catch (err) { return false; }
     },
+    // The per-layer filter emitted by layers_to_vl (src/layer_to_vl.jl).
+    _LAYER_FILTER: /^datum\.__src === '([^']*)'$/,
     // Field -> its domain references in a compiled Vega spec, each
     // {data, field, roots}, or {field: 'data', values} for a literal domain.
     // Each root records its dataset and whether the path to the extent is
     // gated by the interval switch. False when one of them cannot be
     // traced (then nothing is left out).
-    _extentRefs: function(vg) {
+    _extentRefs: function(vg, onPartition) {
         var refs = [], byField = Object.create(null), seenRefs = new Map();
-        var intervalSignal = this._INTERVALS;
+        var intervalSignal = this._INTERVALS, layerFilter = this._LAYER_FILTER;
         var domainRefs = function(d, union) {
             // A standalone array is already a domain, with no Extent.
             // An array inside a union is ingested as an anonymous dataset.
@@ -3970,11 +4009,14 @@ window.AoV = window.AoV || {
             // top-level name for a different transform chain.
             var sources = Object.create(parent);
             (g.data || []).forEach(function(d) {
+                var intervals = false;
+                (d.transform || []).forEach(function(t) {
+                    if (t.type !== 'filter') return;
+                    if (t.expr === intervalSignal) intervals = true;
+                    if (onPartition && layerFilter.test(t.expr)) onPartition();
+                });
                 sources[d.name] = {data: d.name, scope: sources, scoped: parent !== null,
-                    source: d.source === undefined ? null : [].concat(d.source),
-                    intervals: (d.transform || []).some(function(t) {
-                        return t.type === 'filter' && t.expr === intervalSignal;
-                    })};
+                    source: d.source === undefined ? null : [].concat(d.source), intervals: intervals};
             });
             var facet = g.from && g.from.facet;
             if (facet && facet.name) sources[facet.name] = {data: facet.name, scope: parent,
@@ -10579,8 +10621,7 @@ window.AoV = window.AoV || {
                             if (dxDomain === null) {
                                 var tag = null;
                                 ts.forEach(function(u) {
-                                    var m = u && typeof u.filter === 'string' &&
-                                        /^datum\.__src === '([^']*)'$/.exec(u.filter);
+                                    var m = u && typeof u.filter === 'string' && self._LAYER_FILTER.exec(u.filter);
                                     if (m) tag = m[1];
                                 });
                                 dxDomain = cf ? self._rowGroups(dxRows.filter(function(r) {
