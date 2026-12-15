@@ -142,9 +142,22 @@ function _unlinks_axes(d::AbstractDict)
     s isa AbstractDict && any(ch -> get(s, ch, nothing) == "independent", ("x", "y")) && return true
     any(k -> haskey(d, k) && _unlinks_axes(d[k]), ("spec", "hconcat", "vconcat", "concat"))
 end
+# Whether a quantitative position or paint encoding could draw a single-value
+# domain, so the bare embed carries `_SINGULAR_DOMAIN_JS` (src/singular_domain.jl).
+function _may_draw_singular_domain(vl)
+    vl isa Dict || return false
+    found = false
+    for ch in ("x", "y", "x2", "y2", "color", "fill", "stroke")
+        _foreach_encoding(_ -> (found = true), vl, ch, col -> get(col, "type", nothing) == "quantitative")
+        found && return true
+    end
+    false
+end
 function _standalone_embed_opts(vl)
     patches = String[]
     _uses_style(vl, _AOV_PASSIVE) && push!(patches, _PASSIVE_PATCH_JS)
+    # The runtime's order (`_withLiveRows`, vendor/aov-runtime.js).
+    _may_draw_singular_domain(vl) && push!(patches, _SINGULAR_DOMAIN_JS)
     if _uses_pan_zoom(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
