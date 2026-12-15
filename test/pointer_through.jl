@@ -107,15 +107,16 @@ end
     # A value that is not a Bool is not read, and says so.
     Test.@test_logs (:warn, r"inspectable") match_mode=:any to_vegalite(pts * mapping(:x, :y) * visual(Scatter; inspectable=1))
 
-    # The bare `to_html(spec)` embed makes the marks non-interactive itself;
-    # a spec without a passive layer embeds without that patch. A map still
-    # gets the one that cuts its marks once zoomed and, since 0.2.142, the one
-    # that lets a wheel turn it cannot follow scroll the page (both in
-    # test/map_zoom.jl), applied after the clip: `(wheel)((clip)(vg))`.
+    # Only the map with passive labels needs the pointer patch.
     @test occursin("m.interactive = false", to_html(name_map(true); id="bare"))
     plain = to_html(name_map(false); id="bare")
     @test !occursin("interactive", plain)
-    @test occursin("patch: function (vg) { return ($(AlgebraOfVega._MAP_WHEEL_PATCH_JS))(($(AlgebraOfVega._PAN_ZOOM_CLIP_JS))(vg)); }", plain)
+    # The quantitative colour still gets the single-value patch, followed
+    # by zoom clipping and wheel handling. The outer call runs last.
+    singular = AlgebraOfVega._SINGULAR_DOMAIN_JS
+    clip = AlgebraOfVega._PAN_ZOOM_CLIP_JS
+    wheel = AlgebraOfVega._MAP_WHEEL_PATCH_JS
+    @test occursin("($wheel)(($clip)(($singular)(", plain)
 
     # Static path: Makie's own attribute reaches the Makie plot.
     fig = Makie.Figure()
