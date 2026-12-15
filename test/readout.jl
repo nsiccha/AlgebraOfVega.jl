@@ -89,14 +89,32 @@ end
         data((; day=days, dose=fill(100.0, 5), scenario=fill("S1", 5))) *
             mapping(:day => "Day", :dose => "Dose (mg)") * visual(Lines) * config(width=360, height=60))
 
+    vl(pairs...) = Dict{String,Any}(pairs...)
+    vq(field, title=nothing) = vl("field" => field, "type" => "quantitative", "title" => title)
+    # A and Fit repeat at x=2. Fit shares the line's name and y field,
+    # but a single observation must not inherit the line's interval.
+    # The next x on the line lies inside a point's radius.
+    fit_rows = [vl("x" => x, "value" => 18, "lo" => 16, "hi" => 20) for x in [1.0, 2, 2.01, 3]]
+    dots = [vl("x" => 2, "value" => v, "series" => s)
+        for (s, v) in [("A", 4), ("A", 7), ("Fit", 10), ("Fit", 12), ("C", 14)]]
+    append!(dots, [vl("x" => 2.5, "value" => v, "series" => "D") for v in (6, 9)])
+    cloud(link) = vl("width" => 360, "height" => 180, "_aov" => link,
+        "encoding" => vl("x" => vq("x", "Time")), "layer" => [
+            vl("data" => vl("values" => fit_rows), "mark" => "area",
+                "encoding" => vl("y" => vq("lo", "Fit"), "y2" => vl("field" => "hi"))),
+            vl("data" => vl("values" => fit_rows), "mark" => "line", "encoding" => vl("y" => vq("value", "Fit"))),
+            vl("data" => vl("values" => dots), "mark" => vl("type" => "point", "filled" => true, "size" => 144),
+                "encoding" => vl("y" => vq("value"), "color" => vl("field" => "series", "type" => "nominal"),
+                    "tooltip" => [vl("field" => "series"), vq("value")])),
+            vl("data" => vl("values" => [vl("x" => 2, "hidden" => 2)]),
+                "mark" => vl("type" => "point", "style" => "aov-passive"), "encoding" => vl("y" => vq("hidden")))])
+
     # Hand-written Vega-Lite through `to_node(dict)`, as Portfolio's article
     # embeds its charts: a rule from lo to hi under the binned mean's point,
     # both one legend entry by `color.datum`, and a step line of the fitted
     # value, all three under one y title. Before 0.2.86 the three read as one
     # series: the line's value with the rule's interval, the mean dropped
     # (`19.9 (17.3–23.4)`; snag `embedded-hand-wr-eae60371`).
-    vl(pairs...) = Dict{String,Any}(pairs...)
-    vq(field, title=nothing) = vl("field" => field, "type" => "quantitative", "title" => title)
     probe = [vl("x" => x, "m" => m, "lo" => lo, "hi" => hi, "fit" => f, "n" => 200) for (x, m, lo, hi, f) in
         zip([1.0, 2, 3, 4], [20.361, 6.52, 1.847, 0.304], [17.307, 5.698, 1.498, 0.144],
             [23.414, 7.342, 2.196, 0.465], [19.852, 8.668, 8.265, 8.265])]
@@ -149,6 +167,9 @@ end
     else
         mktempdir(prefix="kb-readout-") do dir
             page = [
+                to_node(cloud(vl("link" => vl("group" => "runs", "key" => "series"))); id="ro-cloud"),
+                to_node(cloud(vl()); id="ro-independent"),
+                to_node(cloud(vl("link" => vl("group" => "times", "key" => "x"))); id="ro-time"),
                 vdraw(series(config(link=(; group="hours", key=:t))); id="ro-series"),
                 vdraw(data(facet_rows) * mapping(:x, :v; col=:g) * visual(Lines) * size; id="ro-facet"),
                 vdraw(series(config(readout=false)); id="ro-off"),

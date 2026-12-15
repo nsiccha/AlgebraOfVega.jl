@@ -72,6 +72,43 @@
     const t = h => +new Date(2026, 2, 15, h);   // Vega reads `2026-03-15T0h:00:00` as local time
 
     try {
+        // A real hit selects one observation, even on the side of the
+        // symbol closer to the fit's next x. The other runs stay hidden.
+        for (const id of ['ro-cloud', 'ro-independent', 'ro-time']) {
+            const v = await ready(id);
+            const comparison = ['C: 14', 'Fit: 18.0 (16.0–20.0)'];
+            links.length = 0;
+            for (const [series, value] of [['A', 4], ['A', 7], ['Fit', 10], ['C', 14]]) {
+                const dot = items(v, mark('symbol', 'value', value))[0];
+                pointerAt(id, dot.x + (value === 7 ? 3 : 0), dot.y);
+                await settle();
+                const seen = AoV._hovers[id] && AoV._hovers[id].row;
+                check(seen && seen.series === series && seen.value === value, id + ' missed point ' + value);
+                const first = series + ': ' + value;
+                const expected = ['Time: 2', first, ...comparison.filter(row => row !== first)];
+                check(same(box(id), expected), id + ' over ' + first + ': ' + JSON.stringify(box(id)));
+                const top = document.querySelector('#' + id + ' .aov-readout > :nth-child(2)');
+                check(top && top.style.fontWeight === '600', id + ' no emphasis on ' + first);
+                if (id === 'ro-cloud') check(links.length && links[links.length - 1].key === series,
+                    'linked group disagrees with ' + first);
+            }
+            if (id === 'ro-time') check(same(links.map(l => l.keys), [['2']]), 'time links ' + JSON.stringify(links));
+            if (id === 'ro-independent') check(!links.length, 'unlinked chart sent a key');
+            const gap = items(v, mark('symbol', 'hidden', 2))[0];
+            pointerAt(id, gap.x, gap.y);
+            await settle();
+            check(same(box(id), ['Time: 2', ...comparison]), id + ' over passive point: ' + JSON.stringify(box(id)));
+            // No other series at this x. Keep the point's own fields.
+            const lone = items(v, mark('symbol', 'value', 9))[0];
+            pointerAt(id, lone.x, lone.y);
+            await settle();
+            const own = document.getElementById('vg-tooltip-element');
+            check(!box(id) && own && own.style.visibility !== 'hidden' && own.textContent.includes('D'),
+                id + ' lost the tooltip where there is no comparison');
+            leave(id);
+            await settle();
+        }
+
         let view = await ready('ro-series');
         await ready('ro-facet');
         await ready('ro-off');
