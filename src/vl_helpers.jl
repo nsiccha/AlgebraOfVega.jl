@@ -155,17 +155,13 @@ function vl_tooltips(encoding)
     tt
 end
 
-# Every tooltip row is shown, also when two rows share a title. Vega-Lite
-# compiles a tooltip to one object keyed by the rows' titles, so of two rows
-# titled alike it kept the first and dropped the other without a warning, and
-# the mark's accessible description, built the same way, lost it too:
-# ProjectPlans' `Progress (%)` status and `Progress (%)` share showed only the
-# status (snag `tooltip-rows-wit-3d907aff`). A repeated title now gets one more
-# WORD JOINER (U+2060) than the row before it with that title: the key differs,
-# and the title reads the same, since a browser draws the character as nothing.
-# LOCKSTEP: `_distinctTooltips`, `_tooltipKey` and `_plainTooltipTitle`
-# (vendor/aov-runtime.js), which do the same to the rows the runtime writes.
-const _TOOLTIP_KEY_MARK = "⁠"
+# Vega-Lite keys the tooltip and accessible description by title. Distinguish
+# equal titles before compilation or the first row hides all later ones.
+# Encode the repeat number in binary, with a WORD JOINER for its leading bit
+# and zeroes, and a ZERO WIDTH NON-JOINER for other ones. This keeps suffixes
+# invisible and logarithmic in length even for a long list of equal titles.
+# LOCKSTEP with _tooltipSuffixes, _tooltipKey and _plainTooltipTitle in aov-runtime.js.
+_tooltip_suffix(n) = "\u2060" * replace(string(n; base=2)[2:end], '0' => '\u2060', '1' => '\u200c')
 
 # The key Vega-Lite gives tooltip row `e`: its title (a multi-line one joined
 # by ", "), else, untitled, its column's name. `nothing` where AoV cannot tell:
@@ -198,26 +194,28 @@ function _with_tooltip_mark(e::AbstractDict, mark)
     out
 end
 
-"""Tooltip rows `tt` with each repeated title told apart by trailing `_TOOLTIP_KEY_MARK`s:
+"""Tooltip rows with distinct keys for repeated titles:
 `tt` itself when no title repeats, else a new list with new rows where they changed."""
 function _distinct_tooltip_titles(tt::AbstractVector)
     ks = map(_tooltip_key, tt)
-    taken = Set{String}(k for k in ks if !isnothing(k))
-    seen = Set{String}()
+    # Reserve even later keys. A caller may already have used a suffix.
+    counts = Dict{String,Int}(k => 0 for k in ks if !isnothing(k))
+    length(counts) == length(tt) && return tt
     out = nothing
     for (i, k) in enumerate(ks)
         isnothing(k) && continue
-        if k in seen
-            mark = _TOOLTIP_KEY_MARK
-            while k * mark in taken
-                mark *= _TOOLTIP_KEY_MARK
+        n = counts[k]
+        if n > 0
+            mark = _tooltip_suffix(n)
+            while haskey(counts, k * mark)
+                n += 1
+                mark = _tooltip_suffix(n)
             end
             isnothing(out) && (out = collect(Any, tt))
             out[i] = _with_tooltip_mark(tt[i], mark)
-            k *= mark
-            push!(taken, k)
+            counts[k * mark] = 1
         end
-        push!(seen, k)
+        counts[k] = n + 1
     end
     something(out, tt)
 end

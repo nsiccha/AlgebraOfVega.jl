@@ -75,11 +75,8 @@ end
 function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothing,NamedTuple}=nothing)
     isnothing(auto_remap) || throw(ArgumentError(
         "vconcat: the channel picker (`auto_remap`) rearranges one figure; stack the figures it would show instead."))
-    # A panel given as an already-lowered Vega-Lite Dict (`VegaSpec(dict, nothing)`)
-    # lowers in place, and the stack renames its zoom: lower a copy, so the
-    # caller's Dict is left as it was.
-    kids = [to_vegalite(p isa VegaSpec && p.drawable isa AbstractDict ? deepcopy(p) : p; interactive)
-        for p in s.panels]
+    # _base_vegalite also owns the copy for a panel wrapping a raw Dict.
+    kids = [to_vegalite(p; interactive) for p in s.panels]
     linked = s.linkxaxes === :all
     # Panels with their own x label it each: laid out by their whole bounds, a
     # panel's x axis takes room above the next panel instead of reaching into

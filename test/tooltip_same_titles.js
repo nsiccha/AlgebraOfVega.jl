@@ -1,7 +1,7 @@
 // Tooltip rows that share a title (snag `tooltip-rows-wit-3d907aff`): hovering
 // a mark shows every row the spec names, each under its title as written,
 // read from the page the way the reporter read it (`#vg-tooltip-element`).
-// The rows: ProjectPlans' step bar (status and share both `Progress (%)`), an
+// The rows: a step bar (status and percentage both `Progress (%)`), an
 // automatic tooltip of three coinciding mapping labels, a hand-written spec
 // (told apart by the runtime, not the lowering), and a picker remap that
 // writes a second `Dose (mg)` row. The repeated title's WORD JOINER draws as
@@ -15,8 +15,8 @@
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const MARK = '⁠';
-    const plain = s => String(s).split(MARK).join('');
+    const MARK = '\u2060';
+    const plain = s => String(s).replace(/\u2060[\u2060\u200c]*$/, '');
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
     async function ready(id, prev) {
@@ -164,7 +164,7 @@
 
             // The runtime's rule is Julia's (LOCKSTEP `_distinct_tooltip_titles`).
             const L = window.AOV_LOCKSTEP;
-            check(L && L.cases.length >= 8, 'lockstep: no cases');
+            check(L && L.cases.length >= 9, 'lockstep: no cases');
             const canon = rows => JSON.stringify(rows.map(r => Object.keys(r).sort().map(k => [k, r[k]])));
             (L ? L.cases : []).forEach(function(rows, i) {
                 const got = AoV._distinctTooltips({encoding: {tooltip: JSON.parse(JSON.stringify(rows))}}).encoding.tooltip;
@@ -180,6 +180,8 @@
             // The readout reads a tooltip title without the marks.
             check(AoV._readoutTitleText('Value' + MARK + MARK) === 'Value', 'readout title: ' + JSON.stringify(AoV._readoutTitleText('Value' + MARK)));
             check(AoV._readoutTitleText('Value') === 'Value', 'readout title of a plain title changed');
+
+            check(AoV._readoutTitleText('Value\u2060\u200c') === 'Value', 'readout kept part of a suffix');
 
             // A per-panel rename keeps every row, each under the panel's title.
             const value = {'Level (cm)': 1, ['Level (cm)' + MARK]: 2, 'Cmax (ng/mL)': 3, 'Level (cm): median (95% interval)': 4};

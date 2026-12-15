@@ -1,16 +1,10 @@
 using TestItemRunner
 
-# Every tooltip row is shown, also when two rows share a title (snag
-# `tooltip-rows-wit-3d907aff`, reported by ProjectPlans:plan-validation).
-# Vega-Lite compiles a tooltip to one object keyed by the rows' titles, so of
-# two rows titled alike it kept only the first, without a warning: ProjectPlans'
-# step tooltip, whose status and share are both headed `Progress (%)` in some
-# translations, lost the share. A repeated title now ends in one more WORD
-# JOINER (U+2060) than the row before it with that title; a browser draws that
-# character as nothing, so the titles read as written while their keys differ.
+# Vega-Lite used to drop the percentage when both step values had the same
+# heading (snag tooltip-rows-wit-3d907aff). Test both the spec and the DOM.
 @testsnippet AoVTooltipSameTitleFixtures begin
     using AlgebraOfVega, JSON
-    const MARK = "⁠"
+    const MARK = "\u2060"
 
     function units(node, out=Dict{String,Any}[])
         node isa Dict || return out
@@ -25,8 +19,7 @@ using TestItemRunner
     tips(u) = [(t["field"], get(t, "title", nothing)) for t in u["encoding"]["tooltip"]]
     tipped(vl) = [u for u in units(vl) if haskey(get(u, "encoding", Dict()), "tooltip")]
 
-    # The reporter's figure (ProjectPlans `plan_figure`, src/figure.jl:100): a
-    # step's bar whose status and share rows are both titled `Progress (%)`.
+    # The status and percentage of a step share a translated heading.
     steps = (; step=["1", "2"], start=[0.0, 2.0], stop=[3.0, 7.0],
         status=["done", "in progress"], progress=["100%", "63%"])
     plan_rows() = [Dict("field" => "step", "title" => "Step"),
@@ -35,8 +28,8 @@ using TestItemRunner
     plan(rows=plan_rows()) = data(steps) * mapping(:step, :stop; fillto=:start) *
         visual(BarPlot; direction=:x) * config(encoding=Dict(:tooltip => rows))
     # AoV's automatic tooltip, from mapping labels that coincide.
-    values = (; x=[1.0, 2.0], y=[2.0, 3.0], z=[3.0, 4.0])
-    auto() = data(values) * mapping(:x => "Value", :y => "Value"; color=:z => "Value") * visual(Scatter)
+    points = (; x=[1.0, 2.0], y=[2.0, 3.0], z=[3.0, 4.0])
+    auto_plot() = data(points) * mapping(:x => "Value", :y => "Value"; color=:z => "Value") * visual(Scatter)
     # A hand-written Vega-Lite spec, which `to_vegalite` passes through as written.
     hand() = Dict{String,Any}("data" => Dict{String,Any}("values" => [Dict("a" => 1.0, "b" => 2.0, "c" => "p")]),
         "mark" => Dict{String,Any}("type" => "point", "filled" => true, "size" => 400),
@@ -64,6 +57,8 @@ using TestItemRunner
         Any[Dict("field" => "a", "title" => "b"), Dict("field" => "b", "title" => "")],
         # No repeat.
         Any[Dict("field" => "a", "title" => "A"), Dict("field" => "b")],
+        # Object properties are ordinary labels. Exercise both binary digits.
+        Any[Dict("field" => string(i), "title" => "constructor") for i in 1:9],
     ]
 end
 
@@ -74,8 +69,8 @@ end
     @test tips(only(tipped(vl))) == [("step", "Step"), ("status", "Progress (%)"), ("progress", "Progress (%)" * MARK)]
     # The caller's rows are left as they were.
     @test rows == plan_rows()
-    # Mapping labels that coincide: one more mark for each earlier row of the title.
-    @test tips(only(tipped(to_vegalite(auto())))) == [("x", "Value"), ("y", "Value" * MARK), ("z", "Value" * MARK * MARK)]
+    # Mapping labels that coincide keep their order and get distinct keys.
+    @test tips(only(tipped(to_vegalite(auto_plot())))) == [("x", "Value"), ("y", "Value" * MARK), ("z", "Value" * MARK * MARK)]
     # Distinct titles are left as they were: no mark anywhere in the spec.
     distinct = to_vegalite(plan([Dict("field" => "status", "title" => "Status"),
         Dict("field" => "progress", "title" => "Progress (%)")]))
@@ -108,11 +103,16 @@ end
     @test d(cases[6]) === cases[6]
     @test titles(d(cases[7])) == ["b", "b" * MARK]
     @test d(cases[8]) === cases[8]
+    @test titles(d(cases[9]))[1:4] ==
+        ["constructor", "constructor\u2060", "constructor\u2060\u2060", "constructor\u2060\u200c"]
+    many = titles(d([Dict("field" => string(i), "title" => "T") for i in 1:1024]))
+    @test allunique(many)
+    @test maximum(length, many) == 11
     # Every key differs afterwards, and a second pass changes nothing.
     for c in cases
         once = d(c)
         ks = [AlgebraOfVega._tooltip_key(t) for t in once if !isnothing(AlgebraOfVega._tooltip_key(t))]
-        @test allunique(ks) || c === cases[6]
+        @test allunique(ks)
         @test d(once) === once
     end
     # The rows given are left as they were; changed rows are new.
@@ -123,13 +123,16 @@ end
 
     # Bare to_html: a hand-written spec gets the marks on a copy.
     spec = hand()
+    @test to_vegalite(spec) === spec
+    @test tips(to_vegalite(vlspec(spec))) == [("a", "V"), ("b", "V" * MARK)]
+    @test spec == hand()
     page = to_html(spec)
     @test spec == hand()
     @test occursin("V" * MARK, page) || occursin("V\\u2060", page)
 end
 
 @testitem "Hovering a mark shows every tooltip row, under titles that read the same" setup=[AoVTooltipSameTitleFixtures] tags=[:regression, :browser] begin
-    using HTMX
+    import HTMX
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     function run_page(dir, name, body, marker)
@@ -150,7 +153,7 @@ end
             pts = (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0], g=["a", "b", "a"], h=["p", "p", "q"])
             figures = Dict(
                 "plan" => plan() * config(width=300, height=120),
-                "auto" => auto() * config(width=300, height=200),
+                "auto" => auto_plot() * config(width=300, height=200),
                 "hand" => hand(),
                 "pick" => data(pts) * mapping(:x => "Dose (mg)", :y => "AUC"; color=:g => "Arm") * visual(Scatter) *
                     config(width=300, height=200))

@@ -38,6 +38,9 @@ end
 # here, before the spec-level config, so a whole-spec `config(encoding=…)` still
 # wins and a whole-spec `config(transform=…)` still runs first.
 _base_vegalite(drawable) = to_vegalite(drawable; interactive=false)
+# A Dict wrapped in a VegaSpec goes through the mutating final passes,
+# including tooltip disambiguation. Keep the caller's spec intact.
+_base_vegalite(drawable::Dict) = deepcopy(drawable)
 _base_vegalite(drawable, layer_encodings::AbstractVector, layer_transforms::AbstractVector,
         layer_options::AbstractVector=Any[]) =
     isempty(layer_encodings) && isempty(layer_transforms) && isempty(layer_options) ? _base_vegalite(drawable) :
@@ -3485,12 +3488,18 @@ end
 # Vega-Lite Dict is the caller's spec, and AoV adds no default to it. The wrap
 # default follows every authored count (`config(columns=…)`, a positional
 # `scales(Layout=…)`), so it only fills a count nobody set.
-_finish_vegalite!(spec, ::Dict) = _apply_tooltip_titles!(_apply_axis_category_labels!(spec))
-# A stroke that paints what its fill paints is tied to the fill's scale last, once
-# the views are laid out as they compile (`_tie_paint_scales!`, src/paint_scales.jl).
-# Repeated tooltip titles are told apart after every pass that writes a row.
-_finish_vegalite!(spec, v) = _each_ribbon_view!(_apply_tooltip_titles!, _each_ribbon_view!(_tie_paint_scales!, _name_tables!(_record_summary!(_each_ribbon_view!(s -> _apply_single_axis_titles!(_apply_panel_labels!(s, v), v),
-    _each_ribbon_view!(_apply_axis_defaults!, _finish_ribbon_views!(_each_ribbon_view!(_apply_finish_defaults!, spec)))), v))))
+_finish_vegalite!(spec, ::Dict) = _apply_axis_category_labels!(spec)
+function _finish_vegalite!(spec, v)
+    _each_ribbon_view!(_apply_finish_defaults!, spec)
+    spec = _finish_ribbon_views!(spec)
+    _each_ribbon_view!(_apply_axis_defaults!, spec)
+    _each_ribbon_view!(s -> _apply_single_axis_titles!(_apply_panel_labels!(s, v), v), spec)
+    spec = _name_tables!(_record_summary!(spec, v))
+    # These passes need the final layout and all authored tooltip rows.
+    _each_ribbon_view!(_tie_paint_scales!, spec)
+    _each_ribbon_view!(_apply_tooltip_titles!, spec)
+end
+
 # Each tooltip list of a spec tree with its repeated titles told apart, so
 # every row is shown (`_distinct_tooltip_titles`, src/vl_helpers.jl).
 _apply_tooltip_titles!(spec) = spec
@@ -3499,7 +3508,7 @@ function _apply_tooltip_titles!(spec::Dict)
         enc = node["encoding"]
         enc isa AbstractDict || return
         tt = get(enc, "tooltip", nothing)
-        tt isa AbstractVector || return
+        tt isa AbstractVector && length(tt) > 1 || return
         distinct = _distinct_tooltip_titles(tt)
         distinct === tt || (enc["tooltip"] = distinct)
     end
@@ -3511,7 +3520,8 @@ function _repeats_tooltip_titles(spec::Dict)
     _each_encoded(spec) do node, _
         enc = node["encoding"]
         tt = enc isa AbstractDict ? get(enc, "tooltip", nothing) : nothing
-        found |= tt isa AbstractVector && _distinct_tooltip_titles(tt) !== tt
+        found || (found = tt isa AbstractVector && length(tt) > 1 &&
+            !allunique(Iterators.filter(!isnothing, (_tooltip_key(t) for t in tt))))
     end
     found
 end
