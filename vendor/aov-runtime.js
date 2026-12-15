@@ -92,6 +92,9 @@ window.AoV = window.AoV || {
     // categories of its horizontal band scales need, once measured wider
     // than their categories (see _fitBandTexts).
     _bandFloors: {},
+    // Per-plot data/legend/domain swap plan captured at embed time (_withLiveRows)
+    // so same-structure data swaps (_swapData) skip re-compiling with Vega-Lite.
+    _swapPlans: {},
 
     // Every map keyed by plot id; dispose() clears each. A new per-plot
     // map belongs in this list.
@@ -101,7 +104,7 @@ window.AoV = window.AoV || {
         '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_redraws', '_frames',
         '_highlights', '_hovers', '_touches', '_unmeasured', '_ribbonViews', '_scrollFrames',
         '_mapZooms', '_mapPinches', '_readouts', '_refPending', '_adopting', '_legendZooms', '_intervalsHidden',
-        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects', '_bandFloors'],
+        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects', '_bandFloors', '_swapPlans'],
 
     // Whether the runtime sizes this spec to its container: Julia's
     // `_embed_spec` marks a responsive layered/faceted/per-column spec with
@@ -2095,7 +2098,7 @@ window.AoV = window.AoV || {
         if (!st || !st.specs[view]) return false;
         if (st.view === view) return true;
         st.view = view;
-        var pristine = this._expandSpecData(JSON.parse(JSON.stringify(st.specs[view])));
+        var pristine = this._cloneSpec(st.specs[view], true);
         this._refreshLegendSelections(pristine);
         this._broadcastCrossSource(pristine);
         var shown = pristine;
@@ -2934,6 +2937,7 @@ window.AoV = window.AoV || {
         delete self._fitRemedies[id];
         delete self._dataAspects[id];
         delete self._bandFloors[id];
+        delete self._swapPlans[id];
         // The element this plot lives in (disposeWithin matches on it) and
         // this embed's ownership token: resize/fit re-embeds scheduled by an
         // earlier embed of the id check it and do nothing once superseded.
@@ -2948,7 +2952,7 @@ window.AoV = window.AoV || {
         // view and in the frame player's headless one.
         opts = self._withGeoLoader(opts);
         // Store original spec for re-embed on resize and remapEncoding
-        var origSpec = self._expandSpecData(JSON.parse(JSON.stringify(spec)));
+        var origSpec = self._cloneSpec(spec, true);
         self._refreshLegendSelections(origSpec);
         spec = origSpec;
         self._broadcastCrossSource(origSpec);
@@ -2984,7 +2988,7 @@ window.AoV = window.AoV || {
         // plot's sizing record and its theme key as they were.
         var build = function(budget, plan, look) {
             var widths = self._computedWidths || {}, sized = widths[id], unmeasured = self._unmeasured[id];
-            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget))))))));
+            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, self._cloneSpec(cur.spec, false), budget))))))));
             self._distinctTooltips(s);
             if (look) {
                 if (sized === undefined) delete widths[id]; else widths[id] = sized;
@@ -4125,7 +4129,7 @@ window.AoV = window.AoV || {
     },
 
     appendData: function(id, data, given, maxRows) {
-        data = this._rowsFromColumns(data);
+        data = this._freshRows(this._rowsFromColumns(data));
         var self = this;
         this.whenReady(id, function(view) {
             var name = self._datasetName(id, given);
@@ -4220,6 +4224,109 @@ window.AoV = window.AoV || {
         })(spec);
         return spec;
     },
+    // Shallow copies of row objects (own enumerable string keys only, so
+    // Vega's enumerable `Symbol(vega_id)` is never copied onto fresh rows),
+    // for cases where Vega writes onto the tuples it ingests (a second
+    // concurrent view for image export, a raw Vega dataset carrying
+    // transforms, a format with `parse`, or rows already ingested by a view).
+    _copyRows: function(rows) {
+        var n = rows.length, out = new Array(n);
+        for (var i = 0; i < n; i++) {
+            var r = rows[i];
+            if (r && typeof r === 'object' && !Array.isArray(r)) {
+                var c = {};
+                for (var k in r) {
+                    if (Object.prototype.hasOwnProperty.call(r, k)) c[k] = r[k];
+                }
+                out[i] = c;
+            } else {
+                out[i] = r;
+            }
+        }
+        return out;
+    },
+    // Return `rows` directly when none carry Vega's enumerable `Symbol(vega_id)`
+    // (the fresh-row hot path); otherwise return string-key-only shallow copies
+    // so re-ingesting rows derived via `Object.assign({}, r)` / `{...r}` or from
+    // a previous view never collides with a view's TupleStore on `insert`.
+    _freshRows: function(rows) {
+        if (!Array.isArray(rows) || !rows.length || typeof vega === 'undefined' || !vega.tupleid) return rows;
+        for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            if (r && typeof r === 'object' && !Array.isArray(r) && vega.tupleid(r) !== undefined) {
+                return this._copyRows(rows);
+            }
+        }
+        return rows;
+    },
+    // Deep-clone a spec's small structural shell while keeping inline row
+    // arrays (`data.values`, `datasets[name]`) by reference — and expanding
+    // columnar wire `{n, columns}` / `{n, parts}` directly when `expand` is
+    // true — instead of round-tripping expanded rows through
+    // `JSON.parse(JSON.stringify(...))`. Shell properties preserve JSON
+    // cloning semantics (`undefined` object keys dropped, non-finite numbers
+    // as `null`, `Date` as ISO string).
+    _cloneSpec: function(spec, expand) {
+        var self = this;
+        function cloneDatasetObj(d) {
+            if (!d || typeof d !== 'object' || Array.isArray(d)) return clone(d);
+            var out = {}, keys = Object.keys(d);
+            for (var i = 0; i < keys.length; i++) {
+                var k = keys[i], v = d[k];
+                if (v === undefined) continue;
+                if (k === 'values') {
+                    if (expand && self._isColumns(v)) out.values = self._rowsFromColumns(v);
+                    else if (Array.isArray(v)) out.values = expand ? v.slice() : v;
+                    else out.values = clone(v);
+                } else {
+                    out[k] = clone(v);
+                }
+            }
+            return out;
+        }
+        function clone(v) {
+            if (v === null || typeof v !== 'object') {
+                return typeof v === 'number' && !isFinite(v) ? null : v;
+            }
+            if (v instanceof Date) return v.toISOString();
+            if (Array.isArray(v)) {
+                var arr = new Array(v.length);
+                for (var i = 0; i < v.length; i++) {
+                    var item = v[i];
+                    arr[i] = item === undefined ? null : clone(item);
+                }
+                return arr;
+            }
+            var out = {}, keys = Object.keys(v);
+            for (var i = 0; i < keys.length; i++) {
+                var k = keys[i], x = v[k];
+                if (x === undefined) continue;
+                if (k === 'data' && x && typeof x === 'object') {
+                    if (Array.isArray(x)) {
+                        var ds = new Array(x.length);
+                        for (var j = 0; j < x.length; j++) ds[j] = cloneDatasetObj(x[j]);
+                        out.data = ds;
+                    } else {
+                        out.data = cloneDatasetObj(x);
+                    }
+                } else if (k === 'datasets' && x && typeof x === 'object' && !Array.isArray(x)) {
+                    var sets = {}, names = Object.keys(x);
+                    for (var j = 0; j < names.length; j++) {
+                        var name = names[j], entry = x[name];
+                        if (entry === undefined) continue;
+                        if (expand && self._isColumns(entry)) sets[name] = self._rowsFromColumns(entry);
+                        else if (Array.isArray(entry)) sets[name] = expand ? entry.slice() : entry;
+                        else sets[name] = clone(entry);
+                    }
+                    out.datasets = sets;
+                } else {
+                    out[k] = clone(x);
+                }
+            }
+            return out;
+        }
+        return clone(spec);
+    },
 
     // Replace the rows of the groups `data` carries (`replace_data`): every
     // row whose `key` field values equal those of a row of `data` is
@@ -4232,7 +4339,7 @@ window.AoV = window.AoV || {
         return fields.every(function(f) { return Object.prototype.hasOwnProperty.call(row, f); });
     },
     replaceData: function(id, data, key, given) {
-        data = this._rowsFromColumns(data);
+        data = this._freshRows(this._rowsFromColumns(data));
         var self = this, fields = [].concat(key);
         this.whenReady(id, function(view) {
             var name = self._datasetName(id, given);
@@ -4300,6 +4407,7 @@ window.AoV = window.AoV || {
     // `rows` are the dataset's rows after `changeset`; a null changeset
     // replaces the dataset's rows with `rows` (`_replacement`).
     _applyRows: function(id, view, name, rows, changeset) {
+        if (!changeset) rows = this._freshRows(rows);
         var live = this._liveRows[id] = this._liveRows[id] || {};
         live[name] = rows;
         if (!this._regroupRibbons(id, name)) {
@@ -4434,7 +4542,7 @@ window.AoV = window.AoV || {
             });
         };
         if (!lacking(spec)) return null;
-        var out = JSON.parse(JSON.stringify(spec));
+        var out = this._cloneSpec(spec, false);
         this._stripLegendSelections(out);
         var host = out.spec && Array.isArray(out.spec.layer) ? out.spec : out;
         var layers = host.layer, result = [], at = 0;
@@ -4624,7 +4732,7 @@ window.AoV = window.AoV || {
         var self = this;
         // A ribbon keeps the drawing the reader chose.
         var drawn = self._takeRibbonViews(id, spec, true);
-        var pristine = self._expandSpecData(JSON.parse(JSON.stringify(drawn)));
+        var pristine = self._cloneSpec(drawn, true);
         self._refreshLegendSelections(pristine);
         self._broadcastCrossSource(pristine);
         var shown = pristine;
@@ -4634,9 +4742,11 @@ window.AoV = window.AoV || {
             var mapping = self._pickers[id] ? self._pickers[id]() : self._mappings[id];
             shown = (mapping && self._remappedSpec(id, mapping)) || pristine;
         }
-        var prepared = JSON.parse(JSON.stringify(shown));
-        self._refreshLegendSelections(prepared);
-        self._broadcastCrossSource(prepared);
+        var prepared = shown === pristine ? pristine : self._cloneSpec(shown, false);
+        if (shown !== pristine) {
+            self._refreshLegendSelections(prepared);
+            self._broadcastCrossSource(prepared);
+        }
         return {pristine: pristine, shown: shown, prepared: prepared};
     },
     // Whether `prepared` differs from what plot `id` shows only in its
@@ -4893,6 +5003,278 @@ window.AoV = window.AoV || {
         return ok ? sets : null;
     },
 
+    // Inline row arrays in `spec` (`data.values`, `datasets[name]`) in a
+    // deterministic traversal order. Two specs with the same `_structureKey`
+    // visit the exact same slots in the exact same order.
+    _dataSlots: function(spec) {
+        var slots = [];
+        (function walk(v) {
+            if (!v || typeof v !== 'object') return;
+            if (Array.isArray(v)) {
+                for (var i = 0; i < v.length; i++) walk(v[i]);
+                return;
+            }
+            var keys = Object.keys(v).sort();
+            for (var i = 0; i < keys.length; i++) {
+                var k = keys[i], x = v[k];
+                if (k === '_aov' || k === '_aovSummary') continue;
+                if (k === 'data' && x && typeof x === 'object' && !Array.isArray(x)) {
+                    if (Array.isArray(x.values)) slots.push(x.values);
+                    else walk(x);
+                } else if (k === 'datasets' && x && typeof x === 'object' && !Array.isArray(x)) {
+                    var names = Object.keys(x).sort();
+                    for (var j = 0; j < names.length; j++) {
+                        if (Array.isArray(x[names[j]])) slots.push(x[names[j]]);
+                    }
+                } else {
+                    walk(x);
+                }
+            }
+        })(spec);
+        return slots;
+    },
+    // Extract the two row-derived encoding families that `_structureKey` blanks:
+    // listed axis tick values (`_ticksBlanked`) and fixed two-number scale
+    // domains (`_domainsBlanked`). Walks only the spec shell (skips inline rows).
+    _primitiveTicks: function(vals) {
+        if (!Array.isArray(vals)) return false;
+        for (var i = 0; i < vals.length; i++) {
+            if (vals[i] !== null && typeof vals[i] === 'object') return false;
+        }
+        return true;
+    },
+    _specBlanked: function(spec) {
+        var self = this, ticks = [], domains = [];
+        (function walk(v) {
+            if (!v || typeof v !== 'object') return;
+            if (Array.isArray(v)) {
+                for (var i = 0; i < v.length; i++) walk(v[i]);
+                return;
+            }
+            var keys = Object.keys(v).sort();
+            for (var i = 0; i < keys.length; i++) {
+                var k = keys[i], x = v[k];
+                if (k === '_aov' || k === '_aovSummary' || k === 'datasets') continue;
+                if (k === 'data' && x && typeof x === 'object' && !Array.isArray(x) && Array.isArray(x.values)) continue;
+                if (k === 'encoding' && x && typeof x === 'object' && !Array.isArray(x)) {
+                    var chs = Object.keys(x).sort();
+                    for (var j = 0; j < chs.length; j++) {
+                        var ch = chs[j], def = x[ch];
+                        if (!def || typeof def !== 'object') continue;
+                        var ax = def.axis;
+                        if (ax && typeof ax === 'object' && self._listsTicks(ax.values)) {
+                            var cnt = typeof ax.tickCount === 'number' ? ax.tickCount :
+                                (ax.tickCount === undefined ?
+                                    ((ch === 'x' || ch === 'y') ? self._listedCount(ax.values) : undefined) :
+                                    '__non_numeric__');
+                            ticks.push({values: ax.values, count: cnt});
+                        }
+                        var sc = def.scale;
+                        if (sc && typeof sc === 'object' && self._twoNumbers(sc.domain)) {
+                            domains.push(sc.domain);
+                        }
+                    }
+                }
+                walk(x);
+            }
+        })(spec);
+        return {ticks: ticks, domains: domains};
+    },
+    // Reduce a compiled legend scale's domain emptiness test (`_legendDomainEmpty`)
+    // to the inline root dataset names that must all be empty for the legend
+    // to become empty: returns `true` (always empty), `false` (never empty), or
+    // an array of dataset names (empty iff every named dataset has 0 rows).
+    _legendEmptyDeps: function(vg, domainSpec) {
+        var self = this;
+        if (Array.isArray(domainSpec)) return domainSpec.length === 0;
+        if (domainSpec && domainSpec.fields) {
+            var deps = [], fields = domainSpec.fields || [];
+            for (var i = 0; i < fields.length; i++) {
+                var sub = self._legendEmptyDeps(vg, fields[i]);
+                if (sub === false) return false;
+                if (Array.isArray(sub)) {
+                    for (var j = 0; j < sub.length; j++) {
+                        if (deps.indexOf(sub[j]) === -1) deps.push(sub[j]);
+                    }
+                }
+            }
+            return deps.length ? deps : true;
+        }
+        if (domainSpec && domainSpec.data) {
+            var ds = (vg.data || []).find(function(d) { return d.name === domainSpec.data; });
+            while (ds) {
+                if (Array.isArray(ds.values)) return [ds.name];
+                if (ds.values) return ds.values.length === 0;
+                if (!ds.source) return false;
+                ds = (vg.data || []).find(function(d) { return d.name === ds.source; });
+            }
+        }
+        return false;
+    },
+    // Capture the embed-time mapping from `curSpec`'s inline data slots to the
+    // compiled Vega datasets, plus legend-emptiness checks and any lone bound
+    // continuous-domain signal, so `_swapData` can swap rows without calling
+    // `vegaLite.compile` again. Returns null (fail-closed -> compile fallback)
+    // whenever the mapping is not exact.
+    _buildSwapPlan: function(id, curSpec, vg) {
+        var self = this;
+        if (!curSpec || !vg) return null;
+        if (self._framed(curSpec)) return null;
+        if (typeof (self._embedOpts[id] || {}).patch === 'function') return null;
+        var slots = self._dataSlots(curSpec);
+        var vgSources = (vg.data || []).filter(function(d) { return Array.isArray(d.values); });
+        var slotForSource = new Array(vgSources.length);
+        var sourceForSlot = new Array(slots.length);
+        for (var i = 0; i < vgSources.length; i++) {
+            var idx = slots.indexOf(vgSources[i].values);
+            if (idx === -1 || sourceForSlot[idx] !== undefined) return null;
+            slotForSource[i] = idx;
+            sourceForSlot[idx] = i;
+        }
+        // Any remaining slot was deduplicated by Vega-Lite against an earlier
+        // equal slot. Record small deduplicated slots (e.g. 1-row reference lines
+        // or empty placeholders) and re-verify equality on each swap; bail out
+        // for large deduplicated tables.
+        var merged = [];
+        for (var i = 0; i < slots.length; i++) {
+            if (sourceForSlot[i] !== undefined) continue;
+            if (slots[i].length > 16) return null;
+            var key = JSON.stringify(slots[i]), primary = -1;
+            for (var j = 0; j < i; j++) {
+                if (sourceForSlot[j] === undefined || slots[j].length !== slots[i].length) continue;
+                if (JSON.stringify(slots[j]) === key) { primary = j; break; }
+            }
+            if (primary === -1) return null;
+            merged.push({slot: i, primary: primary});
+        }
+        var sources = vgSources.map(function(d, i) {
+            return {name: d.name, format: d.format || null, slot: slotForSource[i]};
+        });
+        var scales = {};
+        (vg.scales || []).forEach(function(s) { scales[s.name] = s; });
+        var legendChecks = [];
+        (vg.legends || []).forEach(function(L) {
+            ['fill', 'stroke', 'shape', 'size', 'opacity', 'fontWeight'].forEach(function(prop) {
+                var sc = L[prop] && scales[L[prop]];
+                if (!sc) return;
+                var dep = self._legendEmptyDeps(vg, sc.domain);
+                if (dep !== false) legendChecks.push(dep);
+            });
+        });
+        var blanked = self._specBlanked(curSpec);
+        var singleTicks = null;
+        var tickLists = self._axisTicks(vg), tickScales = Object.keys(tickLists);
+        if (tickScales.length === 1 && tickLists[tickScales[0]].ticks) {
+            var tScale = tickScales[0], tInfo = tickLists[tScale].ticks;
+            var wantTickKey = JSON.stringify([tInfo.values, tInfo.count === undefined ? null : tInfo.count]);
+            if (blanked.ticks.length && blanked.ticks.every(function(entry) {
+                return self._primitiveTicks(entry.values) &&
+                    JSON.stringify([entry.values, entry.count === undefined ? null : entry.count]) === wantTickKey;
+            })) {
+                var tSigs = self._tickSignals(tScale);
+                singleTicks = {values: tSigs.values, count: tInfo.count !== undefined ? tSigs.count : null};
+            }
+        }
+        var singleDomain = null;
+        var domLists = self._scaleDomains(vg);
+        var boundScales = Object.keys(domLists).filter(function(k) { return !!domLists[k].fixed; });
+        if (boundScales.length === 1) {
+            var only = boundScales[0], fixed = domLists[only].fixed, otherTwoNum = false;
+            (function walk(g) {
+                (g.scales || []).forEach(function(s) {
+                    if (s.name !== only && self._twoNumbers(s.domain)) otherTwoNum = true;
+                });
+                (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+            })(vg);
+            if (!otherTwoNum) {
+                var specDoms = blanked.domains;
+                if (specDoms.length && specDoms.every(function(d) { return d[0] === fixed[0] && d[1] === fixed[1]; })) {
+                    singleDomain = self._domainSignal(only);
+                }
+            }
+        }
+        return {
+            slotCount: slots.length,
+            sources: sources,
+            merged: merged,
+            legendChecks: legendChecks,
+            singleTicks: singleTicks,
+            singleDomain: singleDomain
+        };
+    },
+    // Resolve `_swapData`'s datasets and signal updates from the cached
+    // embed-time swap plan without running `vegaLite.compile`. Returns:
+    // - `false` when a legend would be left with an empty domain (caller re-embeds),
+    // - `{sources, signals}` when the swap can proceed directly,
+    // - `null` to fall back to `vegaLite.compile`.
+    _planSwap: function(id, view, spec, plan) {
+        var self = this, cur = self._cur[id];
+        if (!cur || !cur.spec) return null;
+        var slots = self._dataSlots(spec);
+        if (slots.length !== plan.slotCount) return null;
+        for (var i = 0; i < plan.merged.length; i++) {
+            var m = plan.merged[i], a = slots[m.slot], b = slots[m.primary];
+            if (a.length > 16 || a.length !== b.length || JSON.stringify(a) !== JSON.stringify(b)) return null;
+        }
+        if (plan.legendChecks.length) {
+            var emptyByName = {};
+            for (var i = 0; i < plan.sources.length; i++) {
+                var src = plan.sources[i];
+                emptyByName[src.name] = slots[src.slot].length === 0;
+            }
+            for (var i = 0; i < plan.legendChecks.length; i++) {
+                var dep = plan.legendChecks[i];
+                if (dep === true || (Array.isArray(dep) && dep.every(function(n) { return !!emptyByName[n]; }))) {
+                    return false;
+                }
+            }
+        }
+        var now = self._specBlanked(spec), prev = self._specBlanked(cur.spec);
+        var signals = [];
+        if (JSON.stringify(now.ticks) !== JSON.stringify(prev.ticks)) {
+            if (!plan.singleTicks || !now.ticks.length) return null;
+            var t0 = now.ticks[0];
+            if (!self._primitiveTicks(t0.values)) return null;
+            if (typeof t0.count === 'string') return null;
+            if ((t0.count !== undefined) !== !!plan.singleTicks.count) return null;
+            var t0Key = JSON.stringify([t0.values, t0.count === undefined ? null : t0.count]);
+            for (var i = 1; i < now.ticks.length; i++) {
+                if (!self._primitiveTicks(now.ticks[i].values) ||
+                    JSON.stringify([now.ticks[i].values, now.ticks[i].count === undefined ? null : now.ticks[i].count]) !== t0Key) {
+                    return null;
+                }
+            }
+            try {
+                view.signal(plan.singleTicks.values);
+                if (plan.singleTicks.count) view.signal(plan.singleTicks.count);
+            } catch (e) { return null; }
+            signals.push([plan.singleTicks.values, t0.values.slice()]);
+            if (plan.singleTicks.count) signals.push([plan.singleTicks.count, t0.count]);
+        }
+        var domChanged = now.domains.length !== prev.domains.length;
+        if (!domChanged) {
+            for (var i = 0; i < now.domains.length; i++) {
+                if (now.domains[i][0] !== prev.domains[i][0] || now.domains[i][1] !== prev.domains[i][1]) {
+                    domChanged = true;
+                    break;
+                }
+            }
+        }
+        if (domChanged) {
+            if (!plan.singleDomain || !now.domains.length) return null;
+            var d0 = now.domains[0];
+            for (var i = 1; i < now.domains.length; i++) {
+                if (now.domains[i][0] !== d0[0] || now.domains[i][1] !== d0[1]) return null;
+            }
+            try { view.signal(plan.singleDomain); } catch (e) { return null; }
+            signals.push([plan.singleDomain, d0.slice()]);
+        }
+        var sources = plan.sources.map(function(s) {
+            return {name: s.name, format: s.format, values: slots[s.slot]};
+        });
+        return {sources: sources, signals: signals};
+    },
+
     // Insert `spec`'s inline datasets into the live view in place of its
     // current rows, its listed tick values into the view's tick signals
     // (_bindTicks) and its fixed domains into the view's domain signals
@@ -4902,26 +5284,35 @@ window.AoV = window.AoV || {
     // established or a legend would be left with an empty domain (handled by
     // the embed-time legend drop).
     _swapData: function(id, view, spec) {
-        var vg, self = this, opts = self._embedOpts[id] || {};
-        try {
-            // Each listing axis states its tick count, as the embed's spec
-            // does (_capTicks).
-            // With the intervals filter the embed added, which can number
-            // the datasets differently (_withIntervals).
-            vg = vegaLite.compile(self._listedTicks(self._withIntervals(id, JSON.parse(JSON.stringify(spec)))),
-                {logger: vega.logger(vega.None)}).spec;
-            if (typeof opts.patch === 'function') vg = opts.patch(vg);
-        } catch (e) { return false; }
-        if (self._emptyLegends(vg).length) return false;
-        var ticks = self._swappedTicks(id, view, vg), domains = self._swappedDomains(id, view, vg);
-        if (!ticks || !domains) return false;
-        ticks = ticks.concat(domains);
+        var self = this, plan = self._swapPlans[id];
+        var fast = plan ? self._planSwap(id, view, spec, plan) : null;
+        if (fast === false) return false;
+        var sources, ticks;
+        if (fast) {
+            sources = fast.sources;
+            ticks = fast.signals;
+        } else {
+            var vg, opts = self._embedOpts[id] || {};
+            try {
+                // Each listing axis states its tick count, as the embed's spec
+                // does (_capTicks).
+                // With the intervals filter the embed added, which can number
+                // the datasets differently (_withIntervals).
+                vg = vegaLite.compile(self._listedTicks(self._withIntervals(id, self._cloneSpec(spec, false))),
+                    {logger: vega.logger(vega.None)}).spec;
+                if (typeof opts.patch === 'function') vg = opts.patch(vg);
+            } catch (e) { return false; }
+            if (self._emptyLegends(vg).length) return false;
+            var swappedTicks = self._swappedTicks(id, view, vg), domains = self._swappedDomains(id, view, vg);
+            if (!swappedTicks || !domains) return false;
+            ticks = swappedTicks.concat(domains);
+            sources = (vg.data || []).filter(function(d) { return Array.isArray(d.values); });
+        }
         var step = self._dodgeStep(spec._aov && spec._aov.dodgeX);
         if (step !== undefined) {
             try { view.signal(self._DODGE_STEP); } catch (e) { return false; }
             ticks.push([self._DODGE_STEP, step]);
         }
-        var sources = (vg.data || []).filter(function(d) { return Array.isArray(d.values); });
         try { sources.forEach(function(d) { view.data(d.name); }); } catch (e) { return false; }
         ticks.forEach(function(t) { view.signal(t[0], t[1]); });
         var specRows = self._specRows[id] = self._specRows[id] || {};
@@ -4932,7 +5323,8 @@ window.AoV = window.AoV || {
             view.run();
         }
         sources.forEach(function(d) {
-            var rows = d.format ? vega.read(d.values, d.format) : d.values;
+            var input = d.format && d.format.parse ? self._copyRows(d.values) : self._freshRows(d.values);
+            var rows = d.format ? vega.read(input, d.format) : input;
             specRows[d.name] = rows;
             view.change(d.name, vega.changeset().remove(all).insert(rows));
         });
@@ -5669,6 +6061,10 @@ window.AoV = window.AoV || {
             self._facetCellZoom(vg);
             if (self._legendClearOn(spec)) self._legendClearPatch(vg, spec);
             if (self._legendZoomOn(spec)) self._legendZoomPatch(vg);
+            // Capture the embed-time swap plan BEFORE `_bindTicks`/`_bindDomains`
+            // rewrite literal axes/domains and BEFORE `_liveRows` overrides values.
+            var swapPlan = (!image && self._gens[id] === gen && !self._isVegaSpec(spec, opts)) ?
+                self._buildSwapPlan(id, (self._cur[id] || {}).spec, vg) : null;
             self._bindTicks(vg);
             // A framed plot's domains are the frame plan's (_withFrame).
             if (!self._framed(spec)) self._bindDomains(vg);
@@ -5676,6 +6072,10 @@ window.AoV = window.AoV || {
             // it must not re-create the plot's state. An image is drawn
             // whole whatever embed runs meanwhile.
             if (!image && self._gens[id] !== gen) return vg;
+            if (!image) {
+                if (swapPlan) self._swapPlans[id] = swapPlan;
+                else delete self._swapPlans[id];
+            }
             self._legendColumnsPatch(id, vg);
             self._labelsUprightPatch(id, vg);
             self._labelsLevelPatch(id, vg);
@@ -5686,9 +6086,13 @@ window.AoV = window.AoV || {
             if (zoom) (vg.signals || []).forEach(function(s) { if (s.name === self._AOV_ZOOM) s.value = zoom; });
             var live = self._liveRows[id] || {}, specRows = image ? {} : (self._specRows[id] = {});
             (vg.data || []).forEach(function(d) {
-                if (Array.isArray(d.values)) specRows[d.name] = d.values;
+                var needCopy = !!(image || (d.transform && d.transform.length) || (d.format && d.format.parse));
+                if (Array.isArray(d.values)) {
+                    specRows[d.name] = d.values;
+                    d.values = needCopy ? self._copyRows(d.values) : self._freshRows(d.values);
+                }
                 var rows = live[d.name];
-                if (rows) d.values = image ? rows.map(function(r) { return r && typeof r === 'object' ? Object.assign({}, r) : r; }) : rows;
+                if (rows) d.values = needCopy ? self._copyRows(rows) : self._freshRows(rows);
             });
             if (!image) self._dropEmptyLegends(id, vg);
             else {
@@ -6007,11 +6411,14 @@ window.AoV = window.AoV || {
             return acc;
         }
         return Promise.resolve().then(function() {
-            var s = JSON.parse(JSON.stringify(spec));
+            var s = self._cloneSpec(spec, false);
             // Domains do not depend on the size; a headless view has no container.
             delete s.autosize;
             if (s.width === 'container') s.width = self._FALLBACK_WIDTH;
             var vg = vegaLite.compile(s, {logger: vega.logger(vega.None)}).spec;
+            (vg.data || []).forEach(function(d) {
+                if (Array.isArray(d.values)) d.values = self._copyRows(d.values);
+            });
             if (!(vg.signals || []).some(function(sig) { return sig.name === P; })) return null;
             var scales = (vg.scales || []).filter(function(sc) { return dataDriven(sc.domain); });
             var fitted = (vg.projections || []).map(function(p) { return !!(p.fit && p.fit.signal); });
@@ -6290,7 +6697,7 @@ window.AoV = window.AoV || {
     _cellPending: null,
     cellColumn: function(colId, spec) {
         var self = this;
-        spec = self._expandSpecData(JSON.parse(JSON.stringify(spec)));
+        spec = self._cloneSpec(spec, true);
         var known = self._cellCols[colId];
         // The same column sent again with a re-rendered row keeps its parsed Vega.
         if (!known || JSON.stringify(known.spec) !== JSON.stringify(spec)) {
@@ -6408,7 +6815,7 @@ window.AoV = window.AoV || {
         var theme = this._themeOn(spec) ? this.hostThemeConfig(el) : null;
         var tkey = JSON.stringify(theme);
         if (col.built[tkey]) return col.built[tkey];
-        var s = JSON.parse(JSON.stringify(spec));
+        var s = this._cloneSpec(spec, false);
         if (theme) this._hostInk(s, theme, el);
         var vg = this._passiveMarks(vegaLite.compile(s, theme ? {config: theme} : {}).spec);
         if (theme && !(s.config && s.config.legend && s.config.legend.symbolBaseFillColor !== undefined)) {
@@ -9885,7 +10292,7 @@ window.AoV = window.AoV || {
         if (Array.isArray(mapping._dimensions)) mapping._dimensions = mapping._dimensions.map(self._fieldRef);
         var orig = this._origSpecs[id];
         if (!orig) { console.warn('AoV.remapEncoding: no stored spec for', id); return null; }
-        var spec = JSON.parse(JSON.stringify(orig));
+        var spec = this._cloneSpec(orig, false);
 
         // If combo data was pre-built by the caller (multi-select picker),
         // inject it into the cloned spec so combos are available to all channels
