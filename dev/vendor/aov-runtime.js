@@ -3038,8 +3038,8 @@ window.AoV = window.AoV || {
             catch (err) { settle(); throw err; }
             return Promise.resolve(embedded).then(function(result) {
                 if (self._gens[id] !== gen || self._embedTok[id] !== tok) {
-                    settle();
                     result.finalize();
+                    settle();
                     // Disposed while in flight, and no newer embed owns the
                     // element: this embed's drawing stays, so release it as
                     // dispose does. A newer embed of the element redraws it.
