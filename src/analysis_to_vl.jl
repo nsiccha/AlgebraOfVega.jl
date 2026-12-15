@@ -252,7 +252,7 @@ function _estimate_unit_expr(words)
     from isa Real || throw(ArgumentError("config.locale.compact.from must be a number, such as 10000; got $(repr(from))"))
     "isFinite(" * s * ") && " * s * " >= " * _vl_json(from) * " && " * s * " < 1e15 ? (" * picks * ") : " * full
 end
-function _estimate_expr(point, lo, hi)
+function _estimate_expr(point, lo, hi; bounds_only=false)
     d = _datum_expr
     e, u = d(_ESTIMATE_PLACE), d(_ESTIMATE_UNIT)
     power, before, after = u * "[0]", u * "[1]", u * "[2]"
@@ -267,6 +267,10 @@ function _estimate_expr(point, lo, hi)
         "), ',.' + max(0, " * power * " - " * e * ") + 'f')"
     worded(f) = before * " + " * unit(f) * " + " * after
     sep = "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? ' – ' : '–')"
+    if bounds_only
+        return power * " > 0 ? " * unit(lo) * " + " * sep * " + " * worded(hi) *
+            " : " * full(lo) * " + " * sep * " + " * full(hi)
+    end
     ok(f) = "isValid(" * d(f) * ")"
     ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? (" * power * " > 0 ? " * worded(point) * " + ' (' + " *
         unit(lo) * " + " * sep * " + " * worded(hi) * " + ')' : " * full(point) * " + ' (' + " * full(lo) *
@@ -277,11 +281,11 @@ _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" =
 # First among the layer's transforms, in order: a coloured ribbon's group filter
 # stays last (the runtime finds it there, `_regroupRibbons`), and a facet merge's
 # `__src` filter goes in front.
-function _push_estimate!(layer::Dict, point, lo, hi)
+function _push_estimate!(layer::Dict, point, lo, hi; field=_ESTIMATE_FIELD, bounds_only=false)
     t = get(layer, "transform", nothing)
     calcs = Any[Dict{String,Any}("calculate" => expr, "as" => as) for (expr, as) in (
         (_estimate_place_expr(point, lo, hi), _ESTIMATE_PLACE), (_estimate_size_expr(point, lo, hi), _ESTIMATE_SIZE),
-        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi), _ESTIMATE_FIELD))]
+        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi; bounds_only), field))]
     t isa AbstractVector ? prepend!(t, calcs) : (layer["transform"] = calcs)
     layer
 end
@@ -591,30 +595,8 @@ function _mark_single_x_groups!(summary, x_field, group_fields)
     true
 end
 
-function _ribbon_to_vl(
-    summary::AbstractVector{<:AbstractDict{String}},
-    x_field::String, x_label::String, y_label::String,
-    median_col::String,
-    band_cols::Vector{Tuple{String,String}};
-    x_type::String,
-    color_field::Union{String,Nothing}=nothing,
-    color_label::Union{String,Nothing}=nothing,
-    color_sort=nothing,
-    detail_fields::Vector{String}=String[],
-    facet=nothing, show_line::Bool=true, is_sublayer::Bool=false,
-    band_labels::Union{Vector{String},Nothing}=nothing,
-    stated=nothing,
-    single_x_glyph::Bool=true, facet_fields::Vector{String}=String[],
-    fixed_color=nothing, data=nothing, on_marked_rows=nothing
-)
-    # `data`: the dataset when it is not `summary` itself (a `bands=` table's
-    # own rows, `data_to_vl`), and `on_marked_rows` is called when the single-x
-    # glyph below marks `summary`'s rows in Julia.
-    summary_data = something(data, Dict{String,Any}("values" => summary))
-    # A fixed `visual(; color=…)` colours every ribbon mark. A colour mapping
-    # wins, as it does for plain marks (Vega-Lite encoding over mark property,
-    # AoG mapping over visual attribute), so a coloured ribbon is unchanged.
-    fixed_mark = isnothing(color_field) ? _fixed_color_mark_props(fixed_color) : Dict{String,Any}()
+function _ribbon_templates(x_field, x_label, y_label, median_col, band_cols;
+        x_type, fixed_mark, show_line=true, detail_fields=String[])
     # range(...; length=1) rejects distinct endpoints, so a single band
     # gets a fixed mid-gradient opacity (mirrors the stroke_widths idiom
     # in _interval_to_vl above). Two-or-more bands keep the gradient.
@@ -646,7 +628,7 @@ function _ribbon_to_vl(
         )
         !isnothing(detail_enc) && (enc["detail"] = deepcopy(detail_enc))
         mark = merge(Dict{String,Any}("type" => "area", "opacity" => opacities[i], "line" => false), fixed_mark)
-        push!(template_layers, Dict{String,Any}("mark" => mark, "encoding" => enc, "_lr_layer" => true,
+        push!(template_layers, Dict{String,Any}("mark" => mark, "encoding" => enc,
             _AOV_INTERVAL => true))
     end
     if show_line
@@ -658,7 +640,40 @@ function _ribbon_to_vl(
         )
         !isnothing(detail_enc) && (line_enc["detail"] = deepcopy(detail_enc))
         line_mark = merge(Dict{String,Any}("type" => "line", "strokeWidth" => 2), fixed_mark)
-        push!(template_layers, Dict{String,Any}("mark" => line_mark, "encoding" => line_enc, "_lr_layer" => true))
+        push!(template_layers, Dict{String,Any}("mark" => line_mark, "encoding" => line_enc))
+    end
+
+    template_layers
+end
+
+function _ribbon_to_vl(
+    summary::AbstractVector{<:AbstractDict{String}},
+    x_field::String, x_label::String, y_label::String,
+    median_col::String,
+    band_cols::Vector{Tuple{String,String}};
+    x_type::String,
+    color_field::Union{String,Nothing}=nothing,
+    color_label::Union{String,Nothing}=nothing,
+    color_sort=nothing,
+    detail_fields::Vector{String}=String[],
+    facet=nothing, show_line::Bool=true, is_sublayer::Bool=false,
+    band_labels::Union{Vector{String},Nothing}=nothing,
+    stated=nothing,
+    single_x_glyph::Bool=true, facet_fields::Vector{String}=String[],
+    fixed_color=nothing, data=nothing, on_marked_rows=nothing
+)
+    # `data`: the dataset when it is not `summary` itself (a `bands=` table's
+    # own rows, `data_to_vl`), and `on_marked_rows` is called when the single-x
+    # glyph below marks `summary`'s rows in Julia.
+    summary_data = something(data, Dict{String,Any}("values" => summary))
+    # A fixed `visual(; color=…)` colours every ribbon mark. A colour mapping
+    # wins, as it does for plain marks (Vega-Lite encoding over mark property,
+    # AoG mapping over visual attribute), so a coloured ribbon is unchanged.
+    fixed_mark = isnothing(color_field) ? _fixed_color_mark_props(fixed_color) : Dict{String,Any}()
+    template_layers = _ribbon_templates(x_field, x_label, y_label, median_col, band_cols;
+        x_type, fixed_mark, show_line, detail_fields)
+    for unit in template_layers
+        unit["_lr_layer"] = true
     end
 
     layers = Dict{String,Any}[]
@@ -749,8 +764,73 @@ _tidybayes_name(::PrecomputedIntervalAnalysis) = "pointinterval(bands=…)"
 _tidybayes_name(::GradientIntervalAnalysis) = "gradient_interval()"
 _tidybayes_name(::DotIntervalAnalysis) = "dotinterval()"
 _tidybayes_name(a::LineRibbonAnalysis) = _ribbon_name(a)
+_tidybayes_name(::PredictiveHistogramAnalysis) = "ppc_histogram()"
 _tidybayes_name(a::PrecomputedRibbonAnalysis) = (a.show_line ? "lineribbon" : "ribbon") * "(bands=…)"
 _tidybayes_name(a::TidybayesAnalysis) = string(nameof(typeof(a)))
+
+# One target spans the whole bin, including when every count is zero.
+# Keep the median exact (integer or half-integer) and round each interval
+# independently using the same precision and locale as other ribbons.
+function _histogram_hover(x_label, bands, labels, last_edge)
+    tips = Dict{String,Any}[
+        _tooltip_entry("bin", "nominal", "Bin"),
+        Dict("field" => "observed", "type" => "quantitative", "title" => "Observed", "format" => ",.0f"),
+        Dict("field" => "median", "type" => "quantitative", "title" => "Predictive median", "format" => ",.1~f")]
+    enc = Dict{String,Any}(
+        "x" => Dict{String,Any}("field" => "left", "type" => "quantitative", "title" => x_label),
+        "x2" => Dict{String,Any}("field" => "right"), "tooltip" => tips, "opacity" => Dict{String,Any}("value" => 0))
+    bin = "'[' + datum.left + ', ' + datum.right + (datum.right === $last_edge ? ']' : ')')"
+    hover = Dict{String,Any}("mark" => "rect", "encoding" => enc,
+        "transform" => Any[Dict("calculate" => bin, "as" => "bin")])
+    for (i, ((lo, hi), label)) in enumerate(zip(bands, labels))
+        field = "__aov_interval_$i"
+        _push_estimate!(hover, "median", lo, hi; field, bounds_only=true)
+        push!(tips, _tooltip_entry(field, "nominal", label))
+    end
+    hover
+end
+
+function analysis_to_vl(a::PredictiveHistogramAnalysis, layer::Layer; is_sublayer=false)
+    table = extract_data(layer)
+    x_label, y_label = _field_label.(layer.positional)
+    last_edge = _vl_json(last(Tables.getcolumn(table, :right)))
+    bands = [(string(lo), string(hi)) for (lo, hi) in a.bands]
+    fixed_mark = _fixed_color_mark_props(_analysis_fixed_color(layer, "ppc_histogram()"))
+    layers = _ribbon_templates("edge", x_label, y_label, "median", bands;
+        x_type="quantitative", fixed_mark)
+
+    # Draw the dashed median last so a coincident observation remains
+    # visible through the gaps. Use the same legends as visual(label=…).
+    prediction = pop!(layers)
+    labels = [string(_ppc_width_label(p), " interval") for p in a.probs]
+    for (band, label) in zip(layers, labels)
+        band["_aov_label"] = label
+        # Keep the short dashes visible over the overlapping fills.
+        band["mark"]["opacity"] *= 0.4
+    end
+    observed = deepcopy(prediction)
+    observed["encoding"]["y"]["field"] = "observed"
+    observed["mark"] = Dict{String,Any}("type" => "line", "strokeWidth" => 2, "style" => _AOV_INK)
+    observed["_aov_label"] = "Observed"
+    prediction["mark"]["strokeDash"] = [6, 4]
+    prediction["_aov_label"] = "Predictive median"
+    push!(layers, observed, prediction)
+
+    # Step after each left edge. Only the last bin contributes its right
+    # edge too, closing the path without a synthetic row in the exported data.
+    for unit in layers
+        unit["mark"]["interpolate"] = "step-after"
+        unit["encoding"]["y"]["scale"] = Dict{String,Any}("zero" => true)
+        # A nearest-vertex readout would report the next bin for half
+        # of every step. Only the bin targets below own the pointer.
+        _mark_passive!(unit)
+        unit["transform"] = Any[
+            Dict("fold" => ["left", "right"], "as" => ["side", "edge"]),
+            Dict("filter" => "datum.side === 'left' || datum.right === $last_edge")]
+    end
+    push!(layers, _histogram_hover(x_label, bands, labels, last_edge))
+    Dict{String,Any}("data" => data_to_vl(table), "layer" => layers)
+end
 
 function analysis_to_vl(a::LineRibbonAnalysis, layer::Layer; is_sublayer=false)
     table = extract_data(layer)

@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.160
+
+- `ppc_histogram(observed, replicated; bins)` compares observed counts with
+  the predictive median and central 50% and 95% intervals. Each simulated
+  dataset contributes one count per bin, including zeros. Steps follow the
+  supplied edges and hovering anywhere in a bin shows the full comparison.
+
 ## 0.2.159
 
 - **A scale's `label` and the axis attributes `xlabel`/`ylabel` title the axis

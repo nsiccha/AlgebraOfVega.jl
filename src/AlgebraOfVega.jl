@@ -2,6 +2,7 @@ module AlgebraOfVega
 
 using JSON, Tables, Statistics
 import GLM
+import StatsBase
 using Dictionaries: Dictionary, dictionary
 using OrderedCollections: OrderedDict
 # Colour values (`RGBAf`, `parse(RGBA{Float32}, "red")`): the colour types Makie
@@ -182,7 +183,7 @@ export pointinterval, gradient_interval, lineribbon, ribbon, dotinterval
 export ribbon_view, intervals_switch
 export geoshape, geobox
 # High-level widget/recipe exports
-export ecdf_grid, ppc_overlay
+export ecdf_grid, ppc_overlay, ppc_histogram
 # Dataset exports
 export sample_cars, sample_tips, sample_stocks, sample_temperatures,
     sample_population, melt_population, sample_monthly_sales, melt_sales,

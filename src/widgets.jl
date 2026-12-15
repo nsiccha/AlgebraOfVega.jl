@@ -72,3 +72,34 @@ function ppc_overlay(obs, pred; x, y, col=nothing, row=nothing, group=nothing,
 
     layers
 end
+
+"""
+    ppc_histogram(observed, replicated; bins, probs=[0.95, 0.5])
+
+Compare observed bin counts with counts from replicated datasets. Give
+`observed` as a vector of finite real samples and `replicated` as a vector of
+such vectors, one per simulation. Supply at least two strictly increasing
+finite bin edges. An interior edge belongs to the bin on its right. The last
+bin includes its right edge. Samples outside the edges are ignored.
+
+The solid step shows observed counts. The dashed step and shaded bands show
+the median and central intervals across simulations, **including zero counts**.
+These are counts per bin, even for unequal widths or dataset sizes. Give
+interval masses in `probs` as distinct numbers between zero and one.
+
+The result is a composable layer for [`vdraw`](@ref), [`to_html`](@ref) and
+[`vsave`](@ref). For predictions already indexed by x, see [`ppc_overlay`](@ref).
+"""
+function ppc_histogram(observed::AbstractVector, replicated::AbstractVector; bins, probs=[0.95, 0.5])
+    bins isa AbstractVector && length(bins) >= 2 && all(x -> x isa Real && isfinite(x), bins) &&
+        all(i -> bins[i] < bins[i+1], firstindex(bins):lastindex(bins)-1) ||
+        throw(ArgumentError("ppc_histogram needs at least two strictly increasing finite bin edges"))
+    masses = sort!(Float64[p for p in probs]; rev=true)
+    !isempty(masses) && allunique(masses) && all(p -> 0 < p < 1, masses) ||
+        throw(ArgumentError("ppc_histogram needs distinct interval probabilities between 0 and 1"))
+    bands = _ribbon_bands(masses)
+    table = _predictive_histogram(observed, replicated, collect(bins), bands)
+    columns = [Symbol(lo) => Symbol(hi) for (lo, hi, _) in bands]
+    data(table) * mapping(:left => "Value", :median => "Count") *
+        Layer(transformation=PredictiveHistogramAnalysis(columns, masses))
+end

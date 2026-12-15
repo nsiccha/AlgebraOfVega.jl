@@ -1,0 +1,81 @@
+// Check the final paths, not just the input coordinates. A line through
+// centres or a misplaced step can have exactly the right counts.
+(async () => {
+    const failures = [];
+    let checks = 0;
+    const check = (ok, msg) => { checks++; if (!ok) failures.push(msg); };
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function ready(id) {
+        for (let i = 0; i < 500; ++i) {
+            const view = id === 'bare' ? window.bareView : AoV.views[id];
+            if (view && (id === 'bare' || !AoV._inFlight[id])) return view;
+            await sleep(10);
+        }
+        throw Error(id + ' did not render');
+    }
+
+    async function paths(id, view, edges, series) {
+        const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        const marks = [...svg.querySelectorAll('.mark-area.role-mark path, .mark-line.role-mark path')];
+        check(marks.length === 4, id + ' path count ' + marks.length);
+        const x = view.scale('x'), y = view.scale('y');
+        marks.forEach((mark, i) => {
+            const d = mark.getAttribute('d');
+            const pts = [...d.matchAll(/[ML]([-\d.]+),([-\d.]+)/g)].map(m => [+m[1], +m[2]]);
+            const near = (a, b) => Math.abs(a - b) < 0.01;
+            const present = (a, b) => pts.some(([u, v]) => near(u, x(a)) && near(v, y(b)));
+            check(pts.every(([u, v], j) => !j || near(u, pts[j-1][0]) || near(v, pts[j-1][1])),
+                id + ' diagonal in ' + d);
+            for (const heights of series[i]) {
+                check(heights.every((h, j) => present(edges[j], h) && present(edges[j+1], h)),
+                    id + ' wrong steps for ' + heights + ' in ' + d);
+            }
+        });
+        check(marks[2].getAttribute('stroke-dasharray') !== marks[3].getAttribute('stroke-dasharray'),
+            id + ' indistinguishable lines');
+    }
+
+    async function hover(id, view, value, expected) {
+        const canvas = document.querySelector('#' + id + ' canvas'), r = canvas.getBoundingClientRect();
+        const [u, v] = view.origin(), pad = view.padding();
+        const opts = {bubbles:true, pointerType:'mouse', isPrimary:true, pointerId:1,
+            clientX:r.left + u + pad.left + view.scale('x')(value),
+            clientY:r.top + v + pad.top + view.height()/2};
+        canvas.dispatchEvent(new PointerEvent('pointermove', opts));
+        canvas.dispatchEvent(new MouseEvent('mousemove', opts));
+        await sleep(30);
+        const el = document.querySelector('#vg-tooltip-element.visible');
+        check(el && getComputedStyle(el).visibility === 'visible', id + ' tooltip hidden at ' + value);
+        const cells = [...document.querySelectorAll('#vg-tooltip-element.visible tr')].map(tr =>
+            [...tr.cells].map(td => td.textContent));
+        const tip = Object.fromEntries(cells);
+        check(Object.entries(expected).every(([k, v]) => tip[k] === v),
+            id + ' at ' + value + ' got ' + JSON.stringify(tip));
+        canvas.dispatchEvent(new PointerEvent('pointerout', opts));
+        canvas.dispatchEvent(new MouseEvent('mouseout', opts));
+    }
+    try {
+        const id = document.getElementById('bare') ? 'bare' : 'displayed';
+        const view = await ready(id);
+        await paths(id, view, [0, 1, 3, 6], [
+            [[0.1, 1.1, 0], [3.9, 4.9, 0]], [[1, 2, 0], [3, 4, 0]],
+            [[1, 2, 0]], [[2, 3, 0]]
+        ]);
+        await hover(id, view, 0.95, {Bin:'[0, 1)', Observed:'1', 'Predictive median':'2',
+            '95% interval':'0.1–3.9', '50% interval':'1.0–3.0'});
+        await hover(id, view, 1.05, {Bin:'[1, 3)', Observed:'2', 'Predictive median':'3',
+            '95% interval':'1.1–4.9', '50% interval':'2.0–4.0'});
+        await hover(id, view, 5.95, {Bin:'[3, 6]', Observed:'0', 'Predictive median':'0',
+            '95% interval':'0.00–0.00', '50% interval':'0.00–0.00'});
+        if (id === 'displayed') {
+            await paths('single', await ready('single'), [2, 5],
+                [[[1.025], [1.975]], [[1.25], [1.75]], [[2]], [[1.5]]]);
+        }
+    } catch (e) {
+        failures.push(e.stack || String(e));
+    }
+    const result = document.createElement('pre');
+    result.id = 'ppc-results';
+    result.textContent = JSON.stringify({checks, failures});
+    document.body.appendChild(result);
+})();
