@@ -9,7 +9,10 @@
 # renders without a browser. The tool is external, found through
 # `ENV["AOV_VL_CONVERT"]` or `PATH`, so AoV gains no Julia dependency.
 
-const _VSAVE_SUBCOMMANDS = Dict(".pdf" => "vl2pdf", ".svg" => "vl2svg", ".png" => "vl2png")
+# The figure is compiled to Vega (`vl2vg`), patched as the browser runtime
+# patches what it embeds (`_singular_domain_patch!`, src/singular_domain.jl),
+# then drawn from Vega with the subcommand of the file's extension.
+const _VSAVE_SUBCOMMANDS = Dict(".pdf" => "vg2pdf", ".svg" => "vg2svg", ".png" => "vg2png")
 const _VSAVE_URL_FORMATS = Dict(".csv" => "csv", ".tsv" => "tsv", ".topojson" => "topojson")
 
 """
@@ -37,16 +40,19 @@ function vsave(spec, sc::Scales, path::AbstractString;
     _vsave_render(_with_rows_inline(() -> to_vegalite(spec, sc; interactive=false, auto_remap)), path, cmd)
 end
 
-# The vl-convert invocation for `path`, checked before the figure is lowered.
+# The vl-convert invocations for `path`, checked before the figure is lowered:
+# `compile` writes the Vega spec, `render` draws the patched one into the file.
 function _vsave_command(path::AbstractString; locale=nothing, scale=nothing, ppi=nothing)
     ext = lowercase(last(splitext(path)))
     sub = get(_VSAVE_SUBCOMMANDS, ext, nothing)
     isnothing(sub) && throw(ArgumentError(
         "vsave: cannot tell the file format from \"$path\"; end the path in .pdf, .svg or .png"))
+    exe = _vl_convert()
     # Select the compiler paired with the browser build; older converters
     # must report an unsupported version instead of silently changing guides.
-    opts = String["--vl-version", VEGALITE_VERSION]
-    if sub == "vl2png"
+    compile = `$exe vl2vg --vl-version $VEGALITE_VERSION`
+    opts = String[]
+    if sub == "vg2png"
         isnothing(scale) || push!(opts, "--scale", string(scale))
         isnothing(ppi) || push!(opts, "--ppi", string(ppi))
     elseif !(isnothing(scale) && isnothing(ppi))
@@ -56,7 +62,7 @@ function _vsave_command(path::AbstractString; locale=nothing, scale=nothing, ppi
         name = _vsave_locale(locale)
         push!(opts, "--format-locale", name, "--time-format-locale", name)
     end
-    `$(_vl_convert()) $sub $opts`
+    (; compile, render=`$exe $sub $opts`)
 end
 
 _vsave_locale(l::AbstractString) = String(l)
@@ -87,13 +93,17 @@ function _vsave_svg(vl)
     end
 end
 
-function _vsave_render(vl, path::AbstractString, cmd::Cmd)
+function _vsave_render(vl, path::AbstractString, cmd::NamedTuple)
     mktempdir() do dir
-        input = joinpath(dir, "figure.vl.json")
+        input, vega = joinpath(dir, "figure.vl.json"), joinpath(dir, "figure.vg.json")
         write(input, _vl_json(_vsave_broadcast(_vsave_inline_data(_vsave_aspect(_without_ribbon_view(vl))))))
-        err = IOBuffer()
-        success(pipeline(`$cmd --input $input --output $path`; stdout=devnull, stderr=err)) ||
-            error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err)))
+        run_step(c, from, to) = (err = IOBuffer();
+            success(pipeline(`$c --input $from --output $to`; stdout=devnull, stderr=err)) ||
+                error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err))))
+        run_step(cmd.compile, input, vega)
+        # A fresh parse, so the patch writes only into rows of its own.
+        write(vega, JSON.json(_singular_domain_patch!(JSON.parse(read(vega, String)))))
+        run_step(cmd.render, vega, path)
     end
     path
 end

@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.155
+
+- **A `vsave` file and a bare `to_html(spec)` page widen a single-value
+  domain as the browser does.** A continuous scale whose rows all hold one
+  value v now takes the domain AoV's runtime gives it since 0.2.138 in these
+  two outputs too, which load no runtime: a colour [0, v] or [v, 0] ([0, 1]
+  when v is 0), a position or a diverging colour at its `mid` centred on v
+  ([v - |v|, v + |v|], or [-1, 1] at 0). An all-zero choropleth fills every
+  region with the colour of 0 and its legend reads 0 to 1; a lone reference
+  rule at 1 sits on a 0 to 2 axis. Before, both drew Vega's [v, v]: the
+  scheme's middle colour, the value mid-axis and labels such as `0.000000`
+  (todo `0ks5qvf`). A stated domain, a non-linear scale and a figure whose
+  rows hold more than one value draw as before. `vsave` now compiles the
+  figure to Vega (`vl2vg`) and draws that (`vg2svg`, `vg2png`, `vg2pdf`)
+  with the same vl-convert build.
+
 ## 0.2.154
 
 - **A faceted `dotinterval()` draws its panels.** `dotinterval()` with

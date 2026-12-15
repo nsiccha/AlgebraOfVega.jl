@@ -65,3 +65,84 @@ end
         end
     end
 end
+
+# A `vsave` file and a bare `to_html(spec)` page load no runtime, so they run
+# copies of its patch (src/singular_domain.jl): `vsave` patches the Vega spec
+# vl-convert compiles (`_singular_domain_patch!`) before drawing it, and the
+# bare page hands vega-embed a JavaScript twin (`_SINGULAR_DOMAIN_JS`). Before
+# (todo `0ks5qvf`), both drew Vega's [v, v]: an all-zero choropleth in the
+# scheme's middle colour labelled `0.000000`, a lone rule at 1 mid-axis.
+@testitem "vsave and a bare page widen a single-value domain as the runtime does" setup=[AoVSingularDomainFixtures] tags=[:regression, :static, :vsave, :geoshape] begin
+    using JSON
+    mid = scales(Color=(; colormap=:redblue, mid=1.0))
+    rt = data((; t=Float64[], m=Float64[], lo=Float64[], hi=Float64[])) * mapping(:t => "Day", :m => "Rt") *
+        lineribbon(bands=[:lo => :hi]) + data((; r=[1.0])) * mapping(:r) * visual(HLines)
+    point(x, y) = data((; x=[x], y=[y])) * mapping(:x, :y) * visual(Scatter)
+    figures = ["zero-map" => choropleth(counts([0, 0, 0, 0])), "multi-map" => choropleth(counts([0, 0, 5, 5])),
+        "single-mid" => choropleth(counts([1, 1, 1, 1]); sc=mid), "single-ribbon" => rt,
+        "single-point" => point(3.0, 0.0), "two-points" => data((; x=[1.0, 2.0], y=[1.0, 3.0])) * mapping(:x, :y) * visual(Scatter)]
+    lower(f) = AlgebraOfVega._with_rows_inline(() -> to_vegalite(f; interactive=false))
+
+    # Each figure's bare page carries the twin; a figure without a quantitative
+    # position or paint does not.
+    @test all(f -> occursin("_aov_natural", AlgebraOfVega._standalone_embed_opts(lower(last(f)))), figures)
+    nominal = Dict{String,Any}("mark" => "point", "encoding" => Dict{String,Any}(
+        "x" => Dict{String,Any}("field" => "k", "type" => "nominal")))
+    @test !AlgebraOfVega._may_draw_singular_domain(nominal)
+
+    node = Sys.which("node")
+    has_cli = haskey(ENV, "AOV_VL_CONVERT") || !isnothing(Sys.which("vl-convert"))
+    if isnothing(node) || !has_cli
+        @test_skip "node or vl-convert is not installed"
+    else
+        mktempdir() do dir
+            fixtures = map(figures) do (name, f)
+                vl = lower(f)
+                input, output = joinpath(dir, "$name.vl.json"), joinpath(dir, "$name.vg.json")
+                write(input, AlgebraOfVega._vl_json(vl))
+                run(`$(AlgebraOfVega._vsave_command(joinpath(dir, "$name.svg")).compile) --input $input --output $output`)
+                vg = JSON.parse(read(output, String))
+                (; name, vl, vg, julia=AlgebraOfVega._singular_domain_patch!(deepcopy(vg)),
+                   opts=AlgebraOfVega._standalone_embed_opts(vl))
+            end
+            write(joinpath(dir, "fixtures.json"), JSON.json(fixtures))
+            script, vendor = joinpath(@__DIR__, "singular_domain_static.js"), joinpath(@__DIR__, "..", "vendor")
+            results = Dict(r["name"] => r for r in JSON.parse(read(`$node $script $vendor $(joinpath(dir, "fixtures.json"))`, String)))
+            for (name, _) in figures
+                @testset "$name" begin
+                    r = results[name]
+                    @test r["widened"]
+                    @test r["julia_equal"]
+                    @test r["twin_equal"]
+                end
+            end
+            # The bare page draws the widened domains (and keeps a domain with two values).
+            d(name, s) = results[name]["domains"][s]
+            @test d("zero-map", "color") == [0, 1]
+            @test d("multi-map", "color") == [0, 5]
+            @test d("single-mid", "color") == [0, 1, 2]  # Vega adds the `mid`
+            @test d("single-ribbon", "y") == [0, 2]
+            @test d("single-point", "x") == [0, 6] && d("single-point", "y") == [-1, 1]
+            @test d("two-points", "x")[1] <= 1 && d("two-points", "x")[2] >= 2
+
+            # The files: an all-zero map fills every region with the colour of 0,
+            # which is where a map with other values puts its zeros, and its
+            # legend reads 0 to 1 without six decimals; the lone rule at 1 has a
+            # 0–2 axis; a two-value figure draws the file it drew before.
+            fills(svg) = [m[1] for m in eachmatch(r"aria-roledescription=\"geoshape\"[^>]*fill=\"([^\"]+)\"", svg)]
+            texts(svg) = [m[1] for m in eachmatch(r"<text[^>]*>([^<]*)</text>", svg)]
+            zero = read(vsave(choropleth(counts([0, 0, 0, 0])), joinpath(dir, "zero.svg")), String)
+            multi = read(vsave(choropleth(counts([0, 0, 5, 5])), joinpath(dir, "multi.svg")), String)
+            @test length(fills(zero)) == 4 && length(unique(fills(zero))) == 1
+            @test only(unique(fills(zero))) == first(fills(multi))
+            label(ts, v) = any(t -> tryparse(Float64, t) == v, ts)
+            @test label(texts(zero), 0.0) && label(texts(zero), 1.0) && !any(t -> occursin("0.000000", t), texts(zero))
+            ribbon = texts(read(vsave(rt * config(width=300, height=160), joinpath(dir, "ribbon.svg")), String))
+            @test label(ribbon, 0.0) && label(ribbon, 2.0)
+            @test !any(t -> occursin("1.000000", t), ribbon)
+            for ext in ("png", "pdf")
+                @test isfile(vsave(choropleth(counts([0, 0, 0, 0])), joinpath(dir, "zero.$ext")))
+            end
+        end
+    end
+end

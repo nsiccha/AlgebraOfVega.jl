@@ -21,7 +21,7 @@ end
             for ext in ("svg", "png", "pdf")
                 path = joinpath(dir, "region.$ext")
                 cmd = AlgebraOfVega._vsave_command(path)
-                @test cmd.exec[3:4] == ["--vl-version", AlgebraOfVega.VEGALITE_VERSION]
+                @test cmd.compile.exec[2:4] == ["vl2vg", "--vl-version", AlgebraOfVega.VEGALITE_VERSION]
                 @test vsave(plot, path) == path
             end
             svg = read(joinpath(dir, "region.svg"), String)
