@@ -50,6 +50,47 @@
             id + ': the reference rules are not one in each panel');
     }
 
+    // Both layers use x. The second has a point in A only, so B's x
+    // domain comes entirely from its first layer (faceted-layer-em-5b9be7fa).
+    async function sparseLayers() {
+        const rows = [{panel: 'A', x: 1}, {panel: 'A', x: 3}, {panel: 'B', x: 10}, {panel: 'B', x: 30}]
+            .map(r => ({...r, __src: 'base'}));
+        const flag = {panel: 'A', x: 2, __src: 'flag'};
+        const layer = ['base', 'flag'].map(tag => ({
+            transform: [{filter: "datum.__src === '" + tag + "'"}], mark: 'point',
+            encoding: {x: {field: 'x', type: 'quantitative', scale: {zero: false, nice: false}}}
+        }));
+        const id = 'fr-sparse';
+        document.body.appendChild(document.createElement('div')).id = id;
+        const warnings = () => window.AOV_WARNINGS.filter(w => w.startsWith('[' + id + '] WARN'));
+        const symbols = view => items(view).filter(e => e.item.mark && e.item.mark.marktype === 'symbol');
+        await AoV.embed(id, {data: {values: rows.concat(flag)}, facet: {field: 'panel', type: 'nominal'},
+            resolve: {scale: {x: 'independent'}}, spec: {width: 200, layer}});
+        const view = await runtimeView(id);
+        const points = symbols(view);
+        check(points.length === 5 && points.filter(e => e.cell && e.item.datum.panel === 'B').length === 2,
+            'sparse layer changed the point counts');
+        check(points.every(e => e.item.x === ({1: 0, 2: 100, 3: 200, 10: 0, 30: 200})[e.item.datum.x]),
+            'sparse layer changed a panel domain');
+        check(warnings().length === 0, 'absent flag warned: ' + warnings());
+
+        // Empty B must stay quiet while A's nonempty but invalid flag warns.
+        // Replacing rows also exercises the existing cells' live dataflows.
+        const replace = values => view.change('source_0', vega.changeset().remove(() => true).insert(values)).runAsync();
+        await replace(rows.concat({...flag, x: null}));
+        check(symbols(view).length === 4, 'invalid flag drew a point');
+        check(warnings().length === 1 && warnings()[0].includes('Infinite extent for field "x"'),
+            'expected just the invalid flag warning: ' + warnings());
+        await replace(rows);
+        check(warnings().length === 1, 'removing the flag warned: ' + warnings());
+        AoV.dispose(id);
+
+        // The same layer filter can also empty a top-level dataset.
+        await AoV.embed(id, {data: {values: rows}, width: 200, layer});
+        check(symbols(await runtimeView(id)).length === 4 && warnings().length === 1,
+            'unfaceted empty flag: ' + warnings());
+    }
+
     try {
         figure('fr-page', await runtimeView('fr-page'));
         figure('fr-bare', await bareView('fr-bare'));
@@ -62,6 +103,7 @@
         // The extra panel had no ribbon rows, so Vega warned of its empty extents.
         const infinite = (window.AOV_WARNINGS || []).filter(w => w.indexOf('Infinite extent') !== -1);
         check(infinite.length === 0, 'Vega warned: ' + infinite.join(' | '));
+        await sparseLayers();
     } catch (error) {
         failures.push(error.stack || String(error));
     }

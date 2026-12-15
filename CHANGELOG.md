@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.158
+
+- **A layer with no rows in a facet panel stays quiet.** With independent
+  axes, the browser runtime used to log an `Infinite extent` warning for
+  each panel missing a layer, such as flags present in only one panel.
+  The other layers still set the axis. A layer with rows whose positions
+  are all missing or non-finite still warns.
+
 ## 0.2.157
 
 - **Tooltips keep rows with identical titles.** A bar with status and
