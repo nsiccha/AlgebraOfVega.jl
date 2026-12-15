@@ -3462,11 +3462,6 @@ window.AoV = window.AoV || {
         var theme = this._tipThemes[look];
         if (theme) return theme;
         theme = this._tipThemes[look] = 'aov' + Object.keys(this._tipThemes).length;
-        if (!this._tipStyle) {
-            this._tipStyle = document.createElement('style');
-            var head = document.head, defaults = document.getElementById('vega-tooltip-style');
-            head.insertBefore(this._tipStyle, defaults ? defaults.nextSibling : head.firstChild);
-        }
         var sel = '#vg-tooltip-element:where(.' + theme + '-theme)';
         this._tipStyle.appendChild(document.createTextNode(
             sel + '{background-color:' + surface + ';border-color:' + border + ';color:' + color + '}' +
@@ -3822,6 +3817,14 @@ window.AoV = window.AoV || {
     },
     _watchTheme: function() {
         if (this._themeWatch || typeof document === 'undefined') return;
+        // Install the shared tooltip sheet even with theme=:none or without
+        // aov.css. A move onto a mark under the previous tooltip must reach
+        // the mark on that very move. Keep explicit host rules in control.
+        // The bare embed in src/to_html.jl carries the same rule.
+        this._tipStyle = document.createElement('style');
+        this._tipStyle.textContent = ':where(#vg-tooltip-element.vg-tooltip){pointer-events:none}';
+        var head = document.head, defaults = document.getElementById('vega-tooltip-style');
+        head.insertBefore(this._tipStyle, defaults ? defaults.nextSibling : head.firstChild);
         var self = this, frame = null;
         var check = function() {
             if (frame !== null) return;
@@ -7568,8 +7571,8 @@ window.AoV = window.AoV || {
     // beneath, so where it covers another mark a tap or long press there
     // means that mark, as if the tooltip were not drawn, and elsewhere it is
     // a tap on empty plot space or a press outside the plot (snag
-    // touch-tooltip-ta-73201237). The element is vega-tooltip's, shared with
-    // the mouse, whose tooltip sits beside the pointer and is unaffected.
+    // touch-tooltip-ta-73201237). Keep this for touch even when the embed
+    // chooses a tooltip id other than the default styled in _watchTheme.
     _placeTouchTip: function(x, y) {
         var tip = document.querySelector('.vg-tooltip.visible');
         if (!tip) return;

@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.160
+
+- **Move directly to a mark beneath an open tooltip.** The default Vega
+  tooltip lets the pointer through to the next mark, including in bare
+  `to_html` fragments. Previously the tooltip could catch the move and
+  disappear, leaving the next value hidden until the mouse moved again.
+
 ## 0.2.159
 
 - **A scale's `label` and the axis attributes `xlabel`/`ylabel` title the axis

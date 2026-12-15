@@ -49,12 +49,15 @@
         return out;
     }
     const surface = id => document.querySelector('#' + id + ' canvas, #' + id + ' svg');
+    function moveTo(target, clientX, clientY) {
+        const opts = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
+            clientX, clientY};
+        target.dispatchEvent(new PointerEvent('pointermove', opts));
+        target.dispatchEvent(new MouseEvent('mousemove', opts));
+    }
     function hoverAt(id, view, at) {
         const rect = surface(id).getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
-            clientX: rect.left + origin[0] + pad.left + at.x, clientY: rect.top + origin[1] + pad.top + at.y};
-        surface(id).dispatchEvent(new PointerEvent('pointermove', opts));
-        surface(id).dispatchEvent(new MouseEvent('mousemove', opts));
+        moveTo(surface(id), rect.left + origin[0] + pad.left + at.x, rect.top + origin[1] + pad.top + at.y);
     }
     function leave(id) {
         surface(id).dispatchEvent(new PointerEvent('pointerout', {bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse'}));
@@ -95,7 +98,18 @@
         // The mark's accessible description lists the share too.
         check(typeof it.description === 'string' && it.description.indexOf('63%') !== -1 && it.description.indexOf('in progress') !== -1,
             id + ': description ' + JSON.stringify(it.description));
-        hoverAt(id, view, found[0]);
+        // The first bar's tooltip covers part of the second. Aim through its
+        // last cell and stop there. Dispatching straight to the canvas would
+        // bypass the browser hit test that used to give the move to the cell.
+        surface(id).scrollIntoView({block: 'center'});
+        hoverAt(id, view, items(view, bar('1'))[0]);
+        const first = await shown('100%');
+        if (!first || first.valText[2] !== '100%') throw new Error(id + ': first bar did not show 100%');
+        const cell = first.vals[2].getBoundingClientRect();
+        const x = cell.left + cell.width / 2, y = cell.top + cell.height / 2;
+        const target = document.elementFromPoint(x, y);
+        if (target !== surface(id)) throw new Error(id + ': move through the tooltip hit ' + target?.tagName);
+        moveTo(target, x, y);
         const s = await shown('63%');
         check(s !== null, id + ': hovering the bar shows no tooltip');
         if (s) {
