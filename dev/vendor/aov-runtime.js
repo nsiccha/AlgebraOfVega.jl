@@ -5119,7 +5119,10 @@ window.AoV = window.AoV || {
     // `domainMid`), so `updateData` rows re-decide it. A raw domain (the
     // reader's pan/zoom, a legend zoom, a paint tie) still overrides it.
     // LOCKSTEP: nonsingular_limits (AlgebraOfGraphics src/algebra/layers.jl),
-    // expandlimits (Makie src/makielayout/blocks/axis.jl).
+    // expandlimits (Makie src/makielayout/blocks/axis.jl), and the copies a
+    // `vsave` file and a bare `to_html(spec)` page run, which load no runtime:
+    // `_singular_domain_patch!` and `_SINGULAR_DOMAIN_JS` (src/singular_domain.jl;
+    // test/singular_domain.jl checks the three write the same Vega).
     _SINGULAR_POSITION: ['x', 'x2', 'xc', 'y', 'y2', 'yc'],
     _SINGULAR_PAINT: ['fill', 'stroke'],
     _singularDomainPatch: function(vg) {
