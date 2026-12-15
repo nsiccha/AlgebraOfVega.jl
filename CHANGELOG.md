@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.162
+
+- **The shared readout shows the scatter point under the pointer first
+  in its panel.** Hovering a point selects its x and highlights its value
+  once, even when several observations in the same group share that x.
+  Other series and their intervals stay visible. Between points the
+  readout compares series as before. If no comparison is available,
+  the point keeps its own tooltip.
+
 ## 0.2.161
 
 - **A `Color`, `Marker` or `LineStyle` scale's `label` titles its legend on
