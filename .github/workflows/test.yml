@@ -114,10 +114,25 @@ jobs:
           if command -v sha256sum >/dev/null; then sha=sha256sum; else sha="shasum -a 256"; fi
           got=$($sha < "$dir/vl-convert.zip" | cut -d' ' -f1)
           [ "$got" = "$sum" ] || { echo "vl-convert_$dist.zip sha256 $got, expected $sum" >&2; exit 1; }
-          unzip -q -o "$dir/vl-convert.zip" -d "$dir"
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Git Bash on windows-latest lacks unzip. Keep the archive's bin/ layout.
+            (cd "$dir" && 7z x -y vl-convert.zip)
+          else
+            unzip -q -o "$dir/vl-convert.zip" -d "$dir"
+          fi
           echo "$dir/bin" >> "$GITHUB_PATH"
       - name: Run tests
-        run: julia --project=. -e 'using Pkg; Pkg.test(; coverage=true)'
+        run: |
+          julia --project=. -e '
+            using Pkg
+            # Export tests skip when Julia cannot find vl-convert on PATH.
+            exe = Sys.iswindows() ? "vl-convert.exe" : "vl-convert"
+            expected = joinpath(ENV["RUNNER_TEMP"], "vl-convert", "bin", exe)
+            cli = Sys.which("vl-convert")
+            @info "Checking vl-convert on PATH" expected cli
+            (cli !== nothing && samefile(cli, expected)) || error("Julia must find the pinned vl-convert")
+            Pkg.test(; coverage=true)
+          '
       - uses: julia-actions/julia-processcoverage@03114f09f119417c3242a9fb6e0b722676aedf38 # v1
         if: matrix.os == 'ubuntu-latest' && matrix.julia-version == '1'
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
