@@ -27,8 +27,11 @@ function to_html(spec; id=nothing, width=nothing, height=nothing,
     json = _vl_json(vl)
     scripts = join((sprint(show, MIME"text/html"(), n)
         for n in _vega_script_nodes(; source, base)), "\n")
+    # No runtime here to let the pointer through the tooltip (_watchTheme).
+    # Keep the library scripts adjacent to the embed for swapped fragments.
     """
     <div id="$id"></div>
+    <style>:where(#vg-tooltip-element.vg-tooltip){pointer-events:none}</style>
     $scripts
     <script>$(_inline_text(_standalone_embed_js(id, json, _standalone_embed_opts(vl), _standalone_embed_then(vl))))</script>
     """
