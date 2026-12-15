@@ -15,6 +15,20 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.157
+
+- **Tooltips keep rows with identical titles.** A bar with status and
+  percentage both titled `Progress (%)` now shows both values on hover.
+  Automatic tooltips also retain separate fields with the same mapping
+  label. Previously Vega-Lite used the title as a key and silently dropped
+  later rows from the tooltip and the mark's accessible description.
+  AlgebraOfVega makes repeated keys distinct with invisible suffixes
+  (U+2060 and U+200C). The first key stays unchanged. Code reading
+  `encoding.tooltip` or `item.tooltip` sees those suffixes.
+  This applies to lowered plots, browser remaps and raw Vega-Lite dictionaries
+  rendered in the browser or with `to_html`. The raw dictionary passed to
+  `to_vegalite` alone still passes through unchanged.
+
 ## 0.2.156
 
 - **A `vsave` file and a bare `to_html(spec)` page widen a single-value

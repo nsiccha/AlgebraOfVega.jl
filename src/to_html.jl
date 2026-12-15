@@ -18,6 +18,12 @@ function to_html(spec; id=nothing, width=nothing, height=nothing,
     # runtime to do it, so before, it drew an extra "undefined" panel (snag
     # `a-wrapped-facet-b4224030`). Writes copies only (`_as_vl_dict` is shallow).
     _broadcast_cross_source_layers!(vl)
+    # Repeated tooltip titles are told apart as `to_vegalite` does, so every
+    # row shows: a hand-written spec has not been through it and this page has
+    # no runtime to do it. On a copy, since the spec's nodes are the caller's.
+    if spec isa Dict && _repeats_tooltip_titles(vl)
+        vl = _apply_tooltip_titles!(deepcopy(vl))
+    end
     json = _vl_json(vl)
     scripts = join((sprint(show, MIME"text/html"(), n)
         for n in _vega_script_nodes(; source, base)), "\n")
