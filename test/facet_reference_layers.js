@@ -75,8 +75,12 @@
         check(warnings().length === 0, 'absent flag warned: ' + warnings());
 
         // Empty B must stay quiet while A's nonempty but invalid flag warns.
-        // Replacing rows also exercises the existing cells' live dataflows.
-        const replace = values => view.change('source_0', vega.changeset().remove(() => true).insert(values)).runAsync();
+        // Spreading an embedded row copies Vega's tuple ID. updateData gives
+        // the replacement a fresh ID so Vega sees the change to null.
+        const replace = async values => {
+            AoV.updateData(id, values);
+            await view.runAsync();
+        };
         await replace(rows.concat({...flag, x: null}));
         check(symbols(view).length === 4, 'invalid flag drew a point');
         check(warnings().length === 1 && warnings()[0].includes('Infinite extent for field "x"'),
