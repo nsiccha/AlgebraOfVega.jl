@@ -1341,10 +1341,35 @@ function smooth_to_vl(layer::Layer; is_sublayer=false)
     spec
 end
 
+# The attributes that place and size a `BarPlot`'s bars. A bar analysis
+# (`histogram()`, `frequency()`, `expectation()`) computes where its bars stand
+# and how wide they are, so these are reported rather than applied.
+const _ANALYSIS_BAR_GEOMETRY = (:direction, :fillto, :width, :gap, :dodge_gap)
+
+# The Vega-Lite mark of an analysis AoG draws as a `BarPlot`: `"bar"` carrying
+# the layer's fixed `visual(...)` attributes, lowered as a plain
+# `visual(BarPlot; …)` layer's are (`_visual_mark`). So a fixed colour,
+# `color=:ink` (the theme-following `aov-ink` style), `alpha`, `strokecolor` and
+# `strokewidth` reach the bars, as AoG merges a `visual` term's attributes onto
+# the analysis's bars (`histogram() * visual(; color, alpha)`). These emitters
+# used to build `"bar"` from scratch, which dropped every fixed attribute
+# without a word (snag `style-a-histogra-35b2da11`). A colour mapping still
+# wins, as in AoG: an encoding beats a mark property. With no visual, or one
+# setting only layer-wide attributes (`label`, `inspectable`), the mark stays
+# the bare `"bar"`.
+function _analysis_bar_mark(layer::Layer, analysis::AbstractString)
+    vis = extract_visual(layer)
+    isnothing(vis) && return "bar"
+    geometry = filter(k -> haskey(vis.attributes, k), _ANALYSIS_BAR_GEOMETRY)
+    isempty(geometry) || @warn "AlgebraOfVega: $analysis places and sizes its bars itself; ignoring $(join(("`$k`" for k in geometry), ", ")) from `visual(...)`." _id=(:aov_analysis_bar_geometry, analysis, geometry) maxlog=1
+    _visual_mark(_without_attributes(Visual(BarPlot, vis.attributes, vis.target), geometry))
+end
+
 """
     histogram_to_vl(layer; is_sublayer=false)
 
 Translate AoG's `histogram()` to Vega-Lite's bar mark with bin + count aggregation.
+A fixed `visual(...)` attribute (`color`, `:ink`, `alpha`, …) reaches the bars.
 """
 function histogram_to_vl(layer::Layer; is_sublayer=false)
     table = extract_data(layer)
@@ -1403,7 +1428,7 @@ function histogram_to_vl(layer::Layer; is_sublayer=false)
         _named_encodings!(encoding, other_named, BarPlot, "bar", table)
         spec = Dict{String,Any}(
             "transform" => transforms,
-            "mark" => "bar",
+            "mark" => _analysis_bar_mark(layer, "histogram()"),
             "encoding" => encoding,
         )
         !isnothing(table) && (spec["data"] = data_to_vl(table))
@@ -1423,7 +1448,7 @@ function histogram_to_vl(layer::Layer; is_sublayer=false)
     _named_encodings!(encoding, other_named, BarPlot, "bar", table)
 
     spec = Dict{String,Any}(
-        "mark" => "bar",
+        "mark" => _analysis_bar_mark(layer, "histogram()"),
         "encoding" => encoding,
     )
     !isnothing(table) && (spec["data"] = data_to_vl(table))
@@ -1486,7 +1511,7 @@ function frequency_to_vl(layer::Layer; is_sublayer=false)
 
     _named_encodings!(encoding, layer.named, BarPlot, "bar", table)
 
-    spec = Dict{String,Any}("mark" => "bar", "encoding" => encoding)
+    spec = Dict{String,Any}("mark" => _analysis_bar_mark(layer, "frequency()"), "encoding" => encoding)
     if !isnothing(table)
         spec["data"] = data_to_vl(table)
     end
@@ -1513,7 +1538,7 @@ function expectation_to_vl(layer::Layer; is_sublayer=false)
 
     _named_encodings!(encoding, layer.named, BarPlot, "bar", table)
 
-    spec = Dict{String,Any}("mark" => "bar", "encoding" => encoding)
+    spec = Dict{String,Any}("mark" => _analysis_bar_mark(layer, "expectation()"), "encoding" => encoding)
     if !isnothing(table)
         spec["data"] = data_to_vl(table)
     end

@@ -15,6 +15,20 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.154
+
+- **A fixed `visual(...)` attribute reaches the bars of `histogram()`,
+  `frequency()` and `expectation()`.** `histogram() * visual(; color=:ink,
+  alpha=0.35)` now draws theme-ink bars at 0.35 opacity, as AlgebraOfGraphics
+  does, and `color`, `alpha`, `strokecolor` and `strokewidth` lower as on a
+  plain `visual(BarPlot; …)` layer. Before, these analyses drew a bare bar mark
+  and dropped every fixed attribute without a word, so the bars stayed
+  Vega-Lite's default blue in both themes (snag `style-a-histogra-35b2da11`).
+  A `color=` mapping still wins over a fixed colour. The analysis places and
+  sizes its own bars, so `width`, `gap`, `direction`, `fillto` and `dodge_gap`
+  are reported in a warning and not applied. Only the Vega-Lite path changes;
+  `sdraw` hands these layers to AlgebraOfGraphics itself and is unchanged.
+
 ## 0.2.153
 
 - **A zoomed figure the runtime sizes to its column keeps its view and zoom
