@@ -71,6 +71,21 @@ Every one of these Y options can also be given per panel, keyed the same way. `s
 
 An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A scale's `label` titles it instead: `scales(Y=(label="Draws",))` names the count axis of a `histogram()` or `frequency()`, which no mapping labels, and replaces the mapping's label on a mapped axis. The axis attributes `config(axis=(ylabel="Draws",))` and `xlabel=` do the same and win over a scale's `label`, as in AlgebraOfGraphics. An empty label hides the title. A generated tooltip names the column by the same title. This requires AlgebraOfVega 0.2.159 or later.
 
+## Legend titles
+
+For a plot with `color=:group`, use `scales(Color=(label="Cohort",))` to title
+the legend “Cohort”. This also titles a continuous color bar. Pass the scales
+as the second argument to `vdraw`, `to_vegalite` or `vsave`, or use
+`config(scales=scales(Color=(label="Cohort",)))`.
+
+The same rule applies to `Marker` and `LineStyle`. A scale label replaces the
+mapping's title. Omit it or use `nothing` to keep that title. Use `""` to hide
+just the title. If you map both color and marker to the same group, give them
+the same title to share a legend, for example
+`scales(Color=(label="Cohort",), Marker=(label="Cohort",))`. Different titles
+give the two scales separate legends. Scale labels on legends require
+AlgebraOfVega 0.2.160 or later.
+
 ## Appearance
 
 The browser runtime follows the page's foreground color for axes and text. An authored categorical palette keeps its colors when the theme changes. Use `color=:ink` for reference rules that should follow the foreground, instead of a fixed black mark that could disappear on a dark page.

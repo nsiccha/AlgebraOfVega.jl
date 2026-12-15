@@ -78,7 +78,7 @@ end
     # refused: an unknown key was dropped silently before (decision `0zeeod8`)
     @test_throws ArgumentError to_vegalite(choropleth(scales(Color=(; colormap=:viridis, bogus=1))))
     # AoG's guide keys are valid but not lowered yet: a warning, not silence.
-    @test_logs (:warn, r"`label` is not lowered") match_mode=:any to_vegalite(choropleth(scales(Color=(; label="x"))))
+    @test_logs (:warn, r"`colorbar` is not lowered") match_mode=:any to_vegalite(choropleth(scales(Color=(; colorbar=false))))
 end
 
 # A figure that colours one layer by a number and another by a category takes each

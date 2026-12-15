@@ -2654,12 +2654,12 @@ end
 # (`categories`, `palette`), continuous (`AesColorContinuousProps`) and the guide
 # keys every AoG scale takes, plus AoV's `mid`, a diverging scale's midpoint, which
 # AoG has no attribute for (decision `1rcay14`). The first two kinds reach the
-# Vega-Lite scale of a colour encoding of that kind only; the guide keys below are
-# not lowered yet.
+# Vega-Lite scale of a colour encoding of that kind only. The label titles both
+# kinds of guide. The remaining guide keys warn.
 const _COLOR_SCALE_KEYS = (; categorical=(:categories, :palette),
                              continuous=(:colormap, :colorrange, :mid, :scale, :lowclip, :highclip, :nan_color))
-const _COLOR_SCALE_LOWERED = (_COLOR_SCALE_KEYS.categorical..., _COLOR_SCALE_KEYS.continuous...)
-const _COLOR_SCALE_GUIDE_KEYS = (:label, :legend, :unit, :colorbar, :hide_unused_legend)
+const _COLOR_SCALE_LOWERED = (:label, _COLOR_SCALE_KEYS.categorical..., _COLOR_SCALE_KEYS.continuous...)
+const _COLOR_SCALE_GUIDE_KEYS = (:legend, :unit, :colorbar, :hide_unused_legend)
 
 """Refuse a `scales(Color=…)` key AlgebraOfGraphics does not accept on a colour scale and
 warn once on an AoG guide key AoV does not lower, so no colour option is dropped silently
@@ -3065,6 +3065,7 @@ function _apply_scales_sugar!(spec, s::Scales)
         props = get(s.dict, name, nothing)
         isnothing(props) || _merge_color_scale!(spec, _makie_categorical_scale_vl(name, props); channel)
     end
+    _apply_legend_titles!(spec, s)
     _merge_facet_sorts!(spec, _scales_to_facet_sorts(s))
     _apply_wrap_palette!(spec, get(s.dict, :Layout, nothing))
     spec
@@ -3075,9 +3076,92 @@ end
 # `linestyle=` → `strokeDash`.
 const _MAKIE_CATEGORICAL_SCALES = ((:Marker, "shape"), (:LineStyle, "strokeDash"))
 
-# The keys AlgebraOfGraphics accepts on a categorical scale; AoV lowers the first two.
-const _CATEGORICAL_SCALE_LOWERED = (:categories, :palette)
-const _CATEGORICAL_SCALE_GUIDE_KEYS = (:label, :legend, :hide_unused_legend, :dim_labels)
+# The keys AlgebraOfGraphics accepts on a categorical scale.
+const _CATEGORICAL_SCALE_LOWERED = (:categories, :palette, :label)
+const _CATEGORICAL_SCALE_GUIDE_KEYS = (:legend, :hide_unused_legend, :dim_labels)
+
+const _LEGEND_SCALES = ((:Color, "color"), (:Color, "stroke"), _MAKIE_CATEGORICAL_SCALES...)
+_legend_label(::Nothing, name) = nothing
+function _legend_label(sc::Scales, name)
+    props = get(sc.dict, name, nothing)
+    isnothing(props) ? nothing : get(props, :label, nothing)
+end
+
+# Give the field its scale's title, leaving a more specific legend.title or
+# legend: null alone. In particular, don't create a legend on the stroke:
+# _one_paint_guide! keeps a single colour bar for coincident fill and stroke.
+function _apply_legend_titles!(spec, sc::Scales)
+    for (name, ch) in _LEGEND_SCALES
+        label = _legend_label(sc, name)
+        isnothing(label) && continue
+        label isa AbstractDict && throw(ArgumentError(
+            "AlgebraOfVega: `scales($name=(; label=…))` takes one legend title, a string."))
+        title = string(label)
+        _foreach_encoding_dict(spec) do enc
+            col = _as_dict(get(enc, ch, nothing))
+            isnothing(col) && return
+            haskey(col, "field") && !isnothing(get(col, "scale", true)) || return
+            old = get(col, "title", nothing)
+            col["title"] = title
+            isempty(title) || _retitle_tooltip_rows!(enc, col["field"], old, title)
+        end
+    end
+end
+
+# AoG combines categorical legends only when their titles agree. Vega-Lite
+# groups by field and joins different titles with a comma, even with separate
+# scales. Give each additional title a calculated copy of the field. Colour
+# keeps the source field for legend selection, as do tooltips and data export.
+# Do this after explicit encoding overrides and only for labelled scales.
+function _separate_legend_titles!(spec, labelled)
+    fields = OrderedDict{String,Vector{NamedTuple}}()
+    _each_encoded(spec) do node, _
+        enc = _as_dict(node["encoding"])
+        isnothing(enc) && return
+        for (name, ch) in _LEGEND_SCALES
+            col = _as_dict(get(enc, ch, nothing))
+            isnothing(col) && continue
+            field = get(col, "field", nothing)
+            field isa AbstractString && _color_kind(col) === :categorical || continue
+            legend = get(col, "legend", true)
+            legend in (nothing, false) && continue
+            isnothing(get(col, "scale", true)) && continue
+            title = get(col, "title", _vl_field_name(field))
+            legend isa AbstractDict && (title = get(legend, "title", title))
+            push!(get!(fields, field, NamedTuple[]), (; name, node, col, title=something(title, "")))
+        end
+    end
+    for (field, entries) in fields
+        length(entries) > 1 && any(e -> e.name in labelled, entries) || continue
+        # A marker-only layer may precede the layer that owns the selection.
+        sort!(entries; by=e -> e.name !== :Color)
+        titles = unique(e.title for e in entries)
+        for title in Iterators.drop(titles, 1)
+            group = filter(e -> e.title == title, entries)
+            # One field per title, also when several layers use the same scale.
+            alias = "__aov_$(first(group).name)_legend"
+            while _legend_field_taken(spec, alias)
+                alias *= "_"
+            end
+            for entry in group
+                entry.col["field"] = alias
+                get!(entry.col, "title", _vl_field_name(field))
+                transforms = get(entry.node, "transform", ())
+                calc = Dict("calculate" => _vl_field_expr(field), "as" => alias)
+                calc in transforms || (entry.node["transform"] = Any[transforms..., calc])
+            end
+        end
+    end
+    spec
+end
+
+# Reserve source columns (even unmapped ones), transform outputs and field
+# references. Only a legend split needs this check.
+_legend_field_taken(x, field) = false
+_legend_field_taken(x::AbstractVector, field) = any(v -> _legend_field_taken(v, field), x)
+_legend_field_taken(x::AbstractDict, field) =
+    haskey(x, field) || isequal(get(x, "as", nothing), field) || isequal(get(x, "field", nothing), field) ||
+    any(v -> _legend_field_taken(v, field), values(x))
 
 """The Vega-Lite `scale` of a `scales(Marker=…)`/`scales(LineStyle=…)` override:
 `categories` → `domain` (the order in which the categories take the palette) and `palette` →
@@ -3541,7 +3625,8 @@ Handles X/Y/Z axis scales (log/log2/log10/sqrt/symlog + `nice`/`zero`/`domain`/
 `Dict(<panel value> => value)`, which gives each listed facet panel its own value,
 e.g. `scales(Y=(; domain=Dict("Ctrough" => (0.3, 3e5)), clamp=Dict("Ctrough" => true)))`),
 an X/Y `label` (the axis title, in place of the mapping's label; an authored
-`config(axis=(; xlabel, ylabel))` still wins, as in AoG)
+`config(axis=(; xlabel, ylabel))` still wins, as in AoG),
+a `Color`, `Marker` or `LineStyle` `label` (the legend title, including a colour bar),
 and a categorical/continuous `Color` scale — `palette`
 (explicit colours or a named scheme), `categories` (domain/group ORDER), `colormap`
 (named scheme), `colorrange` (continuous value range; values outside it take the
@@ -3579,7 +3664,7 @@ function to_vegalite(v, sc::Scales; interactive::Bool=true,
         haskey(get(s, "_aov", Dict()), "legendInteraction") &&
             _add_auto_legend_interactivity!(s)
     end
-    _finish_vegalite!(spec, v)
+    _finish_vegalite!(spec, v, sc)
 end
 
 # AoV's own lowerings close with the wrap-facet and no-zero defaults, on both
@@ -3587,8 +3672,8 @@ end
 # Vega-Lite Dict is the caller's spec, and AoV adds no default to it. The wrap
 # default follows every authored count (`config(columns=…)`, a positional
 # `scales(Layout=…)`), so it only fills a count nobody set.
-_finish_vegalite!(spec, ::Dict) = _apply_axis_category_labels!(spec)
-function _finish_vegalite!(spec, v)
+_finish_vegalite!(spec, ::Dict, sc=nothing) = _apply_axis_category_labels!(spec)
+function _finish_vegalite!(spec, v, sc=nothing)
     _each_ribbon_view!(_apply_finish_defaults!, spec)
     spec = _finish_ribbon_views!(spec)
     _each_ribbon_view!(_apply_axis_defaults!, spec)
@@ -3596,6 +3681,12 @@ function _finish_vegalite!(spec, v)
     spec = _name_tables!(_record_summary!(spec, v))
     # These passes need the final layout and all authored tooltip rows.
     _each_ribbon_view!(_tie_paint_scales!, spec)
+    inline = v isa VegaSpec && !isnothing(v.config) ? _as_scales(get(v.config.properties, :scales, nothing)) : nothing
+    if !isnothing(inline) || !isnothing(sc)
+        labelled = [name for name in (:Color, :Marker, :LineStyle)
+                    if !isnothing(_legend_label(inline, name)) || !isnothing(_legend_label(sc, name))]
+        isempty(labelled) || _each_ribbon_view!(s -> _separate_legend_titles!(s, labelled), spec)
+    end
     _each_ribbon_view!(_apply_tooltip_titles!, spec)
 end
 
