@@ -9,7 +9,7 @@
     const pause = () => new Promise(resolve => setTimeout(resolve, 10));
     const TEXT = 'rgba(30,40,50,1)', FAINT = 'rgba(30,40,50,0.133)';
     const PAGE_FONT = '"Test Grotesk", monospace', ALT_FONT = '"Alt Serif", serif';
-    const TABLEAU = ['#4c78a8', '#f58518', '#e45756', '#72b7b2'];
+    const DEFAULTS = ['#4c78a8', '#d67400', '#b2182b', '#72b7b2'];
     const ALT = ['rgb(10, 20, 30)', 'rgb(192, 255, 238)', 'rgb(1, 2, 3)', 'rgb(200, 100, 0)'];
     const themed = ['look-scatter', 'look-semantic', 'look-facet', 'look-authored', 'look-ink', 'look-face',
         'look-invalid', 'look-card'];
@@ -102,9 +102,9 @@
         let views = {};
         for (const id of [...themed, 'look-none']) views[id] = await ready(id);
 
-        // --- No look set: the page font, Vega's palette and chrome. ---
+        // --- No look set: the page font and host defaults. ---
         for (const id of themed.filter(id => id !== 'look-face')) font(views[id], PAGE_FONT, 'default ' + id);
-        palette(views['look-scatter'], TABLEAU, 'default');
+        palette(views['look-scatter'], DEFAULTS, 'default');
         semantic(views, 'default');
         check(same(ruleStrokes(views['look-scatter'], 'axis-grid'), [FAINT]), 'default: grid ' +
             JSON.stringify(ruleStrokes(views['look-scatter'], 'axis-grid')));
@@ -133,7 +133,8 @@
         let invalidCfg;
         try { invalidCfg = AoV.hostThemeConfig(invalidEl); } finally { console.warn = warn; }
         check(invalidCfg.axis.gridColor === FAINT, 'invalid grid colour applied: ' + invalidCfg.axis.gridColor);
-        check(!invalidCfg.range, 'palette with an invalid entry applied: ' + JSON.stringify(invalidCfg.range));
+        check(same(invalidCfg.range, AoV.hostThemeConfig(document.getElementById('look-scatter')).range),
+            'palette with an invalid entry applied: ' + JSON.stringify(invalidCfg.range));
         check(invalidCfg.axis.tickColor === 'rgb(1, 2, 3)', 'valid tick colour beside invalid ones: ' + invalidCfg.axis.tickColor);
         check(invalidCfg.view.stroke === 'rgb(4, 5, 7)', 'valid view colour beside invalid ones: ' + invalidCfg.view.stroke);
         check(warned.length === 2 && warned.some(w => w.includes('--aov-grid-color') && w.includes('notacolor')) &&
@@ -222,7 +223,7 @@
 
         // --- And back to the page's default look. ---
         views = await switchLook(false);
-        palette(views['look-scatter'], TABLEAU, 'back');
+        palette(views['look-scatter'], DEFAULTS, 'back');
         font(views['look-scatter'], PAGE_FONT, 'back');
         check(role(views['look-scatter'], 'axis-tick').length > 0, 'back: no axis ticks');
         viewFrame(views['look-scatter'], [FAINT], 'back');

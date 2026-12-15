@@ -3379,9 +3379,8 @@ window.AoV = window.AoV || {
     // embeds with a Vega-Lite config that draws the chrome (axes, legends,
     // facet headers, titles, unencoded text) in it on a transparent
     // background, in the element's font. A page may also restyle plots
-    // through `--aov-*` custom properties (_HOST_LOOK). Mark colours are
-    // left alone, apart from the default categorical range a page may set
-    // and the first default colour on a dark page (_darkCategory).
+    // through `--aov-*` custom properties (_HOST_LOOK). Only default
+    // colours follow the page. Authored mark colours and palettes win.
     // The spec's own `config` wins key by key (vega-lite merges the embed
     // config under it).
     // Page default: `window.AoV.theme` (`vega_head(theme=...)`); per plot:
@@ -3410,19 +3409,21 @@ window.AoV = window.AoV || {
     _lightText: function(c) {
         return this._luminance(c) > 0.179;
     },
-    // Vega's default categorical palette (tableau10) and default mark colour
-    // are made for white. On a dark page its first colour, #4c78a8, is a
-    // greyish blue (OKLCH chroma .089) at nearly the hue of a blue-grey dark
-    // background (3.9:1 on Pico's #13171f): lines read as navy and
-    // translucent bands as grey. A dark page draws that slot as #4893e2, the
-    // same hue lighter and more saturated (OKLCH .65/.14, 5.6:1 there, 3.9:1
-    // on #333); the other nine colours read on dark pages as they are.
+    // On dark pages a lighter blue keeps the first series and uncoloured
+    // marks visible. On white, deepen orange (2.55:1 to 3.30:1) and deepen
+    // red with it so the two remain distinct with reduced green sensitivity.
+    // Copy the scheme so an explicit tableau10 still gets Vega's colours.
     _DARK_FIRST: '#4893e2',
-    _darkCategory: function() {
+    _hostCategory: function(dark) {
         var cat = (typeof vega !== 'undefined' && vega.scheme && vega.scheme('tableau10')) || null;
         if (!cat) return null;
         cat = cat.slice();
-        cat[0] = this._DARK_FIRST;
+        if (dark) {
+            cat[0] = this._DARK_FIRST;
+        } else {
+            cat[1] = '#d67400';
+            cat[2] = '#b2182b';
+        }
         return cat;
     },
     // The theme vega-tooltip shows the tooltips of a plot in `el` with, so
@@ -3470,16 +3471,13 @@ window.AoV = window.AoV || {
     },
     // The Vega-Lite config for a plot element's resolved text colour, font
     // and look (_hostLook). Alphas reproduce Vega's defaults for black text
-    // on white (domain and ticks #888, grid and view frame #ddd), so a
-    // light page renders as before apart from the transparent background.
+    // on white (domain and ticks #888, grid and view frame #ddd).
     // Non-colour legends beside a colour encoding (`shape`, `size`,
     // `opacity`, `strokeDash`, `strokeWidth`) take `text` through
     // `symbolBaseFillColor` (baked by Vega-Lite into filled marks' non-fill
     // legends, then stripped in `_themedOpts` so Vega keeps its transparent
     // base fill on stroke-only legends) and `symbolBaseStrokeColor`.
-    // On a dark page (light text) the default categorical range and the
-    // default mark colour take _darkCategory; a page's `--aov-category`
-    // replaces that range as on a light page.
+    // A page's `--aov-category` replaces the default range in either theme.
     hostThemeConfig: function(el) {
         var cs = el ? getComputedStyle(el) : null;
         var c = (cs && this._rgba(cs.color)) || [0, 0, 0, 1];
@@ -3498,13 +3496,13 @@ window.AoV = window.AoV || {
         cfg.style['aov-background'] = {color: background};
         cfg.style['aov-background-stroke'] = {stroke: background};
         cfg.style['aov-background-fill'] = {fill: background};
-        var dark = this._lightText(c) && this._darkCategory();
-        if (dark) {
-            cfg.range = {category: dark};
-            cfg.mark = {color: dark[0]};
+        var dark = this._lightText(c), category = this._hostCategory(dark);
+        if (category) cfg.range = {category: category};
+        if (dark && category) {
+            cfg.mark = {color: category[0]};
             // Rules drawn in the default mark colour (an uncoloured
             // ribbon's interval drawing, src/ribbon_view.jl) follow it.
-            cfg.style['aov-mark-color'] = {color: dark[0]};
+            cfg.style['aov-mark-color'] = {color: category[0]};
         }
         if (cs) this._hostLook(cfg, el, cs);
         return cfg;
