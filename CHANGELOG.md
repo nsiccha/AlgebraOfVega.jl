@@ -15,6 +15,12 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.165
+
+- **Hover a histogram bar to see its bin and count.** On a coloured stack
+  the tooltip shows the category and its own count. Row, column and wrapped
+  facets also show both bin edges. Explicit tooltips and opt-outs still win.
+
 ## 0.2.164
 
 - **Continuous colour bars render at full colormap opacity and legend titles

@@ -1460,6 +1460,9 @@ function _analysis_bar_mark(layer::Layer, analysis::AbstractString)
     _visual_mark(_without_attributes(Visual(BarPlot, vis.attributes, vis.target), geometry))
 end
 
+# Keep the source name until titles and tooltip overrides are final.
+const _AOV_HISTOGRAM = "_aovHistogram"
+
 """
     histogram_to_vl(layer; is_sublayer=false)
 
@@ -1520,34 +1523,72 @@ function histogram_to_vl(layer::Layer; is_sublayer=false)
             "y" => Dict{String,Any}("field" => "__count__", "type" => "quantitative",
                                     "title" => "Count of Records"),
         )
-        _named_encodings!(encoding, other_named, BarPlot, "bar", table)
-        spec = Dict{String,Any}(
-            "transform" => transforms,
-            "mark" => _analysis_bar_mark(layer, "histogram()"),
-            "encoding" => encoding,
+    else
+        # A global bin scale, including the structured step/extent form.
+        x_enc = Dict{String,Any}("field" => x_field, "type" => "quantitative", "bin" => bin_params)
+        x_label != x_field && (x_enc["title"] = x_label)
+        encoding = Dict{String,Any}(
+            "x" => x_enc,
+            "y" => Dict{String,Any}("aggregate" => count_op, "type" => "quantitative"),
         )
-        !isnothing(table) && (spec["data"] = data_to_vl(table))
-        _wrap_with_facet!(spec, facet)
-        return spec
     end
-
-    # Non-faceted path: single global bin scale. Use encoding-level bin
-    # when possible; fall back to a transform when bin_params carries
-    # structured config (since `encoding.x.bin` also accepts a Dict).
-    x_enc = Dict{String,Any}("field" => x_field, "type" => "quantitative", "bin" => bin_params)
-    x_label != x_field && (x_enc["title"] = x_label)
-    encoding = Dict{String,Any}(
-        "x" => x_enc,
-        "y" => Dict{String,Any}("aggregate" => count_op, "type" => "quantitative"),
-    )
     _named_encodings!(encoding, other_named, BarPlot, "bar", table)
-
     spec = Dict{String,Any}(
         "mark" => _analysis_bar_mark(layer, "histogram()"),
         "encoding" => encoding,
+        _AOV_HISTOGRAM => x_field,
     )
+    isempty(facet) || (spec["transform"] = transforms)
     !isnothing(table) && (spec["data"] = data_to_vl(table))
-    spec
+    _wrap_with_facet!(spec, facet)
+end
+
+# A raw x field in an encoding tooltip would add it to the group-by, splitting
+# a bin into one bar per distinct value. Repeat the bar's bin and count instead.
+# The latter is the count of this segment even when Vega-Lite stacks the bars.
+function _histogram_tooltip!(unit, source, config)
+    enc, mark = unit["encoding"], unit["mark"]
+    haskey(enc, "tooltip") && return  # includes an explicit null
+    _is_passive_mark(mark) && return
+    has_tip(d) = d isa AbstractDict && haskey(d, "tooltip")
+    has_tip(mark) && return
+    config isa AbstractDict && any(k -> has_tip(get(config, k, nothing)), ("bar", "mark")) && return
+
+    x, y = get(enc, "x", nothing), get(enc, "y", nothing)
+    x isa AbstractDict && y isa AbstractDict || return
+    color = get(enc, "color", nothing)
+    group = color isa AbstractDict ? get(color, "field", nothing) : nothing
+    title(e, fallback) = let t = get(e, "title", nothing)
+        t isa Union{AbstractString,AbstractVector} && !isempty(t) ? t : fallback
+    end
+    if _vl_binning(x) && haskey(x, "field") && get(y, "aggregate", nothing) == "count"
+        bin = Dict{String,Any}("field" => x["field"], "bin" => _owned_copy(x["bin"]),
+            "type" => "quantitative", "title" => title(x, source))
+        count = Dict{String,Any}("aggregate" => y["aggregate"])
+    elseif _vl_binned(x) && haskey(x, "field") && haskey(y, "field")
+        # A pre-binned tooltip channel cannot refer to x2. Format the pair
+        # after the facet's aggregate, using the plot's own number locale.
+        x2 = get(enc, "x2", nothing)
+        x2 isa AbstractDict && haskey(x2, "field") && haskey(unit, "transform") || return
+        lo, hi = _vl_field_expr(x["field"]), _vl_field_expr(x2["field"])
+        range = "format($lo, '') + ' – ' + format($hi, '')"
+        # The aggregate retains just the edges, the count and the grouping field.
+        name = group == "__aov_bin_range" ? "__aov_bin_range_" : "__aov_bin_range"
+        push!(unit["transform"], Dict{String,Any}("calculate" => range, "as" => name))
+        bin = Dict{String,Any}("field" => name, "type" => "ordinal",
+            "title" => title(x, source))
+        count = Dict{String,Any}("field" => y["field"])
+    else
+        return
+    end
+    count["type"] = "quantitative"
+    count["title"] = title(y, "Count of Records")
+    rows = [bin, count]
+    if !isnothing(group)
+        push!(rows, Dict{String,Any}("field" => group, "type" => get(color, "type", "nominal"),
+            "title" => title(color, _vl_field_name(group))))
+    end
+    enc["tooltip"] = rows
 end
 
 # Translate a HistogramAnalysis's struct config into (bin_params, count_op)

@@ -3713,13 +3713,15 @@ function _finish_vegalite!(spec, v, sc=nothing)
     _each_ribbon_view!(_apply_tooltip_titles!, spec)
 end
 
-# Each tooltip list of a spec tree with its repeated titles told apart, so
+# Complete the histogram defaults, then tell repeated titles apart so
 # every row is shown (`_distinct_tooltip_titles`, src/vl_helpers.jl).
 _apply_tooltip_titles!(spec) = spec
 function _apply_tooltip_titles!(spec::Dict)
     _each_encoded(spec) do node, _
         enc = node["encoding"]
+        source = pop!(node, _AOV_HISTOGRAM, nothing)
         enc isa AbstractDict || return
+        isnothing(source) || _histogram_tooltip!(node, source, get(spec, "config", nothing))
         tt = get(enc, "tooltip", nothing)
         tt isa AbstractVector && length(tt) > 1 || return
         distinct = _distinct_tooltip_titles(tt)

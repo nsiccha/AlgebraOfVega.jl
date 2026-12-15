@@ -566,6 +566,9 @@ HistogramAnalysis(; options...) = HistogramAnalysis{Plot{:plot}}(; options...)
     histogram(plottype=Plot{:plot}; bins, datalimits, closed=:left, normalization=:none)
 
 Histogram of the mapped variable (AlgebraOfGraphics' `histogram`).
+Hover a bar to see its bin range and count. With a `color` mapping, the
+tooltip shows the hovered segment's category and count. To suppress the
+default tooltip, add `* config(encoding=(; tooltip=nothing))`.
 """
 histogram(plottype::Type{<:Plot} = Plot{:plot}; options...) = transformation(HistogramAnalysis{plottype}(; options...))
 
