@@ -161,8 +161,10 @@ hashes; `:vendor` loads from `base`; `:inline` embeds the vendored bytes.
 
 The default `theme=:host` follows the plot element's inherited foreground and
 font. `theme=:none` keeps Vega's own appearance. `zoom`, `max_width`, and
-`actions` set page defaults. Author-specified mark palettes remain unchanged
-when the host theme switches.
+`actions` set page defaults. With dark foreground text, the host theme deepens
+the default categorical orange and red. With light text, it brightens the
+first blue and the default mark color. Explicit colors and palettes take
+precedence in both themes.
 
 CSS properties on the plot or an ancestor can set the host appearance:
 

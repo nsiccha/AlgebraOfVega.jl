@@ -73,7 +73,11 @@ An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A sc
 
 ## Appearance
 
-The browser runtime follows the page's foreground color for axes and text. An authored categorical palette keeps its colors when the theme changes. Use `color=:ink` for reference rules that should follow the foreground, instead of a fixed black mark that could disappear on a dark page.
+The browser runtime follows the page's foreground color for axes and text. With dark text it deepens the default orange and red so small groups stand out on white. With light text it brightens the first blue. Bars and legend symbols use the same colors.
+
+To keep Vega's original colors in both themes, set `config(scales=scales(Color=(; palette=:tableau10)))`. For two groups, `palette=:set1` starts with red and blue and `palette=:dark2` starts with green and orange. A page can set its own defaults with `--aov-category`. An explicit palette takes precedence.
+
+Use `color=:ink` for reference rules that should follow the foreground, instead of a fixed black mark that could disappear on a dark page.
 
 A palette entry can be `:ink` too: `palette=[:ink, "#e03131"]` draws the first category in the foreground color, its legend entry included, while the other entries keep their colors. Use it for a reference series that belongs in the color legend.
 

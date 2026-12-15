@@ -210,10 +210,12 @@ end
     ink_stroke_line = data(line_rows) * mapping(:x, :y) * visual(Lines; strokecolor=:ink, linewidth=3) * config(height=120)
     ink_fill_point = data(line_rows) * mapping(:x, :y) *
         visual(Scatter; fill=:ink, strokecolor="red", strokewidth=2) * config(height=120)
-    # Vega's default palette on a dark page (snag `aov-dark-mode-ca-435a3e99`):
-    # unauthored categories, the reported coloured ribbon, and a page palette.
+    # Default categories on each surface and an explicit choice of the
+    # underlying Vega scheme. The latter must keep its original colours.
     cats = data((; x=[1.0, 2.0, 3.0], y=[1.0, 3.0, 2.0], cat=["a", "b", "c"])) *
         mapping(:x, :y; color=:cat) * visual(Scatter) * config(height=120)
+    grouped = data((; x=[1, 1, 1, 2, 2, 3, 3, 3], g=["a", "b", "a", "a", "b", "a", "b", "b"])) *
+        mapping(:x; color=:g) * histogram(bins=3) * config(scales=scales(Y=(; label="Draws")))
     # A time course: more than 12 x values, so the ribbon is drawn as a
     # ribbon (no Ribbons | Intervals switch).
     days = collect(0.0:0.25:5.0)
@@ -308,6 +310,8 @@ end
                 vdraw(ink_fill_point; id="theme-point-fill-ink"),
                 vdraw(black_bars; id="theme-bars-black"),
                 vdraw(cats; id="theme-cats"),
+                vdraw(cats * config(scales=scales(Color=(; palette=:tableau10))); id="theme-tableau"),
+                vdraw(grouped; id="theme-histogram"),
                 vdraw(ribbon; id="theme-ribbon"),
                 h.div(style="--aov-category: rgb(10, 20, 30), rgb(40, 50, 60), rgb(70, 80, 90)")(
                     vdraw(cats; id="theme-cats-look")),

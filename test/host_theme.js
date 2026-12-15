@@ -12,7 +12,7 @@
     const LIGHT_BG = 'rgba(250,250,250,1)', DARK_BG = 'rgba(20,24,31,1)';
     const themed = ['theme-picker', 'theme-live', 'theme-authored', 'theme-ink', 'theme-line-ink', 'theme-point-ink', 'theme-line-black',
         'theme-bars-ink', 'theme-box-ink', 'theme-bars-black', 'theme-geo-stroke-ink', 'theme-line-stroke-ink', 'theme-point-fill-ink',
-        'theme-cats', 'theme-ribbon', 'theme-cats-look',
+        'theme-cats', 'theme-tableau', 'theme-histogram', 'theme-ribbon', 'theme-cats-look',
         'theme-marker-legend', 'theme-unfilled-marker', 'theme-dash-legend', 'theme-size-legend', 'theme-opacity-legend',
         'theme-cond-marker', 'theme-cond-unfilled', 'theme-cond-size-opacity', 'theme-cond-lines',
         'theme-black-marker', 'theme-legend-authored-fill', 'theme-legend-authored-stroke', 'theme-line-circle'];
@@ -152,11 +152,8 @@
             label + ': fill ink points ' + JSON.stringify(dots.map(i => [i.fill, i.stroke])));
     }
     const legendLabels = view => role(view, 'legend-label').map(i => i.text).sort().join(',');
-    // Vega's default colours: Vega's own on a light page; on a dark page the
-    // first category and the default mark colour are AoV's dark step and the
-    // other categories stay Vega's; a page's `--aov-category` wins on both
-    // (snag `aov-dark-mode-ca-435a3e99`).
-    const DARK_FIRST = '#4893e2';
+    const LIGHT_CATS = ['#4c78a8', '#d67400', '#b2182b'];
+    const DARK_CATS = ['#4893e2', '#f58518', '#e45756'];
     const paints = (view, type, field) => {
         const by = {};
         dataItems(view, type).filter(i => i.datum[field] !== undefined).forEach(i => {
@@ -166,31 +163,33 @@
         return Object.fromEntries(Object.entries(by).map(([k, s]) => [k, [...s].sort().join('|')]));
     };
     function defaults(views, dark, label) {
-        const first = dark ? DARK_FIRST : '#4c78a8';
+        const [first, second, third] = dark ? DARK_CATS : LIGHT_CATS;
         const cats = paints(views['theme-cats'], 'symbol', 'cat');
-        check(JSON.stringify(cats) === JSON.stringify({a: first, b: '#f58518', c: '#e45756'}),
+        check(JSON.stringify(cats) === JSON.stringify({a: first, b: second, c: third}),
             label + ': default categories ' + JSON.stringify(cats));
+        const tableau = paints(views['theme-tableau'], 'symbol', 'cat');
+        check(JSON.stringify(tableau) === JSON.stringify({a: '#4c78a8', b: '#f58518', c: '#e45756'}),
+            label + ': explicit tableau10 changed ' + JSON.stringify(tableau));
+        const histogram = views['theme-histogram'];
+        const bars = paints(histogram, 'rect', 'g'), legend = legendEntries(histogram);
+        check(bars.a === first && bars.b === second && legend.a?.fill === first && legend.b?.fill === second,
+            label + ': histogram groups ' + JSON.stringify({bars, legend}));
         for (const type of ['line', 'area']) {
             const ribbon = paints(views['theme-ribbon'], type, 'scenario');
-            check(JSON.stringify(ribbon) === JSON.stringify({Daily: first, 'Twice daily': '#f58518'}),
+            check(JSON.stringify(ribbon) === JSON.stringify({Daily: first, 'Twice daily': second}),
                 label + ': ribbon ' + type + ' ' + JSON.stringify(ribbon));
         }
         const swatches = items(views['theme-ribbon'], i => i.mark?.role === 'legend-symbol').map(i => i.fill);
-        check(JSON.stringify(swatches) === JSON.stringify([first, '#f58518']), label + ': ribbon legend ' + JSON.stringify(swatches));
+        check(JSON.stringify(swatches) === JSON.stringify([first, second]), label + ': ribbon legend ' + JSON.stringify(swatches));
         const plain = dataItems(views['theme-authored'], 'symbol').map(i => i.fill);
         check(plain.length === 3 && plain.every(c => c === first), label + ': default mark colour ' + JSON.stringify(plain));
         const look = paints(views['theme-cats-look'], 'symbol', 'cat');
         check(JSON.stringify(look) === JSON.stringify({a: 'rgb(10, 20, 30)', b: 'rgb(40, 50, 60)', c: 'rgb(70, 80, 90)'}),
             label + ': page palette ' + JSON.stringify(look));
         const cfg = AoV.hostThemeConfig(document.getElementById('theme-cats'));
-        if (dark) {
-            const vegas = vega.scheme('tableau10');
-            check(cfg.range && cfg.range.category.length === vegas.length && cfg.range.category[0] === DARK_FIRST &&
-                cfg.range.category.slice(1).join() === vegas.slice(1).join() && cfg.mark.color === DARK_FIRST,
-                label + ': dark config ' + JSON.stringify([cfg.range, cfg.mark]));
-        } else {
-            check(!('range' in cfg) && !('mark' in cfg), label + ': light config sets colours ' + JSON.stringify([cfg.range, cfg.mark]));
-        }
+        const expected = [first, second, third, ...vega.scheme('tableau10').slice(3)];
+        check(cfg.range?.category.join() === expected.join() && (dark ? cfg.mark?.color === first : !('mark' in cfg)),
+            label + ': host defaults ' + JSON.stringify([cfg.range, cfg.mark]));
     }
 
     function chrome(id, view, text, label) {
@@ -345,6 +344,8 @@
             const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
             return [...doc.querySelectorAll('.role-legend-symbol path')].map(p => p.getAttribute('fill'));
         };
+        const lightCats = markerSvgFills(await (await fetch(await AoV.plotImageURL('theme-cats', 'svg'))).text());
+        check(lightCats.join() === LIGHT_CATS.join(), 'default download category colours ' + JSON.stringify(lightCats));
         const markerPageFills = markerSvgFills(await (await fetch(await AoV.plotImageURL('theme-marker-legend', 'svg', {theme: 'page'}))).text());
         check(markerPageFills.includes('#338ced') && markerPageFills.includes('#00a888') &&
             markerPageFills.filter(f => f === DARK).length === 2,
