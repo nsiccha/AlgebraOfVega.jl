@@ -2985,6 +2985,7 @@ window.AoV = window.AoV || {
         var build = function(budget, plan, look) {
             var widths = self._computedWidths || {}, sized = widths[id], unmeasured = self._unmeasured[id];
             var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, JSON.parse(JSON.stringify(cur.spec)), budget))))))));
+            self._distinctTooltips(s);
             if (look) {
                 if (sized === undefined) delete widths[id]; else widths[id] = sized;
                 if (unmeasured === undefined) delete self._unmeasured[id]; else self._unmeasured[id] = unmeasured;
@@ -6499,19 +6500,81 @@ window.AoV = window.AoV || {
             if (t !== null) (L.titles || []).forEach(function(from) { if (from) renames.push([String(from), t]); });
         });
         if (!renames.length) return value;
-        var out = {};
-        Object.keys(value).forEach(function(k) {
-            var nk = k;
+        // Reserve the original keys so a renamed row cannot displace another.
+        var out = Object.create(null), keys = Object.keys(value), suffix = this._tooltipSuffixes(keys, true);
+        keys.forEach(function(k) {
+            var plain = self._plainTooltipTitle(k), nk = k;
             for (var i = 0; i < renames.length; i++) {
                 var from = renames[i][0], to = renames[i][1];
-                if (k === from) { nk = to; break; }
-                if (k.indexOf(from + ': ') === 0) { nk = to + k.slice(from.length); break; }
+                if (plain === from || plain.indexOf(from + ': ') === 0) {
+                    if (from !== to) {
+                        nk = to + plain.slice(from.length);
+                        nk += suffix(nk);
+                    }
+                    break;
+                }
             }
-            // A row whose new name another row already has keeps its own.
-            if (nk !== k && (nk in value || nk in out)) nk = k;
             out[nk] = value[k];
         });
         return out;
+    },
+    // Vega-Lite keeps only the first row of each title. Give repeats distinct,
+    // invisible keys, skipping any suffix that a later row already uses.
+    // LOCKSTEP with _distinct_tooltip_titles and _tooltip_suffix in vl_helpers.jl.
+    _tooltipSuffixes: function(keys, alreadyUsed) {
+        var counts = new Map();
+        keys.forEach(function(k) { if (k !== null) counts.set(k, alreadyUsed ? 1 : 0); });
+        return function(k) {
+            var n = counts.get(k) || 0, mark = '';
+            if (n) {
+                do {
+                    mark = '\u2060' + n.toString(2).slice(1).replace(/0/g, '\u2060').replace(/1/g, '\u200c');
+                    n++;
+                } while (counts.has(k + mark));
+                counts.set(k + mark, 1);
+            }
+            counts.set(k, n || 1);
+            return mark;
+        };
+    },
+    // The key Vega-Lite gives tooltip row `t`: its title (a multi-line one
+    // joined by ', '), else, untitled, its column's name; null where AoV
+    // cannot tell (a title that is no text, or the default title of an
+    // aggregate, bin or time unit, which Vega-Lite words itself).
+    _tooltipKey: function(t) {
+        if (!t || typeof t !== 'object') return null;
+        var title = t.title;
+        if (typeof title === 'string' && title) return title;
+        if (Array.isArray(title)) return title.join(', ');
+        if (title !== undefined && title !== null && title !== false && title !== '') return null;
+        if (typeof t.field !== 'string') return null;
+        if ([t.aggregate, t.bin, t.timeUnit].some(function(v) { return v !== undefined && v !== null && v !== false && v !== ''; })) return null;
+        return t.field;
+    },
+    // Tell apart the repeated titles of every tooltip list in `spec`, in
+    // place: a spec an embed owns (a copy).
+    _distinctTooltips: function(spec) {
+        var self = this;
+        this._eachEncoding(spec, 'tooltip', function(tt) {
+            if (!Array.isArray(tt) || tt.length < 2) return;
+            var keys = tt.map(self._tooltipKey), suffix = self._tooltipSuffixes(keys);
+            keys.forEach(function(k, i) {
+                if (k === null) return;
+                var mark = suffix(k);
+                if (!mark) return;
+                var row = Object.assign({}, tt[i]);
+                if (Array.isArray(row.title) && row.title.length) {
+                    row.title = row.title.slice();
+                    row.title[row.title.length - 1] = String(row.title[row.title.length - 1]) + mark;
+                } else row.title = k + mark;
+                tt[i] = row;
+            });
+        });
+        return spec;
+    },
+    // Readout and panel labels compare displayed titles, without key suffixes.
+    _plainTooltipTitle: function(s) {
+        return typeof s === 'string' ? s.replace(/\u2060[\u2060\u200c]*$/, '') : s;
     },
     // After a picker remap: per-panel titles hold while their panels are the
     // ones they were written for (their facet fields are still facets) and the
@@ -7834,6 +7897,9 @@ window.AoV = window.AoV || {
     // A title as text: Vega-Lite writes a multi-line one as an array.
     _readoutTitleText: function(t) {
         if (Array.isArray(t)) t = t.join(' ');
+        // A tooltip row's title, without the marks that tell it apart
+        // from an earlier row of the same title (_distinctTooltips).
+        t = this._plainTooltipTitle(t);
         return typeof t === 'string' && t ? t : null;
     },
     // A unit coloured by a constant (`"color": {"datum": "Observed"}`, or
