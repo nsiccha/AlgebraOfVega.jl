@@ -1397,8 +1397,8 @@ Per-channel kwargs forwarded into the VL `scale` dict:
   (`constant` tunes the `symlog` linear-region half-width)
 
 `categories` is lowered separately (`_scales_axis_categories`), since it reaches only the
-categorical encodings of its axis. Channels with no forwardable kwargs are skipped (no
-`scale` key emitted).
+categorical encodings of its axis, and so is `label`, the axis title (`_scales_axis_titles`).
+Channels with no forwardable kwargs are skipped (no `scale` key emitted).
 
 A `Y` key whose value is a `Dict` is the per-panel form (`Dict(<panel value> => value)`,
 `_scales_panel_y_scales`): it is left out here, since one shared facet encoding cannot
@@ -1417,8 +1417,8 @@ function _scales_to_encoding_override(sc::Scales)
         # silently stays default). Warn once — never silently swallow.
         for k in keys(props)
             k in keys(_SCALES_NT_FORWARD) && continue
-            k in (:scale, :categories) && continue
-            @warn "AlgebraOfVega: unknown `$axis_key` scale option `$k` — not a known scale/categories/nice/zero/domain/clamp/constant key. If you meant a facet order or per-column scale, check the parentheses (it must be a sibling of the `$axis_key=` argument, not inside its NamedTuple)." maxlog=1
+            k in (:scale, :categories, :label) && continue
+            @warn "AlgebraOfVega: unknown `$axis_key` scale option `$k` — not a known scale/categories/label/nice/zero/domain/clamp/constant key. If you meant a facet order or per-column scale, check the parentheses (it must be a sibling of the `$axis_key=` argument, not inside its NamedTuple)." maxlog=1
         end
         for k in _PANEL_Y_KEYS
             (haskey(props, k) && props[k] isa AbstractDict) || continue
@@ -1466,6 +1466,66 @@ function _scales_axis_categories(sc::Scales)
                    _axis_category_label_param(cats))
     end
     out
+end
+
+"""The axis title each X/Y scale's `label` gives, as `channel => title` (AoG's scale
+`label`, which titles the axis in place of the mapping's label). `label=nothing` keeps the
+mapping's, as in AoG."""
+function _scales_axis_titles(sc::Scales)
+    out = Dict{String,String}()
+    for (axis_key, props) in pairs(sc.dict)
+        ch = _aog_axis_key_to_vl_channel(axis_key)
+        (isnothing(ch) || !haskey(props, :label)) && continue
+        title = _axis_title_text("scales($axis_key=(; label=…))", props[:label])
+        isnothing(title) || (out[ch] = title)
+    end
+    out
+end
+
+# An axis title as Vega-Lite writes it: a string, `""` hiding the title as an empty
+# mapping label does (`mapping(:x => "")`). Any other value is written as `string`
+# writes it, as a layer's `visual(...; label)` is (`_label_text`). A `Dict` would be a
+# title per facet panel, which `config(facet=(; ylabels))` gives.
+_axis_title_text(_, ::Nothing) = nothing
+_axis_title_text(_, s::AbstractString) = String(s)
+_axis_title_text(where, ::AbstractDict) = throw(ArgumentError(
+    "AlgebraOfVega: `$where` is one axis title, a string. A title per facet panel is " *
+    "`config(facet=(; ylabels=<column>))` or `xlabels=`, which titles each panel's axis " *
+    "with that column's value."))
+_axis_title_text(_, x) = string(x)
+
+"""Title the `ch` axis (`"x"` or `"y"`) of `spec` with `title`, as AoG's scale `label` and
+its axis attributes `xlabel`/`ylabel` do. Every `ch` encoding drawn through the axis's
+scale (`_reads_scale`: an aggregate without a field, such as `histogram()`'s or
+`frequency()`'s `count`, included) takes it. A second channel (`x2`/`y2`) that has a title
+of its own takes it too, since Vega-Lite joins the differing titles of one axis with
+commas; one without keeps none, so a later `config(encoding=…)` title on `x` alone stays
+the whole title. A layer drawn without that axis gets none. A generated tooltip row of
+the encoding's column that its old title named follows the new title, so the tooltip
+still names the column as the axis does; an empty title hides the axis title and leaves
+the tooltip's name."""
+function _apply_axis_title!(spec::Dict, ch::String, title::String)
+    _foreach_encoding_dict(spec) do enc
+        for c in (ch, ch * "2")
+            col = _as_dict(get(enc, c, nothing))
+            (isnothing(col) || !_reads_scale(col)) && continue
+            c == ch || haskey(col, "title") || continue
+            old = get(col, "title", nothing)
+            col["title"] = title
+            c == ch && !isempty(title) && _retitle_tooltip_rows!(enc, get(col, "field", nothing), old, title)
+        end
+    end
+    spec
+end
+
+function _retitle_tooltip_rows!(enc::Dict, field, old, title)
+    field isa AbstractString || return
+    tt = get(enc, "tooltip", nothing)
+    rows = tt isa AbstractVector ? tt : tt isa AbstractDict ? (tt,) : ()
+    for row in rows
+        row isa AbstractDict && get(row, "field", nothing) == field || continue
+        isequal(get(row, "title", old), old) && (row["title"] = title)
+    end
 end
 
 # A constant Vega parameter constructs the lookup ONCE, not once per tick.
@@ -2794,18 +2854,24 @@ _reads_scale(col::Dict) = haskey(col, "field") || haskey(col, "datum") || haskey
 through layered, faceted, and concatenated sublayers. A unit without that channel is skipped, so `f` never
 gives a layer a channel it was not drawn with."""
 function _foreach_encoding(f, spec::Dict, channel::String, keep)
-    enc = _as_dict(get(spec, "encoding", nothing))
-    if !isnothing(enc)
+    _foreach_encoding_dict(spec) do enc
         col = _as_dict(get(enc, channel, nothing))
         !isnothing(col) && keep(col) && f(col)
     end
+end
+
+"""Call `f(encoding)` on every node's `encoding` dict, recursing through layered, faceted,
+and concatenated sublayers, each node before its children."""
+function _foreach_encoding_dict(f, spec::Dict)
+    enc = _as_dict(get(spec, "encoding", nothing))
+    isnothing(enc) || f(enc)
     for key in ("layer", "hconcat", "vconcat", "concat")
         subs = get(spec, key, nothing)
         subs isa AbstractVector || continue
-        for sub in subs; sub isa Dict && _foreach_encoding(f, sub, channel, keep); end
+        for sub in subs; sub isa Dict && _foreach_encoding_dict(f, sub); end
     end
     if haskey(spec, "spec") && spec["spec"] isa Dict
-        _foreach_encoding(f, spec["spec"], channel, keep)
+        _foreach_encoding_dict(f, spec["spec"])
     end
     return
 end
@@ -2966,6 +3032,10 @@ _as_scales(s::Scales) = s
 _as_scales(_) = nothing
 _as_nt(nt::NamedTuple) = nt
 _as_nt(_) = nothing
+# A figure's authored `config(axis=(; …))`, or no attributes.
+_config_axis(v::VegaSpec) =
+    isnothing(v.config) ? (;) : something(_as_nt(get(v.config.properties, :axis, nothing)), (;))
+_config_axis(_) = (;)
 
 # Sugar appliers — dispatch the work over the `val` type. The Any fallback is
 # what fires when the prop key exists but the value isn't of the expected shape.
@@ -2976,6 +3046,11 @@ function _apply_scales_sugar!(spec, s::Scales)
     # `y` made Vega-Lite drop it with a console warning (snag `categorical-y-sc-55ea6237`).
     for (ch, override) in _scales_to_encoding_override(s)
         _foreach_encoding(col -> _deep_merge_dict!(col, _owned_copy(override)), spec, ch, _reads_scale)
+    end
+    # `label` titles the axis, in place of the mapping's label (snag `give-a-histogram-608bb036`:
+    # before, it was dropped, so a `histogram()`'s count axis could not be titled the AoG way).
+    for (ch, title) in _scales_axis_titles(s)
+        _apply_axis_title!(spec, ch, title)
     end
     # `categories` reaches only the categorical encodings of its axis that carry a field.
     _merge_axis_categories!(spec, _scales_axis_categories(s))
@@ -3212,13 +3287,28 @@ function _apply_axis_sugar!(spec, nt::NamedTuple)
     aspect = _axis_aspect(get(nt, :aspect, nothing))
     isnothing(aspect) || (get!(Dict{String,Any}, spec, "_aov")["aspect"] = aspect)
     _apply_tick_label_rotations!(spec, nt)
+    _apply_axis_labels!(spec, nt)
+    spec
+end
+
+# AoG's `axis=(; xlabel, ylabel)`: Makie's axis titles, which AoG sets from the scales
+# only when the axis attributes leave them out, so they win over a scale's `label` and
+# the mapping's (`_apply_axis_title!`). `config(axis=…)` is lowered after `scales`.
+const _AXIS_LABEL_KEYS = (:xlabel => "x", :ylabel => "y")
+function _apply_axis_labels!(spec, nt::NamedTuple, channels=last.(_AXIS_LABEL_KEYS))
+    for (key, ch) in _AXIS_LABEL_KEYS
+        ch in channels || continue
+        title = _axis_title_text("config(axis=(; $key=…))", get(nt, key, nothing))
+        isnothing(title) || _apply_axis_title!(spec, ch, title)
+    end
     spec
 end
 
 # The `axis=(; …)` keys the Vega-Lite path lowers. AoG hands every key to Makie's
 # `Axis` (`sdraw` does too, src/static_prep.jl); any other one is dropped here, and
 # says so once instead of being ignored without a word.
-const _AXIS_KEYS_LOWERED = (:limits, :clamp, :aspect, :xticklabelrotation, :yticklabelrotation)
+const _AXIS_KEYS_LOWERED = (:limits, :clamp, :aspect, :xticklabelrotation, :yticklabelrotation,
+    first.(_AXIS_LABEL_KEYS)...)
 function _warn_unlowered_axis_keys(nt::NamedTuple)
     for k in keys(nt)
         k in _AXIS_KEYS_LOWERED && continue
@@ -3446,7 +3536,9 @@ applies the identical override inline.
 Handles X/Y/Z axis scales (log/log2/log10/sqrt/symlog + `nice`/`zero`/`domain`/
 `clamp`/`constant`; on a faceted figure any of these `Y` keys may instead be a
 `Dict(<panel value> => value)`, which gives each listed facet panel its own value,
-e.g. `scales(Y=(; domain=Dict("Ctrough" => (0.3, 3e5)), clamp=Dict("Ctrough" => true)))`)
+e.g. `scales(Y=(; domain=Dict("Ctrough" => (0.3, 3e5)), clamp=Dict("Ctrough" => true)))`),
+an X/Y `label` (the axis title, in place of the mapping's label; an authored
+`config(axis=(; xlabel, ylabel))` still wins, as in AoG)
 and a categorical/continuous `Color` scale — `palette`
 (explicit colours or a named scheme), `categories` (domain/group ORDER), `colormap`
 (named scheme), `colorrange` (continuous value range; values outside it take the
@@ -3463,11 +3555,18 @@ in AoG.
 """
 function to_vegalite(v, sc::Scales; interactive::Bool=true,
                      auto_remap::Union{Nothing,NamedTuple}=nothing)
+    # A bare drawable finishes as the figure `to_vegalite(v)` makes of it, so its facet
+    # panels share AoG's single axis title in this form too (`_apply_single_axis_titles!`
+    # reads a `VegaSpec`; before, a `Layer` skipped it here).
+    v isa Union{Layer,Layers} && (v = vlspec(v))
     spec = _lower_vegalite(v; interactive, auto_remap)
     # Both drawings of a ribbon with an interval view take the scales, before
     # its overlap score reads the y scale.
     _each_ribbon_view!(spec) do s
         _apply_scales_sugar!(s, sc)
+        # An authored `config(axis=(; xlabel, ylabel))` titles its axis over the scale's
+        # `label`, as in AoG and in the `config(scales=…)` form.
+        _apply_axis_labels!(s, _config_axis(v), keys(_scales_axis_titles(sc)))
         col = _scales_panel_y_scales(sc)
         isnothing(col) || _per_panel_y_concat!(s, col)
         # The sugar above can add a facet sort after the inner lowering densified

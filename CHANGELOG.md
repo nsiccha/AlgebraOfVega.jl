@@ -15,6 +15,28 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.154
+
+- **A scale's `label` and the axis attributes `xlabel`/`ylabel` title the axis
+  on the Vega-Lite path, as in AlgebraOfGraphics.** `scales(Y=(; label="Draws"))`,
+  through `config(scales=…)` or as the second argument of `to_vegalite`,
+  `vdraw` or `vsave`, titles the y axis in place of the mapping's label, and so
+  titles the count axis of a `histogram()` or `frequency()`, which no mapping
+  labels. `config(axis=(; ylabel="Draws"))` and `xlabel=` do the same and win
+  over a scale's `label`; a raw `config(encoding=…)` title beside
+  `config(scales=…)` still wins over both. An empty label hides the title,
+  and a generated tooltip row names the
+  column by the new title. Before, `label` was dropped with an "unknown `Y`
+  scale option" warning and `xlabel`/`ylabel` with "not lowered yet", so the
+  count axis read `Count of Records` unless the raw encoding was written
+  (snag `give-a-histogram-608bb036`). `sdraw` already drew both through
+  AlgebraOfGraphics.
+- **`to_vegalite(drawable, scales(…))` gives facet panels AoG's single axis
+  title.** On a bare `Layer`/`Layers` with a hidden facet header
+  (`row=:p => ""`), the positional form left a title on every panel where
+  `to_vegalite(drawable)` and the `config(scales=…)` form draw one title in
+  the header; it now draws the same.
+
 ## 0.2.153
 
 - **A zoomed figure the runtime sizes to its column keeps its view and zoom
