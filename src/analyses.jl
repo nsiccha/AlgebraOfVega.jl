@@ -462,6 +462,35 @@ function _extract_facet_info(layer)
     facet, facet_fields
 end
 
+# Vega-Lite's facet splits only the data a layer inherits: a layer's own `data`
+# is drawn whole in every panel, and with no outer data the facet draws no
+# panel at all. So a faceted figure merges its layers' inline tables into one
+# outer dataset (`layers_to_vl`, and `dotinterval()`'s dots beside its
+# summary): each table's rows are tagged once, by identity, with a `__src`
+# naming the table, and every layer that drew it gets a filter on that tag.
+# The runtime, `plot_summary_table` and `to_node` read the same tag.
+# `_facet_source!` returns the tag of `vals`, appending its rows to `merged`
+# the first time it sees them.
+function _facet_source!(merged::AbstractVector, seen::AbstractDict{UInt,String}, vals)
+    oid = objectid(vals)
+    tag = get(seen, oid, nothing)
+    isnothing(tag) || return tag
+    tag = "_s$(length(seen) + 1)"
+    seen[oid] = tag
+    for row in vals
+        row["__src"] = tag
+    end
+    append!(merged, vals)
+    tag
+end
+# The tag's filter goes in front of the layer's own transforms.
+function _facet_source_filter!(layer::AbstractDict, tag)
+    transforms = get(layer, "transform", Dict{String,Any}[])
+    pushfirst!(transforms, Dict{String,Any}("filter" => "datum.__src === '$(tag)'"))
+    layer["transform"] = transforms
+    layer
+end
+
 """Wrap a VL spec with a `facet` operator, moving layer/mark/encoding into inner `spec`. Data stays at outer level."""
 function _wrap_with_facet!(spec, facet)
     isempty(facet) && return spec
