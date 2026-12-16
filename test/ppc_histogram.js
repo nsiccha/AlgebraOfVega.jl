@@ -62,14 +62,19 @@
             [[1, 2, 0]], [[2, 3, 0]]
         ]);
         await hover(id, view, 0.95, {Bin:'[0, 1)', Observed:'1', 'Predictive median':'2',
-            '95% interval':'0.1–3.9', '50% interval':'1.0–3.0'});
+            '95% interval':'0.1–3.9', '50% interval':'1–3'});
         await hover(id, view, 1.05, {Bin:'[1, 3)', Observed:'2', 'Predictive median':'3',
-            '95% interval':'1.1–4.9', '50% interval':'2.0–4.0'});
+            '95% interval':'1.1–4.9', '50% interval':'2–4'});
         await hover(id, view, 5.95, {Bin:'[3, 6]', Observed:'0', 'Predictive median':'0',
-            '95% interval':'0.00–0.00', '50% interval':'0.00–0.00'});
+            '95% interval':'0–0', '50% interval':'0–0'});
         if (id === 'displayed') {
-            await paths('single', await ready('single'), [2, 5],
+            const single = await ready('single');
+            await paths('single', single, [2, 5],
                 [[[1.025], [1.975]], [[1.25], [1.75]], [[2]], [[1.5]]]);
+            await hover('single', single, 3, {'Predictive median':'1.5', '50% interval':'1.25–1.75'});
+            const sparse = await ready('sparse');
+            await hover('sparse', sparse, 0, {'95% interval':'0–1', '50% interval':'0–1'});
+            await hover('sparse', sparse, 2, {'95% interval':'0–0.9', '50% interval':'0–0'});
         }
     } catch (e) {
         failures.push(e.stack || String(e));

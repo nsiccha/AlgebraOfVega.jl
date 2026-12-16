@@ -67,9 +67,11 @@ end
         mktempdir() do dir
             h = ppc_histogram([0, 1, 2], [[1], [0, 0.1, 0.2, 0.3, 1, 1, 1, 2, 2]]; bins=[0, 1, 3, 6])
             single = ppc_histogram([2, 5], [[3], [3, 4]]; bins=[2, 5])
+            sparse = ppc_histogram([0, 1], [[0], [0], [1], [1], [1, 2]]; bins=-0.5:1:2.5)
             fig = h * config(width=480, height=180)
             head = join(html(n) for n in vega_head(; source=:inline))
-            displayed = head * html(vdraw(fig; id="displayed")) * html(vdraw(single; id="single"))
+            displayed = head * html(vdraw(fig; id="displayed")) * html(vdraw(single; id="single")) *
+                html(vdraw(sparse; id="sparse"))
             # Keep the standalone page free of the AoV runtime. Capture
             # vega-embed's result without changing the spec or options.
             capture = """<script>
