@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.166
+
+- **Show histogram bins and counts in the shared readout beside overlaid curves.**
+  When a `histogram()` (unfaceted, wrapped, or faceted) is layered with a
+  continuous curve, area, or ribbon, the shared readout now includes the
+  containing bin's range and count across its horizontal span (listing every
+  category in a coloured stack and bolding a directly hovered bar first),
+  inherits the x-axis title from the histogram layer, and falls back to the bin
+  range as heading when no curve vertex lies inside the bin (including
+  standalone `histogram() * config(readout=true)`).
+
 ## 0.2.165
 
 - **Hover a histogram bar to see its bin and count.** On a coloured stack

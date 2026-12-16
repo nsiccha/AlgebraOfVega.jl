@@ -8344,6 +8344,9 @@ window.AoV = window.AoV || {
     //   `142 (138–148)`, all three rounded at the second significant digit of
     //   the interval's width;
     // - a line or a single point as its value, to four significant digits;
+    // - a binned histogram bar (`histogram()`, unfaceted, wrapped or faceted)
+    //   as its bin range and count across the bin's x-span, listing each
+    //   category in a coloured stack and bolding a directly hovered bar first;
     // - a cloud of points at one x (single runs) is left out except for
     //   the point under the pointer, shown first in its panel.
     // A layer drawn with `visual(...; inspectable=false)` (marks styled
@@ -8371,8 +8374,8 @@ window.AoV = window.AoV || {
     _READOUT_MARKS: {line: 1, area: 1, trail: 1, point: 1, circle: 1, square: 1, tick: 1, bar: 1, rule: 1},
     // The units a readout reads, by the scenegraph name of their marks:
     // mark type, x field (a ribbon interval drawing's own x, not its dodged
-    // one), y and y2 fields, colour field and y title. Null when the figure
-    // gets no readout.
+    // one), y and y2 fields, colour field, y title, and any x-bin specification
+    // for histograms. Null when the figure gets no readout.
     _readoutPlan: function(spec, namePrefix) {
         var aov = (spec && spec._aov) || {};
         if (!spec || aov.readout === false || spec.hconcat || spec.repeat) return null;
@@ -8382,42 +8385,113 @@ window.AoV = window.AoV || {
         var faceted = !!(spec.facet || spec.spec || top.column || top.row || top.facet);
         var layered = Array.isArray(inner.layer), units = layered ? inner.layer : [inner];
         var prefix = (namePrefix || '') + (faceted ? 'child_' : ''), dodge = aov.dodgeX;
-        var plan = {units: {}, order: [], x: null, xType: null, xTitle: null, faceted: faceted, series: null,
-            panel: this._panelLabelsOf(spec)};
-        var paths = false, config = spec.config || {};
+        var indepX = !!((spec.resolve && spec.resolve.scale && spec.resolve.scale.x === 'independent') ||
+            (inner.resolve && inner.resolve.scale && inner.resolve.scale.x === 'independent'));
+        var plan = {units: {}, order: [], x: null, xFields: [], xType: null, xTitle: null, xTitled: false,
+            faceted: faceted, series: null, panel: this._panelLabelsOf(spec)};
+        var paths = false, config = spec.config || {}, passiveTitles = {};
         units.forEach(function(u, i) {
             if (!u || u.layer) return;
             var enc = layered ? Object.assign({}, top, u.encoding || {}) : (u.encoding || {});
             var markDef = typeof u.mark === 'string' ? {type: u.mark} : (u.mark || {});
             var mark = markDef.type;
             var x = enc.x, y = enc.y;
-            if (!this._READOUT_MARKS[mark] || !x || !x.field || !y || !y.field) return;
-            if (this._isPassiveStyle(markDef.style)) return;
+            var yCount = !!(y && !y.field && y.aggregate === 'count');
+            if (!this._READOUT_MARKS[mark] || !x || !x.field || !y || !(y.field || yCount) || y.bin) return;
             if (x.type !== 'quantitative' && x.type !== 'temporal') return;
             // Bars on a continuous x are placed by edges AoV computes
             // (`_bar_edges!`, src/layer_to_vl.jl): their x is their own column.
+            // Binned histograms keep their bin edges so they match continuous x
+            // layers across the bin interval rather than only at one x value.
             var edges = u._aov_edges && u._aov_edges.channel === 'x' && x.field === u._aov_edges.lo ? u._aov_edges : null;
-            var xf = edges ? edges.field : dodge && x.field === dodge.as ? dodge.field : this._fieldName(x.field);
-            if (plan.x === null) { plan.x = xf; plan.xType = x.type; plan.xTitle = x.title || xf; }
-            if (xf !== plan.x) return;
+            var bin = edges ? null : this._readoutBin(u, inner, spec, x, enc.x2);
+            var xf = edges ? edges.field : bin ? bin.source :
+                dodge && x.field === dodge.as ? dodge.field : this._fieldName(x.field);
+            var xt = this._readoutTitleText(x.axis && x.axis.title) || this._readoutTitleText(x.title);
+            if (this._isPassiveStyle(markDef.style)) {
+                if (xt && !passiveTitles[xf]) passiveTitles[xf] = xt;
+                return;
+            }
+            if (plan.x === null) {
+                plan.x = xf; plan.xType = x.type; plan.xTitle = xt || xf; plan.xTitled = !!xt;
+            } else {
+                if (x.type !== plan.xType) return;
+                if (indepX && xf !== plan.x) return;
+                if (xt && !plan.xTitled) { plan.xTitle = xt; plan.xTitled = true; }
+            }
+            if (plan.xFields.indexOf(xf) < 0) plan.xFields.push(xf);
             if (this._READOUT_PATHS[mark]) paths = true;
             var color = enc.color && this._fieldName(enc.color.field);
             if (color && plan.series === null) plan.series = color;
-            var tip = [].concat(enc.tooltip || []).filter(function(t) { return t && t.field === y.field; })[0];
+            var tip = [].concat(enc.tooltip || []).filter(function(t) {
+                return t && (y.field ? t.field === y.field : (yCount && t.aggregate === 'count' && !t.field));
+            })[0];
             var tipTitle = tip ? this._readoutTitleText(tip.title) : null;
+            var yf = yCount ? '__count' : (y.aggregate ? y.aggregate + '_' + this._fieldName(y.field) : this._fieldName(y.field));
             // A unit with a point overlay (or an area with a line overlay)
             // is drawn as a layer of its own, the mark itself first.
             var base = prefix + (layered ? 'layer_' + i + '_' : '');
             var name = base + (this._readoutOverlaid(markDef, enc, config) ? 'layer_0_marks' : 'marks');
-            plan.units[name] = {mark: mark, x: xf, edges: edges, y: this._fieldName(y.field), y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
-                title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle || this._fieldName(y.field),
+            plan.units[name] = {mark: mark, x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
+                title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle ||
+                    (yCount ? 'Count of Records' : this._fieldName(y.field)),
                 tip: tipTitle, label: typeof u._aov_label === 'string' ? u._aov_label : this._readoutDatumName(color ? {} : enc),
                 index: plan.order.length};
             plan.order.push(name);
         }, this);
+        if (!plan.xTitled && plan.x !== null) {
+            for (var pi = 0; pi < plan.xFields.length; pi++) {
+                var pt = passiveTitles[plan.xFields[pi]];
+                if (pt) { plan.xTitle = pt; plan.xTitled = true; break; }
+            }
+        }
         if (!plan.order.length || !(paths || dodge || aov.readout === true)) return null;
         plan.paths = paths;
         return plan;
+    },
+    // Describe a binned x encoding so `_readoutItems` can recover `[lo, hi]`
+    // from either Vega-Lite's generated `bin_*` fields (unfaceted/wrapped
+    // histograms) or explicit `x`/`x2` edge fields (faceted `col=`/`row=`
+    // histograms, mapping `__bin_lo__` back to the `bin` transform's source).
+    _readoutBin: function(u, inner, spec, x, x2) {
+        if (!x || !x.bin || x.bin === false) return null;
+        if (x.bin === 'binned') {
+            if (!x2 || !x2.field) return null;
+            var lo = this._fieldName(x.field), hi = this._fieldName(x2.field), src = lo;
+            var ts = [].concat(u.transform || [], inner !== u ? (inner.transform || []) : [],
+                spec !== inner && spec !== u ? (spec.transform || []) : []);
+            for (var i = 0; i < ts.length; i++) {
+                var t = ts[i];
+                if (!t || !t.bin || !t.field) continue;
+                var as = Array.isArray(t.as) ? t.as[0] : t.as;
+                if (as === x.field || this._fieldName(as) === lo) { src = this._fieldName(t.field); break; }
+            }
+            return {mode: 'edges', lo: lo, hi: hi, source: src};
+        }
+        var f = this._fieldName(x.field);
+        return {mode: 'vl', field: f, source: f};
+    },
+    // Recover `[lo, hi]` for a binned histogram item's datum.
+    _readoutBinBounds: function(d, bin) {
+        if (!d || !bin) return null;
+        var lo, hi;
+        if (bin.mode === 'edges') {
+            lo = d[bin.lo]; hi = d[bin.hi];
+        } else {
+            var keys = Object.keys(d), found = null, suffix = '_' + bin.field, safe = '_' + bin.field.replace(/\W+/g, '_');
+            for (var i = 0; i < keys.length; i++) {
+                var k = keys[i];
+                if (k.indexOf('bin_') !== 0 || !Object.prototype.hasOwnProperty.call(d, k + '_end')) continue;
+                if (found === null) found = k;
+                if (k.slice(-suffix.length) === suffix || k.slice(-safe.length) === safe) { found = k; break; }
+            }
+            if (!found) return null;
+            lo = d[found]; hi = d[found + '_end'];
+        }
+        if (lo instanceof Date) lo = +lo;
+        if (hi instanceof Date) hi = +hi;
+        if (typeof lo !== 'number' || !isFinite(lo) || typeof hi !== 'number' || !isFinite(hi)) return null;
+        return lo <= hi ? [lo, hi] : [hi, lo];
     },
     // Vega-Lite draws a line, rule, trail or area with a point overlay
     // (`mark.point`, else `config.<mark>.point` or a `shape` encoding), and an
@@ -8471,14 +8545,16 @@ window.AoV = window.AoV || {
     _readoutStackPlan: function(spec, aov) {
         var ownX = !!(spec.resolve && spec.resolve.scale && spec.resolve.scale.x === 'independent');
         var self = this, panels = aov.panels || [], paths = false, wrapped = !!spec.concat || ownX;
-        var plan = {units: {}, order: [], x: null, xType: null, xTitle: null, faceted: false, stacked: !wrapped,
-            wrapped: wrapped, series: null, panelTitles: {}};
+        var plan = {units: {}, order: [], x: null, xFields: [], xType: null, xTitle: null, xTitled: false,
+            faceted: false, stacked: !wrapped, wrapped: wrapped, series: null, panelTitles: {}};
         (spec.concat || spec.vconcat).forEach(function(child, k) {
             if ((panels[k] || {}).readout === false) return;
             var sub = self._readoutPlan(Object.assign({}, child, {_aov: {readout: true}},
                 spec.config ? {config: spec.config} : {}), 'concat_' + k + '_');
             if (!sub) return;
-            if (plan.x === null) { plan.x = sub.x; plan.xType = sub.xType; plan.xTitle = sub.xTitle; }
+            if (plan.x === null) { plan.x = sub.x; plan.xType = sub.xType; plan.xTitle = sub.xTitle; plan.xTitled = sub.xTitled; }
+            else if (!plan.xTitled && sub.xTitled) { plan.xTitle = sub.xTitle; plan.xTitled = true; }
+            (sub.xFields || [sub.x]).forEach(function(f) { if (f && plan.xFields.indexOf(f) < 0) plan.xFields.push(f); });
             paths = paths || sub.paths;
             // The panel's y title as Vega-Lite writes a layered axis's: its
             // layers' distinct titles, joined by a comma.
@@ -8515,7 +8591,8 @@ window.AoV = window.AoV || {
     },
     _readoutOwnsLink: function(id) {
         var st = this._readouts[id], link = this._link(id);
-        return !!(st && st.plan && link && link.key === st.plan.x);
+        if (!st || !st.plan || !link) return false;
+        return link.key === st.plan.x || (!!st.plan.xFields && st.plan.xFields.indexOf(link.key) >= 0);
     },
     // Called on every embed: the plan for the spec just drawn, and (once per
     // element) the pointer listeners.
@@ -8567,9 +8644,10 @@ window.AoV = window.AoV || {
     },
     // Every drawn item of the plan's units in a scope, with its x in view
     // coordinates and its row's x value (a number: Vega holds dates as
-    // epoch milliseconds).
+    // epoch milliseconds). Binned histogram bars also carry `[lo, hi]` and
+    // their horizontal pixel span `[x1, x2]`.
     _readoutItems: function(plan, scope) {
-        var out = [];
+        var self = this, out = [];
         (function walk(group, dx) {
             (group.items || []).forEach(function(m) {
                 if (m.marktype === 'group') {
@@ -8579,12 +8657,23 @@ window.AoV = window.AoV || {
                 var u = m.role === 'mark' && plan.units[m.name];
                 if (!u) return;
                 (m.items || []).forEach(function(it) {
-                    var d = it.datum, v = d && d[u.x];
+                    var d = it.datum;
+                    if (typeof it.x !== 'number') return;
+                    if (u.bin) {
+                        var bounds = self._readoutBinBounds(d, u.bin);
+                        if (!bounds) return;
+                        var ex = typeof it.x2 === 'number' ? it.x2 : it.x + (typeof it.width === 'number' ? it.width : 0);
+                        var x1 = Math.min(it.x, ex), x2 = Math.max(it.x, ex);
+                        out.push({unit: u, item: it, datum: d, x: dx + (x1 + x2) / 2, x1: dx + x1, x2: dx + x2,
+                            value: (bounds[0] + bounds[1]) / 2, lo: bounds[0], hi: bounds[1], binned: true});
+                        return;
+                    }
+                    var v = d && d[u.x];
                     if (v instanceof Date) v = +v;
                     // An edged bar's time column may be the text written; its
                     // edges are epoch milliseconds either way.
                     if (u.edges && d && typeof v !== 'number') v = (+d[u.edges.lo] + +d[u.edges.hi]) / 2;
-                    if (typeof v !== 'number' || !isFinite(v) || typeof it.x !== 'number') return;
+                    if (typeof v !== 'number' || !isFinite(v)) return;
                     // An edged bar stands at its middle, not its left edge.
                     var ix = it.x + (u.edges && typeof it.width === 'number' ? it.width / 2 : 0);
                     out.push({unit: u, item: it, datum: d, x: dx + ix, value: v});
@@ -8592,6 +8681,19 @@ window.AoV = window.AoV || {
             });
         })(scope.group, scope.x);
         return out;
+    },
+    // Binned histogram bars whose half-open interval `[lo, hi)` (closed at
+    // each unit's top edge) contains data value `v`.
+    _readoutBinsAt: function(bins, v) {
+        if (!bins.length) return [];
+        var maxHi = {};
+        bins.forEach(function(b) {
+            var k = b.unit.index;
+            if (maxHi[k] === undefined || b.hi > maxHi[k]) maxHi[k] = b.hi;
+        });
+        return bins.filter(function(b) {
+            return (v >= b.lo && v < b.hi) || (v === b.hi && b.hi === maxHi[b.unit.index]);
+        });
     },
     _readoutPointer: function(id, ev) {
         var st = this._readouts[id], view = this.views[id];
@@ -8609,21 +8711,76 @@ window.AoV = window.AoV || {
             items = scope ? this._readoutItems(st.plan, scope) : [];
         }
         if (!items.length) { this._readoutHide(id, true); return; }
+        var pts = [], bins = [];
+        for (var k = 0; k < items.length; k++) (items[k].binned ? bins : pts).push(items[k]);
         // Vega has already picked the mark on this pointermove. Match the
         // exact item in this panel's inspectable layers, even if a nearby
         // line sample is closer in x. These records live for one move only.
         var hit = ev.item && ev.item.isVoronoi ? this._overlayPoint(ev) : ev.item;
-        var best = items[0];
-        for (var i = 0; i < items.length; i++) {
-            var c = items[i];
+        var nearest = function(arr) {
+            var b = arr[0];
+            for (var i = 1; i < arr.length; i++) if (Math.abs(arr[i].x - px) < Math.abs(b.x - px)) b = arr[i];
+            return b;
+        };
+        // 1. Direct hit on a scatter observation: pin its exact x (0.2.162).
+        for (var i = 0; i < pts.length; i++) {
+            var c = pts[i];
             if (c.item === hit && hit.mark.marktype === 'symbol' && !c.unit.y2) {
                 c.hovered = true;
-                best = c;
-                break;
+                var atPt = pts.filter(function(p) { return p.value === c.value; }).concat(this._readoutBinsAt(bins, c.value));
+                this._readoutShow(id, view, f, scope, atPt, items, true);
+                return;
             }
-            if (Math.abs(c.x - px) < Math.abs(best.x - px)) best = c;
         }
-        this._readoutShow(id, view, f, scope, items.filter(function(c) { return c.value === best.value; }), items, true);
+        // 2. Direct hit on a histogram bar: keep that bin even near a bin edge,
+        // and pair it with the nearest continuous point inside the bin when one exists.
+        var hitBar = null;
+        for (var bi = 0; bi < bins.length; bi++) {
+            if (bins[bi].item === hit) { hitBar = bins[bi]; break; }
+        }
+        if (hitBar) {
+            hitBar.hovered = true;
+            var maxHi = hitBar.hi;
+            bins.forEach(function(b) { if (b.unit === hitBar.unit && b.hi > maxHi) maxHi = b.hi; });
+            var inBin = pts.filter(function(p) {
+                return (p.value >= hitBar.lo && p.value < hitBar.hi) || (p.value === hitBar.hi && hitBar.hi === maxHi);
+            });
+            if (!inBin.length) inBin = pts.filter(function(p) { return p.value >= hitBar.lo && p.value <= hitBar.hi; });
+            var sameBins = bins.filter(function(b) { return b.unit === hitBar.unit && b.lo === hitBar.lo && b.hi === hitBar.hi; });
+            var otherBins = bins.filter(function(b) { return b.unit !== hitBar.unit; });
+            var atBar;
+            if (inBin.length) {
+                var bp = nearest(inBin);
+                atBar = pts.filter(function(p) { return p.value === bp.value; })
+                    .concat(sameBins, this._readoutBinsAt(otherBins, bp.value));
+            } else {
+                atBar = sameBins.concat(this._readoutBinsAt(otherBins, hitBar.value));
+            }
+            this._readoutShow(id, view, f, scope, atBar, items, true);
+            return;
+        }
+        // 3. Pointer away from marks (or on a line/area): match the nearest
+        // continuous x plus any containing histogram bin; when the pointer sits
+        // over a bin column with no continuous point inside it (a sparse line,
+        // bars past the curve, or a histogram with `readout=true`), show the bin.
+        var pxBins = bins.filter(function(b) { return px >= b.x1 - 1 && px <= b.x2 + 1; });
+        var pxBin = pxBins.length ? nearest(pxBins) : null;
+        if (pts.length) {
+            var bestPt = nearest(pts);
+            if (pxBin && !(bestPt.value >= pxBin.lo && bestPt.value <= pxBin.hi)) {
+                var samePx = bins.filter(function(b) { return b.unit === pxBin.unit && b.lo === pxBin.lo && b.hi === pxBin.hi; });
+                var otherPx = bins.filter(function(b) { return b.unit !== pxBin.unit; });
+                this._readoutShow(id, view, f, scope, samePx.concat(this._readoutBinsAt(otherPx, pxBin.value)), items, true);
+                return;
+            }
+            var at = pts.filter(function(p) { return p.value === bestPt.value; }).concat(this._readoutBinsAt(bins, bestPt.value));
+            this._readoutShow(id, view, f, scope, at, items, true);
+            return;
+        }
+        var bestBin = pxBin || nearest(bins);
+        var sameOnly = bins.filter(function(b) { return b.unit === bestBin.unit && b.lo === bestBin.lo && b.hi === bestBin.hi; });
+        var otherOnly = bins.filter(function(b) { return b.unit !== bestBin.unit; });
+        this._readoutShow(id, view, f, scope, sameOnly.concat(this._readoutBinsAt(otherOnly, bestBin.value)), items, true);
     },
     // Show the x a link-group member announced: the first panel that has it.
     _readoutAtKey: function(id, key) {
@@ -8634,15 +8791,20 @@ window.AoV = window.AoV || {
             var f = self._readoutFrame(view);
             if (!f) return;
             var scopes = self._readoutScopes(view, st.plan);
+            var matchKey = function(all) {
+                var pts = all.filter(function(c) { return !c.binned && self._linkKeyText(link, c.value) === key; });
+                if (pts.length) return pts.concat(self._readoutBinsAt(all.filter(function(c) { return c.binned; }), pts[0].value));
+                return all.filter(function(c) { return self._linkKeyText(link, c.value) === key; });
+            };
             if (st.plan.stacked) {
                 var every = self._readoutAllItems(st.plan, scopes), span = self._readoutSpan(scopes);
-                var hit = every.filter(function(c) { return self._linkKeyText(link, c.value) === key; });
+                var hit = matchKey(every);
                 if (hit.length && span) self._readoutShow(id, view, f, span, hit, every, false); else self._readoutHide(id, false);
                 return;
             }
             for (var i = 0; i < scopes.length; i++) {
                 var all = self._readoutItems(st.plan, scopes[i]);
-                var at = all.filter(function(c) { return self._linkKeyText(link, c.value) === key; });
+                var at = matchKey(all);
                 if (at.length) { self._readoutShow(id, view, f, scopes[i], at, all, false); return; }
             }
             self._readoutHide(id, false);
@@ -8671,38 +8833,44 @@ window.AoV = window.AoV || {
             name = String(name);
             var key = stacked ? u.panel + '\u0000' + name : name;
             var g = groups[key];
-            if (!g) { g = groups[key] = {name: name, panel: stacked ? u.panel : null, units: {}}; glist.push(g); }
+            if (!g) { g = groups[key] = {name: name, panel: stacked ? u.panel : null, colored: false, units: {}}; glist.push(g); }
+            if (u.color) g.colored = true;
             (g.units[u.index] = g.units[u.index] || []).push(c);
         });
         glist.forEach(function(g) {
             var rows = [], byField = {}, intervals = [];
-            var row = function(first) {
-                var r = {name: g.name, panel: g.panel, first: first, colour: null, indices: [], units: {}, tip: null};
+            var row = function(first, binned) {
+                var r = {name: g.name, panel: g.panel, first: first, colour: null, indices: [], units: {}, tip: null,
+                    binned: !!binned, bin: null};
                 rows.push(r);
                 return r;
             };
             Object.keys(g.units).map(Number).sort(function(a, b) { return a - b; }).forEach(function(k) {
-                var u = g.units[k][0].unit;
+                var cs = g.units[k], u = cs[0].unit, b = !!u.bin;
                 if (u.y2) { intervals.push(k); return; }
-                var r = byField[u.y] || (byField[u.y] = row(k));
+                var fk = (b ? 'bin\u0000' : '') + u.y;
+                var r = byField[fk] || (byField[fk] = row(k, b));
                 r.indices.push(k);
-                r.units[k] = g.units[k];
+                r.units[k] = cs;
+                if (b && !r.bin) r.bin = [cs[0].lo, cs[0].hi];
                 if (r.tip === null) r.tip = u.tip;
             });
-            if (!rows.length) row(intervals[0]);
+            if (!rows.length) row(intervals[0], false);
+            var nonBinned = rows.filter(function(r) { return !r.binned; });
+            var targets = nonBinned.length ? nonBinned : rows;
             intervals.forEach(function(k) {
                 var next = null, prev = null;
-                rows.forEach(function(r) {
+                targets.forEach(function(r) {
                     r.indices.forEach(function(i) {
                         if (i > k && (next === null || i < next.i)) next = {i: i, r: r};
                         if (i < k && (prev === null || i > prev.i)) prev = {i: i, r: r};
                     });
                 });
-                var r = next ? next.r : prev ? prev.r : rows[0];
+                var r = next ? next.r : prev ? prev.r : targets[0];
                 r.units[k] = g.units[k];
                 r.first = Math.min(r.first, k);
             });
-            if (rows.length > 1) {
+            if (rows.length > 1 && !g.colored) {
                 var tips = rows.map(function(r) { return r.tip; });
                 var distinct = tips.every(function(t, i) { return t && t !== g.name && tips.indexOf(t) === i; });
                 if (distinct) rows.forEach(function(r) { r.name = r.tip; });
@@ -8720,8 +8888,11 @@ window.AoV = window.AoV || {
                         (it.fill && !/^(#fff(fff)?|white)$/i.test(it.fill) ? it.fill : it.stroke);
                     if (rank === undefined) rank = 2;
                     if (col && (s.rank === undefined || rank < s.rank)) { s.colour = col; s.rank = rank; }
-                    if (c.hovered) point = {row: s, value: +c.datum[c.unit.y], colour: col, tooltip: it.tooltip,
-                        name: c.unit.color ? String(c.datum[c.unit.color]) : s.name, single: s.units[k].length === 1};
+                    if (c.hovered) {
+                        if (c.binned) s.hovered = true;
+                        else point = {row: s, value: +c.datum[c.unit.y], colour: col, tooltip: it.tooltip,
+                            name: c.unit.color ? String(c.datum[c.unit.color]) : s.name, single: s.units[k].length === 1};
+                    }
                 });
             });
         });
@@ -8862,6 +9033,21 @@ window.AoV = window.AoV || {
         if (loc.compact) return loc.compact;
         return loc.number ? null : this._COMPACT_EN;
     },
+    _readoutTimeText: function(loc, v, dateOnly) {
+        var d = new Date(v);
+        if (dateOnly) return loc ? loc.utcFormat('%Y-%m-%d')(d) : d.toISOString().slice(0, 10);
+        var spec = d.getSeconds() ? '%Y-%m-%d %H:%M:%S' : '%Y-%m-%d %H:%M';
+        return loc ? loc.timeFormat(spec)(d) : d.toString();
+    },
+    _readoutBinRange: function(view, plan, lo, hi, dateOnly) {
+        var loc = view.locale ? view.locale() : null;
+        if (loc && !loc.format) loc = null;
+        if (plan.xType === 'temporal') {
+            return this._readoutTimeText(loc, lo, dateOnly) + (dateOnly ? '–' : ' – ') + this._readoutTimeText(loc, hi, dateOnly);
+        }
+        var fmt = loc ? loc.format('') : String;
+        return fmt(lo) + (lo < 0 || hi < 0 ? ' – ' : '–') + fmt(hi);
+    },
     // The shown x: a date as `2026-03-15` when every x of the panel is a
     // date (Vega reads a Julia Date as UTC midnight), else a time as
     // `2026-03-15 17:00` in the local time Vega read it in; a number with
@@ -8869,12 +9055,7 @@ window.AoV = window.AoV || {
     _readoutHeading: function(view, plan, v, dateOnly, datum) {
         var loc = view.locale ? view.locale() : null;
         if (loc && !loc.format) loc = null;
-        if (plan.xType === 'temporal') {
-            var d = new Date(v);
-            if (dateOnly) return loc ? loc.utcFormat('%Y-%m-%d')(d) : d.toISOString().slice(0, 10);
-            var spec = d.getSeconds() ? '%Y-%m-%d %H:%M:%S' : '%Y-%m-%d %H:%M';
-            return loc ? loc.timeFormat(spec)(d) : d.toString();
-        }
+        if (plan.xType === 'temporal') return this._readoutTimeText(loc, v, dateOnly);
         return this._panelTitle(plan.panel && plan.panel.x, datum, plan.xTitle) + ': ' + (loc ? loc.format('.4~r')(v) : String(v));
     },
     _readoutShow: function(id, view, f, scope, at, all, fromPointer) {
@@ -8893,9 +9074,12 @@ window.AoV = window.AoV || {
             el.appendChild(st.rule);
             el.appendChild(st.box);
         }
-        // The rule at the shown x: the drawn x of a series' mark (a ribbon's
-        // interval drawing dodges its series around it, so their middle).
-        var xs = at.map(function(c) { return c.x; });
+        // The rule at the shown x: the drawn x of a continuous series' mark
+        // (a ribbon's interval drawing dodges its series around it, so their
+        // middle), or the bin midpoint when only histogram bars sit here.
+        var ptsAt = at.filter(function(c) { return !c.binned; });
+        var anchor = ptsAt.length ? ptsAt : at;
+        var xs = anchor.map(function(c) { return c.x; });
         var x = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
         var left = f.left - er.left + x, top = f.top - er.top + scope.y;
         var rs = st.rule.style;
@@ -8906,13 +9090,20 @@ window.AoV = window.AoV || {
         var head = document.createElement('div');
         head.style.fontWeight = '600';
         var link = self._link(id), DAY = 86400000;
-        var dateOnly = link && link.key === st.plan.x && link.temporal ? link.temporal === 'date' :
-            all.every(function(c) { return c.value % DAY === 0; });
+        var dateOnly = link && self._readoutOwnsLink(id) && link.temporal ? link.temporal === 'date' :
+            all.every(function(c) { return c.binned ? c.lo % DAY === 0 && c.hi % DAY === 0 : c.value % DAY === 0; });
         // A readout that follows the hovered panel heads it with that panel's
         // own x title (its x may be its own: `vconcat(…; linkxaxes=:none)`).
-        var u0 = at[0].unit, hplan = st.plan.wrapped && u0 && u0.xTitle !== undefined ?
+        var u0 = anchor[0].unit, hplan = st.plan.wrapped && u0 && u0.xTitle !== undefined ?
             Object.assign({}, st.plan, {xTitle: u0.xTitle, xType: u0.xType}) : st.plan;
-        head.textContent = self._readoutHeading(view, hplan, at[0].value, dateOnly, at[0].datum);
+        var headBin = !ptsAt.length ? [anchor[0].lo, anchor[0].hi] : null;
+        if (headBin) {
+            var range = self._readoutBinRange(view, hplan, headBin[0], headBin[1], dateOnly);
+            head.textContent = hplan.xType === 'temporal' ? range :
+                self._panelTitle(hplan.panel && hplan.panel.x, anchor[0].datum, hplan.xTitle) + ': ' + range;
+        } else {
+            head.textContent = self._readoutHeading(view, hplan, anchor[0].value, dateOnly, anchor[0].datum);
+        }
         box.appendChild(head);
         // A stack's panels, top to bottom: a panel's rows sit indented under
         // its y title, unless that title already names every row (one
@@ -8943,7 +9134,9 @@ window.AoV = window.AoV || {
                 sw.style.cssText = 'display:inline-block;width:0.6em;height:0.6em;border-radius:50%;margin-right:0.4em;' +
                     'vertical-align:baseline;background:' + (s.colour || look.key);
                 row.appendChild(sw);
-                row.appendChild(document.createTextNode(s.name + ': ' + self._readoutText(view, s, words)));
+                var showBin = s.bin && (!headBin || s.bin[0] !== headBin[0] || s.bin[1] !== headBin[1]);
+                var label = s.name + (showBin ? ' (' + self._readoutBinRange(view, hplan, s.bin[0], s.bin[1], dateOnly) + ')' : '');
+                row.appendChild(document.createTextNode(label + ': ' + self._readoutText(view, s, words)));
                 box.appendChild(row);
             });
         });
@@ -8958,7 +9151,7 @@ window.AoV = window.AoV || {
         var tip = document.getElementById('vg-tooltip-element');
         if (fromPointer && tip) { tip.style.visibility = 'hidden'; st.tip = true; }
         if (fromPointer && self._readoutOwnsLink(id)) {
-            var key = self._linkKeyText(self._link(id), at[0].value);
+            var key = self._linkKeyText(self._link(id), anchor[0].value);
             if (key !== st.key) { st.key = key; self._announceKey(id, key); }
         }
     },

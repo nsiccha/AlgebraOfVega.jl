@@ -367,6 +367,169 @@
         if (pl) { pointerAt('ro-passive', pl.x, pl.y); await settle(); }
         check(!!pl && box('ro-passive') === null, 'passive line: ' + JSON.stringify(pl ? box('ro-passive') : 'no item'));
         if (pl) leave('ro-passive');
+
+        // --- layered histogram + curve (snag `layer-an-ordinar-385449e0`) ---
+        const binLo = d => {
+            if (!d) return null;
+            if ('__bin_lo__' in d) return d.__bin_lo__;
+            const k = Object.keys(d).find(k => k.startsWith('bin_') && (k + '_end') in d);
+            return k ? d[k] : null;
+        };
+        const hl = await ready('ro-hist-line');
+        check(AoV._readouts['ro-hist-line'].plan.xTitle === 'Value (min)',
+            'hist-line xTitle: ' + AoV._readouts['ro-hist-line'].plan.xTitle);
+        const hbar1 = items(hl, it => it.mark.role === 'mark' && it.mark.marktype === 'rect' && binLo(it.datum) === 1)[0];
+        check(!!hbar1, 'no hist-line bar [1,2)');
+        if (hbar1) {
+            // Directly on bar [1, 2) below the line stroke: bin range + count bold first alongside curve.
+            pointerAt('ro-hist-line', hbar1.x, hbar1.item.y2 - 10);
+            await settle();
+            check(same(box('ro-hist-line'), ['Value (min): 1.5', 'Draws per bin (1–2): 4', 'Reference: 1.75']),
+                'hist-line bar center: ' + JSON.stringify(box('ro-hist-line')));
+            const firstRow = document.querySelector('#ro-hist-line .aov-readout > :nth-child(2)');
+            check(firstRow && firstRow.style.fontWeight === '600', 'hist-line hovered bar not bold');
+            // Near the right edge of bar [1, 2) (below the line stroke): still pinned to [1, 2), never jumping to empty [2, 3).
+            pointerAt('ro-hist-line', hbar1.item.x2 - 2, hbar1.item.y2 - 10);
+            await settle();
+            check(same(box('ro-hist-line'), ['Value (min): 1.75', 'Draws per bin (1–2): 4', 'Reference: 1.875']),
+                'hist-line bar right edge: ' + JSON.stringify(box('ro-hist-line')));
+            // Directly on the line stroke over bar [1, 2) at x = 1.5: both shown, neither bold.
+            const l15 = items(hl, mark('line', 'd', 1.5))[0];
+            pointerAt('ro-hist-line', l15.x, l15.y);
+            await settle();
+            check(same(box('ro-hist-line'), ['Value (min): 1.5', 'Draws per bin (1–2): 4', 'Reference: 1.75']),
+                'hist-line on line stroke: ' + JSON.stringify(box('ro-hist-line')));
+            const onLineRow = document.querySelector('#ro-hist-line .aov-readout > :nth-child(2)');
+            check(onLineRow && onLineRow.style.fontWeight !== '600', 'hist-line on line stroke unexpectedly bold');
+            // Empty space above short bar [0, 1) (top y=65) at x = 0.25: both shown, rule at curve x = 0.25, neither bold.
+            const l025 = items(hl, mark('line', 'd', 0.25))[0];
+            pointerAt('ro-hist-line', l025.x, 8);
+            await settle();
+            check(same(box('ro-hist-line'), ['Value (min): 0.25', 'Draws per bin (0–1): 2', 'Reference: 1.125']),
+                'hist-line above bar: ' + JSON.stringify(box('ro-hist-line')));
+            const aboveRow = document.querySelector('#ro-hist-line .aov-readout > :nth-child(2)');
+            check(aboveRow && aboveRow.style.fontWeight !== '600', 'hist-line above bar unexpectedly bold');
+            const hlCanvas = document.querySelector('#ro-hist-line canvas');
+            const wantRule = hlCanvas.getBoundingClientRect().left + hl.origin()[0] + hl.padding().left + l025.x;
+            check(Math.abs(ruleLeft('ro-hist-line') - wantRule) < 1.5,
+                'hist-line rule at ' + ruleLeft('ro-hist-line') + ', expected ' + wantRule);
+            // Empty bin [2, 3) at x = 2.5: only the curve row shows.
+            const l25 = items(hl, mark('line', 'd', 2.5))[0];
+            pointerAt('ro-hist-line', l25.x, 8);
+            await settle();
+            check(same(box('ro-hist-line'), ['Value (min): 2.5', 'Reference: 2.25']),
+                'hist-line empty bin: ' + JSON.stringify(box('ro-hist-line')));
+            // Closed right endpoint of top bin [3, 4]: matches bar [3, 4] (count 1).
+            const l40 = items(hl, mark('line', 'd', 4))[0];
+            pointerAt('ro-hist-line', l40.x, 8);
+            await settle();
+            check(same(box('ro-hist-line'), ['Value (min): 4', 'Draws per bin (3–4): 1', 'Reference: 3']),
+                'hist-line top edge: ' + JSON.stringify(box('ro-hist-line')));
+            leave('ro-hist-line');
+            await settle();
+        }
+
+        // Stacked coloured histogram after an unlabelled line: inherits xTitle,
+        // lists every category in the bin, and bolds the hovered segment first.
+        const hs = await ready('ro-hist-stack');
+        check(AoV._readouts['ro-hist-stack'].plan.xTitle === 'Score',
+            'hist-stack xTitle: ' + AoV._readouts['ro-hist-stack'].plan.xTitle);
+        const segB = items(hs, it => it.mark.role === 'mark' && it.mark.marktype === 'rect' &&
+            binLo(it.datum) === 0 && it.datum.g === 'B')[0];
+        const segA = items(hs, it => it.mark.role === 'mark' && it.mark.marktype === 'rect' &&
+            binLo(it.datum) === 0 && it.datum.g === 'A')[0];
+        check(!!segB && !!segA, 'missing stacked histogram segments');
+        if (segB && segA) {
+            pointerAt('ro-hist-stack', segB.x, segB.y);
+            await settle();
+            check(same(box('ro-hist-stack'), ['Score: 0.5', 'B (0–1): 1', 'A (0–1): 2', 'Expected: 3.5']),
+                'hist-stack over B: ' + JSON.stringify(box('ro-hist-stack')));
+            check(document.querySelector('#ro-hist-stack .aov-readout > :nth-child(2)').style.fontWeight === '600',
+                'hist-stack B not bold');
+            pointerAt('ro-hist-stack', segA.x, segA.y);
+            await settle();
+            check(same(box('ro-hist-stack'), ['Score: 0.5', 'A (0–1): 2', 'B (0–1): 1', 'Expected: 3.5']),
+                'hist-stack over A: ' + JSON.stringify(box('ro-hist-stack')));
+            const sl15 = items(hs, mark('line', 'd', 1.5))[0];
+            pointerAt('ro-hist-stack', sl15.x, 4);
+            await settle();
+            check(same(box('ro-hist-stack'), ['Score: 1.5', 'A (1–2): 1', 'B (1–2): 3', 'Expected: 4.5']),
+                'hist-stack above [1,2): ' + JSON.stringify(box('ro-hist-stack')));
+            leave('ro-hist-stack');
+            await settle();
+        }
+
+        // Faceted (col=) pre-binned histogram + curve: maps `__bin_lo__` back to `d`.
+        const hf = await ready('ro-hist-facet');
+        check(AoV._readouts['ro-hist-facet'].plan.x === 'd',
+            'hist-facet plan.x: ' + AoV._readouts['ro-hist-facet'].plan.x);
+        const qBars = items(hf, it => it.mark.role === 'mark' && it.mark.marktype === 'rect' &&
+            binLo(it.datum) === 1 && it.datum.__count__ === 3);
+        check(qBars.length === 1, 'hist-facet Q bar [1,2) count: ' + qBars.length);
+        if (qBars.length) {
+            pointerAt('ro-hist-facet', qBars[0].x, qBars[0].y);
+            await settle();
+            check(same(box('ro-hist-facet'), ['Delay: 1.5', 'Count of Records (1–2): 3', 'Model: 4.25']),
+                'hist-facet Q bar: ' + JSON.stringify(box('ro-hist-facet')));
+            leave('ro-hist-facet');
+            await settle();
+        }
+
+        // Passive histogram (`inspectable=false`): left out of the readout, xTitle still inherited.
+        const hp = await ready('ro-hist-passive');
+        const hp15 = items(hp, mark('line', 'd', 1.5))[0];
+        if (hp15) {
+            pointerAt('ro-hist-passive', hp15.x, hp15.y);
+            await settle();
+            check(same(box('ro-hist-passive'), ['Passive X: 1.5', 'Reference: 1.75']),
+                'hist-passive: ' + JSON.stringify(box('ro-hist-passive')));
+            leave('ro-hist-passive');
+            await settle();
+        }
+
+        // Standalone histogram: opt-in readout=true heads with bin range; default has no readout.
+        const ho = await ready('ro-hist-only');
+        await ready('ro-hist-default');
+        check(!(AoV._readouts['ro-hist-default'] && AoV._readouts['ro-hist-default'].plan),
+            'standalone histogram got a readout by default');
+        const hoBar = items(ho, it => it.mark.role === 'mark' && it.mark.marktype === 'rect' && binLo(it.datum) === 1)[0];
+        if (hoBar) {
+            pointerAt('ro-hist-only', hoBar.x, hoBar.y);
+            await settle();
+            check(same(box('ro-hist-only'), ['Value (min): 1–2', 'Draws per bin: 4']),
+                'hist-only readout=true: ' + JSON.stringify(box('ro-hist-only')));
+            leave('ro-hist-only');
+            await settle();
+        }
+
+        // Sparse line (endpoints 0 and 4 only) + histogram: bin [1, 2) (count 2, top well below
+        // y=0) shows its own bin range + count both on the bar and in empty space above it.
+        const hsp = await ready('ro-hist-sparse');
+        const hspBar = items(hsp, it => it.mark.role === 'mark' && it.mark.marktype === 'rect' && binLo(it.datum) === 1)[0];
+        if (hspBar) {
+            pointerAt('ro-hist-sparse', hspBar.x, hspBar.y);
+            await settle();
+            check(same(box('ro-hist-sparse'), ['Value (min): 1–2', 'Draws per bin: 2']),
+                'hist-sparse bar [1,2): ' + JSON.stringify(box('ro-hist-sparse')));
+            pointerAt('ro-hist-sparse', hspBar.x, 8);
+            await settle();
+            check(same(box('ro-hist-sparse'), ['Value (min): 1–2', 'Draws per bin: 2']),
+                'hist-sparse above [1,2): ' + JSON.stringify(box('ro-hist-sparse')));
+            leave('ro-hist-sparse');
+            await settle();
+        }
+
+        // Histogram and curve sharing one `color=:g` field keep both rows under each category name.
+        const hsc = await ready('ro-hist-same-color');
+        const hsc15 = items(hsc, mark('line', 'd', 1.5))[0];
+        if (hsc15) {
+            pointerAt('ro-hist-same-color', hsc15.x, 4);
+            await settle();
+            check(same(box('ro-hist-same-color'), ['Score: 1.5', 'A (1–2): 1', 'A: 1.5', 'B (1–2): 3', 'B: 3.25']),
+                'hist-same-color: ' + JSON.stringify(box('ro-hist-same-color')));
+            leave('ro-hist-same-color');
+            await settle();
+        }
     } catch (e) {
         failures.push(String(e && e.stack || e));
     }
