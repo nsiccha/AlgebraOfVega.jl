@@ -56,6 +56,7 @@ function _base_vegalite(layer::Layer, layer_encodings::AbstractVector=Any[],
     _apply_no_truncate_default!(spec)
     _apply_view_default!(spec)
     _apply_type_default!(spec)
+    _apply_legend_default!(spec)
     _apply_ink_default!(spec)
     _densify_facet_sort!(spec)
     spec
@@ -67,6 +68,7 @@ function _base_vegalite(layers::Layers, layer_encodings::AbstractVector=Any[],
     _apply_no_truncate_default!(spec)
     _apply_view_default!(spec)
     _apply_type_default!(spec)
+    _apply_legend_default!(spec)
     _apply_ink_default!(spec)
     _densify_facet_sort!(spec)
     spec
@@ -496,21 +498,19 @@ function _set_style_paint!(d::AbstractDict, name, prop, color)
     end
 end
 
-# AoV default: never silently truncate the LABELS of user-read guides. Vega-Lite
-# clips legend / axis / facet-header labels to a pixel budget (`labelLimit` —
-# default 160 px for legend labels, 180 px for axis and header labels), rendering
-# anything longer as a trailing "…". Makie / `sdraw` never truncate, and the
-# ecosystem never-truncate rule (ui layer-root primer, section `fe7b91fb`: never
-# silently truncate/ellipsize content a human reads) forbids it — a translation
-# layer must not clip legend/axis text a consumer passed in full. So default
-# `labelLimit=0` ("no limit", per Vega's text-mark `limit` semantic:
-# https://vega.github.io/vega/docs/marks/text/ — "default 0, indicating no
-# limit") on every guide, unless a `labelLimit` is already present. Set on the
-# TOP-LEVEL `config`, so it covers every guide in single / layered / faceted
-# specs at once; a per-encoding `legend.labelLimit` / `axis.labelLimit` still
-# wins, and `config(config=Dict("legend"=>Dict("labelLimit"=>160)))` opts a spec
-# back into truncation. Scope is LABELS: titles use a separate `titleLimit`
-# (legend default 180) and are left at Vega-Lite defaults.
+# AoV default: never silently truncate user-read guide text. Vega-Lite clips
+# legend / axis / facet-header labels (`labelLimit`: 160 px legend, 180 px axis
+# and header) and legend titles (`titleLimit`: 180 px — the only title in Vega
+# with a default cap), rendering anything longer with a trailing "…". Makie /
+# `sdraw` never truncate, and the ecosystem never-truncate rule (ui layer-root
+# primer, section `fe7b91fb`) forbids silently ellipsising text a consumer
+# passed in full. So default `labelLimit=0` on every guide and `titleLimit=0`
+# on `legend` ("no limit", per Vega's text-mark `limit` semantic:
+# https://vega.github.io/vega/docs/marks/text/), unless already present. Set on
+# the TOP-LEVEL `config`, so it covers every guide in single / layered / faceted
+# specs at once; a per-encoding `legend.{labelLimit,titleLimit}` /
+# `axis.labelLimit` still wins, and `config(config=Dict("legend"=>Dict("titleLimit"=>180)))`
+# opts a spec back into truncation (snag `continuous-colou-6ebf7c55`, design `14h801u`).
 const _NO_TRUNCATE_GUIDES = ("legend", "axis", "header")
 _apply_no_truncate_default!(_) = nothing
 function _apply_no_truncate_default!(spec::Dict)
@@ -520,7 +520,30 @@ function _apply_no_truncate_default!(spec::Dict)
         guide = get!(cfg, g, Dict{String,Any}())
         guide isa Dict || continue
         haskey(guide, "labelLimit") || (guide["labelLimit"] = 0)
+        g == "legend" && (haskey(guide, "titleLimit") || (guide["titleLimit"] = 0))
     end
+    return spec
+end
+
+# AoV default: draw continuous colour-bar gradients at full colormap opacity.
+# Vega-Lite's gradient encoder inherits opacity from the first layer's mark
+# (`0.65` on translucent `Lines` beneath `Scatter`, or `0.7` even on a plain
+# `Scatter`) unless `legend.gradientOpacity` or `config.legend.gradientOpacity`
+# is set, washing out the colour bar so points no longer match it. Makie /
+# AlgebraOfGraphics' `Colorbar` always renders the colormap at full opacity.
+# Setting `config.legend.gradientOpacity=1` covers continuous `color`/`fill`/
+# `stroke` gradients and discrete `quantize`/`quantile`/`threshold` gradient
+# bands while letting authored `config(config=(; legend=(; gradientOpacity=…)))`
+# and per-encoding `legend.gradientOpacity` overrides win. Categorical symbol
+# legends stay on `_apply_legend_swatches!` (snag `continuous-colou-6ebf7c55`,
+# design `14h801u`).
+_apply_legend_default!(_) = nothing
+function _apply_legend_default!(spec::Dict)
+    cfg = get!(spec, "config", Dict{String,Any}())
+    cfg isa Dict || return spec
+    legend = get!(cfg, "legend", Dict{String,Any}())
+    legend isa Dict || return spec
+    haskey(legend, "gradientOpacity") || (legend["gradientOpacity"] = 1)
     return spec
 end
 
