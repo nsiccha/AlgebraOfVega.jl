@@ -97,6 +97,22 @@
             await sleep(30);
         }
 
+        // Hover both colours of one bin and the next bin. Distinct x values
+        // of the same colour must stay together, even in a stacked histogram.
+        const hist = await ready('hist');
+        const bars = items(hist, it => it.mark.marktype === 'rect' && it.mark.role === 'mark');
+        const values = [];
+        for (const bar of bars) {
+            hoverAt('hist', bar);
+            const cells = await shownCells();
+            check(cells && same(keysOf(cells), ['Size', 'Samples', 'g']), 'hist: ' + JSON.stringify(cells));
+            if (cells) values.push([cells[1], cells[3], cells[5]]);
+            leave('hist');
+            await sleep(30);
+        }
+        check(same(values.sort(), [['1 – 2', '1', 'b'], ['1 – 2', '2', 'a'], ['2 – 3', '1', 'b']]),
+            'hist: wrong bins or segment counts ' + JSON.stringify(values));
+
         // The picker moves another field to colour: its row takes the picker's label.
         await ready('pick');
         const remapped = AoV._remappedSpec('pick', {color: 'h', _comboTitles: {g: 'Arm', h: 'Phase'}});

@@ -138,6 +138,9 @@ end
         mktempdir(prefix="kb-tooltip-labels-") do dir
             pts = (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0], g=["a", "b", "a"], h=["p", "p", "q"])
             figures = Dict(
+                "hist" => data((; x=[1.1, 1.2, 1.7, 2.4], g=["a", "a", "b", "b"])) *
+                    mapping(:x => "Size"; color=:g => "") * histogram(bins=0:1:3) *
+                    config(width=300, height=200, encoding=(; y=(; title="Samples"))),
                 "maps" => field_maps() * config(width=230, height=230),
                 "pick" => data(pts) * mapping(:x => "Dose (mg)", :y => "AUC"; color=:g => "Arm") * visual(Scatter) *
                     config(width=300, height=200))
@@ -155,7 +158,7 @@ end
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 8
+                @test report["checks"] >= 15
                 @test isempty(report["failures"])
                 @info "tooltip label browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
