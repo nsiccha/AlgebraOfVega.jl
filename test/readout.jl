@@ -161,6 +161,38 @@ end
         data((; datum=months, n=fill(1437000.0, 3))) * mapping(:datum => "Monat", :n => "Übernachtungen") *
         visual(Lines; color=:ink, label="amtliche Statistik")
 
+    # Layered histograms + continuous curves (snag `layer-an-ordinar-385449e0`):
+    # binned count histograms participate in the shared readout across each bin's
+    # x-span and inherit the histogram's x-axis title when the curve leaves x
+    # unlabelled. Synthetic data only.
+    hsize = config(width=320, height=130)
+    hdraws = (; d=[0.2, 0.4, 1.1, 1.3, 1.6, 1.8, 3.5])
+    hgrid = collect(0.0:0.25:4.0)
+    hcurve = (; d=hgrid, n=[1.0 + 0.5 * x for x in hgrid])
+    hist_line = (data(hdraws) * mapping(:d => "Value (min)") * histogram(bins=0:1:4) +
+        data(hcurve) * mapping(:d, :n => "Draws per bin") * visual(Lines; color=:ink, label="Reference")) *
+        config(axis=(; ylabel="Draws per bin")) * hsize
+    hstack_draws = (; d=[0.2, 0.6, 0.4, 1.2, 1.3, 1.6, 1.8], g=["A", "A", "B", "A", "B", "B", "B"])
+    hstack_curve = (; d=[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], n=[2.0, 3.5, 4.0, 4.5, 3.0, 1.5, 1.0])
+    hist_stack = (data(hstack_curve) * mapping(:d, :n) * visual(Lines; color=:ink, label="Expected") +
+        data(hstack_draws) * mapping(:d => "Score"; color=:g) * histogram(bins=0:1:3)) * hsize
+    hfacet_draws = (; d=[0.2, 0.4, 1.5, 0.3, 1.1, 1.3, 1.7], p=["P", "P", "P", "Q", "Q", "Q", "Q"])
+    hfacet_curve = (; d=[0.5, 1.5, 2.5, 0.5, 1.5, 2.5], n=[1.0, 2.5, 2.0, 1.5, 4.25, 0.5], p=["P", "P", "P", "Q", "Q", "Q"])
+    hist_facet = (data(hfacet_draws) * mapping(:d => "Delay"; col=:p) * histogram(bins=0:1:3) +
+        data(hfacet_curve) * mapping(:d, :n; col=:p) * visual(Lines; color=:ink, label="Model")) *
+        config(width=180, height=120)
+    hist_passive = (data(hdraws) * mapping(:d => "Passive X") * histogram(bins=0:1:4) * visual(; inspectable=false) +
+        data(hcurve) * mapping(:d, :n) * visual(Lines; color=:ink, label="Reference")) * hsize
+    hist_only = data(hdraws) * mapping(:d => "Value (min)") * histogram(bins=0:1:4) *
+        config(axis=(; ylabel="Draws per bin"), readout=true) * hsize
+    hist_default = data(hdraws) * mapping(:d => "Value (min)") * histogram(bins=0:1:4) * hsize
+    hist_sparse = (data((; d=[0.1, 0.2, 0.3, 0.4, 0.5, 1.2, 1.8])) * mapping(:d => "Value (min)") * histogram(bins=0:1:4) +
+        data((; d=[0.0, 4.0], n=[2.0, 2.0])) * mapping(:d, :n) * visual(Lines; color=:ink, label="Ref")) *
+        config(axis=(; ylabel="Draws per bin")) * hsize
+    hist_same_color = (data(hstack_draws) * mapping(:d => "Score"; color=:g) * histogram(bins=0:1:3) +
+        data((; d=[0.5, 1.5, 0.5, 1.5], n=[2.5, 1.5, 1.25, 3.25], g=["A", "A", "B", "B"])) *
+        mapping(:d, :n => "Fit"; color=:g) * visual(Lines)) * hsize
+
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -192,7 +224,15 @@ end
                 vdraw(shared * size; id="ro-shared"),
                 vdraw(data(hours) * mapping(:hour => "Hour", :added => "Added dose rate"; color=direct("Model")) *
                     visual(Lines) * size; id="ro-direct"),
-                vdraw(stays * size * locale_config(:de); id="ro-counts")]
+                vdraw(stays * size * locale_config(:de); id="ro-counts"),
+                vdraw(hist_line; id="ro-hist-line"),
+                vdraw(hist_stack; id="ro-hist-stack"),
+                vdraw(hist_facet; id="ro-hist-facet"),
+                vdraw(hist_passive; id="ro-hist-passive"),
+                vdraw(hist_only; id="ro-hist-only"),
+                vdraw(hist_default; id="ro-hist-default"),
+                vdraw(hist_sparse; id="ro-hist-sparse"),
+                vdraw(hist_same_color; id="ro-hist-same-color")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "readout.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
