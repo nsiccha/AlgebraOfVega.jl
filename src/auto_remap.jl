@@ -78,6 +78,11 @@ function _auto_summary_args(spec)
             end
             return (; kind=:lineribbon, table, value, group_cols, point=:median)
         end
+        a = extract_transformation(layer, PredictiveHistogramAnalysis)
+        if !isnothing(a)
+            return (; kind=:precomputed_ribbon, value=:median, point_col="median",
+                    bands=_summary_band_args(a, _ppc_width_label), point=:median)
+        end
         a = extract_transformation(layer, PrecomputedRibbonAnalysis)
         if !isnothing(a)
             length(layer.positional) < 2 && return nothing
@@ -103,9 +108,10 @@ end
 # convention): the width the summary caption names is the stated central mass
 # (`95%`, `prob` its number), or else the bound columns (`q025–q975`, `prob`
 # `nothing`).
-_summary_band_args(a::Union{PrecomputedRibbonAnalysis,PrecomputedIntervalAnalysis}) =
+_summary_band_args(a::Union{PrecomputedRibbonAnalysis,PrecomputedIntervalAnalysis,PredictiveHistogramAnalysis},
+                   width_label=_width_label) =
     Tuple{String,String,String,Union{Nothing,Float64}}[
-        (string(lo), string(hi), isnothing(a.probs) ? string(lo, "–", hi) : _width_label(a.probs[i]),
+        (string(lo), string(hi), isnothing(a.probs) ? string(lo, "–", hi) : width_label(a.probs[i]),
          isnothing(a.probs) ? nothing : a.probs[i])
         for (i, (lo, hi)) in enumerate(a.bands)]
 
@@ -277,6 +283,8 @@ _with_detail(t::GradientIntervalAnalysis, d) = GradientIntervalAnalysis(t.probs,
 _with_detail(t::LineRibbonAnalysis, d) = LineRibbonAnalysis(t.probs, t.show_line, d, t.single_x_glyph, t.intervals)
 _with_detail(t::PrecomputedRibbonAnalysis, d) = PrecomputedRibbonAnalysis(t.bands, t.show_line, d, t.single_x_glyph, t.intervals, t.probs, t.point)
 _with_detail(t::PrecomputedIntervalAnalysis, d) = PrecomputedIntervalAnalysis(t.bands, d, t.orientation, t.probs, t.point)
+# The only grouping is the bin, already fixed by the recipe.
+_with_detail(t::PredictiveHistogramAnalysis, d) = t
 _with_detail(t::DotIntervalAnalysis, d) = DotIntervalAnalysis(t.probs, t.n_dots, t.point, d, t.orientation)
 
 _patch_detail(t::TidybayesAnalysis, new_detail) = _with_detail(t, Symbol.(new_detail))

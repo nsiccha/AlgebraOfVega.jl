@@ -66,6 +66,13 @@ struct PrecomputedRibbonAnalysis <: TidybayesAnalysis
     point::Union{Nothing,Symbol}
 end
 
+# The recipe stores one summary row per bin. A bin has two edges, even
+# when it is the only one, so it never needs a ribbon's single-x glyph.
+struct PredictiveHistogramAnalysis <: TidybayesAnalysis
+    bands::Vector{Pair{Symbol,Symbol}}
+    probs::Vector{Float64}
+end
+
 struct PrecomputedIntervalAnalysis <: TidybayesAnalysis
     bands::Vector{Pair{Symbol,Symbol}}
     detail_fields::Vector{Symbol}
@@ -103,6 +110,13 @@ end
 # The width a summary caption names for a central mass: `95%`. The runtime
 # writes a raw-draws summary's widths the same way (`Math.round`).
 _width_label(p::Real) = string(floor(Int, p * 100 + 0.5), "%")
+
+# A predictive histogram names every band in its legend and tooltip. Keep
+# fractional percentages distinct there and in its summary caption.
+function _ppc_width_label(p)
+    pct = round(100p; sigdigits=12)
+    isinteger(pct) ? _width_label(p) : string(pct, "%")
+end
 
 struct DotIntervalAnalysis <: TidybayesAnalysis
     probs::Vector{Float64}
@@ -625,6 +639,42 @@ function compute_interval_summary(table, x_field::String, group_field::Union{Str
     rows
 end
 
+# Both summaries sort a private buffer per group. Prepare field names and
+# quantile levels once, outside that loop.
+_ribbon_bands(probs) = [(_vl_prob_field("lo", p), _vl_prob_field("hi", p), (1 - p) / 2) for p in probs]
+
+function _ribbon_quantiles!(row, sorted, bands, point)
+    row[point] = quantile(sorted, 0.5; sorted=true)
+    for (lo, hi, tail) in bands
+        row[lo] = quantile(sorted, tail; sorted=true)
+        row[hi] = quantile(sorted, 1 - tail; sorted=true)
+    end
+    row
+end
+
+function _ppc_counts(samples, edges)
+    samples isa AbstractVector && all(x -> x isa Real && isfinite(x), samples) ||
+        throw(ArgumentError("ppc_histogram expects a vector of finite real samples for each dataset"))
+    counts = StatsBase.fit(StatsBase.Histogram, samples, edges; closed=:left).weights
+    # StatsBase excludes the last edge of a left-closed histogram.
+    counts[end] += count(==(last(edges)), samples)
+    counts
+end
+
+function _predictive_histogram(observed, replicated, edges, bands)
+    isempty(replicated) && throw(ArgumentError("ppc_histogram needs at least one replicated dataset"))
+    obs = _ppc_counts(observed, edges)
+    # Rows are bins, columns are datasets. No long table of repeated
+    # coordinates or draw ids, and a zero contributes like every other count.
+    counts = stack(draw -> _ppc_counts(draw, edges), replicated)
+    rows = _Row[]
+    for (i, values) in enumerate(eachrow(counts))
+        row = _Row("left" => edges[i], "right" => edges[i+1], "observed" => obs[i])
+        push!(rows, _ribbon_quantiles!(row, sort!(values), bands, "median"))
+    end
+    _rows_to_columntable(rows)
+end
+
 function compute_ribbon_summary(table, x_field::String, y_field::String, group_field::String, probs::Vector{Float64}; color_field::Union{String,Nothing}=nothing, facet_fields::Vector{String}=String[], detail_fields::Vector{String}=String[])
     xs = Tables.getcolumn(table, Symbol(x_field))
     ys = Tables.getcolumn(table, Symbol(y_field))
@@ -632,11 +682,7 @@ function compute_ribbon_summary(table, x_field::String, y_field::String, group_f
     kc = _key_columns(table; fields=key_fields)
     idx_groups = _group_indices(kc, length(xs))
 
-    # Precompute per-prob quantile field names + lo/hi fractions — these are
-    # called O(groups × probs) times so must not re-allocate strings inside.
-    lo_keys = String[_vl_prob_field("lo", p) for p in probs]
-    hi_keys = String[_vl_prob_field("hi", p) for p in probs]
-    lo_fracs = Float64[(1 - p) / 2 for p in probs]
+    bands = _ribbon_bands(probs)
     row_size = 2 + (color_field === nothing ? 0 : 1) +
                length(facet_fields) + length(detail_fields) + 2 * length(probs)
 
@@ -671,13 +717,7 @@ function compute_ribbon_summary(table, x_field::String, y_field::String, group_f
             ki += 1
             row[ff] = key[ki]
         end
-        row["__median__"] = quantile(buf, 0.5; sorted=true)
-        for j in eachindex(probs)
-            lo = lo_fracs[j]
-            row[lo_keys[j]] = quantile(buf, lo; sorted=true)
-            row[hi_keys[j]] = quantile(buf, 1 - lo; sorted=true)
-        end
-        push!(rows, row)
+        push!(rows, _ribbon_quantiles!(row, buf, bands, "__median__"))
     end
     rows
 end

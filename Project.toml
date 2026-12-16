@@ -1,7 +1,7 @@
 name = "AlgebraOfVega"
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
 authors = ["Nikolas Siccha <nikolassiccha@gmail.com>"]
-version = "0.2.162"
+version = "0.2.163"
 
 [deps]
 Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
@@ -17,6 +17,7 @@ JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 OrderedCollections = "bac558e1-5e72-5ebc-8fee-abe8a469f55d"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
 Treebars = "e1e568c4-3a56-40a4-95fa-9b9c6c16fccb"
 
@@ -43,6 +44,7 @@ Makie = "0.24.17"
 OrderedCollections = "1, 2"
 PrecompileTools = "1.4"
 SelectiveTests = "0.1.1"
+StatsBase = "0.34.14"
 Tables = "1.14"
 TestItemRunner = "1.3.2"
 Treebars = "0.1.7"
