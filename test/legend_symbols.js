@@ -111,7 +111,10 @@
                 el.style.width = '440px';
                 box.append(el);
             }
-            const bare = (await vegaEmbed('#' + bareId, structuredClone(spec), {actions: false})).view;
+            // Compare symbol rendering with the same category colors on both sides.
+            // host_theme.js checks the palette itself.
+            const {range} = AoV.hostThemeConfig(document.getElementById(aovId));
+            const bare = (await vegaEmbed('#' + bareId, structuredClone(spec), {actions: false, config: {range}})).view;
             AoV.embed(aovId, structuredClone(spec), {actions: false});
             let view = await ready(aovId);
             await pause(50);
@@ -138,7 +141,7 @@
             const lit = markOpacity(view);
             check(lit.length === rows.length && lit.every(m => m.opacity === +(m.g === 'a' ? base : 0.15 * base).toFixed(4)),
                 name + ': highlighted marks at ' + JSON.stringify(lit) + ', expected ' + base + ' and ' + 0.15 * base);
-            check(JSON.stringify(symbols(view, 'legend-symbol').map(look)) === JSON.stringify(want),
+            check(JSON.stringify(symbols(view, 'legend-symbol').map(look)) === JSON.stringify(got),
                 name + ': the highlight changed the legend symbols');
             AoV.clearHighlight(aovId);
             await pause();
