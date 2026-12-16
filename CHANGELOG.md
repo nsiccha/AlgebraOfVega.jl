@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.164
+
+- **Continuous colour bars render at full colormap opacity and legend titles
+  are no longer truncated by default.** `to_vegalite` now defaults
+  `config.legend.gradientOpacity = 1` and `config.legend.titleLimit = 0`, so
+  colour bars show the colormap's true colours even when the first layer is
+  translucent (or a default-opacity scatter layer), matching Makie's
+  `Colorbar`, and legend titles longer than 180 px keep their full text
+  instead of ending in `…`. Authored `config(config=(; legend=…))` and
+  per-encoding `legend` values still win. In container-sized browser figures,
+  a legend title that still overflows a narrow frame breaks at spaces into
+  balanced lines before the frame scrolls.
+
 ## 0.2.163
 
 - `ppc_histogram(observed, replicated; bins)` compares observed counts with

@@ -862,7 +862,12 @@ window.AoV = window.AoV || {
     //    under a column of row names is theirs too (_bandLegendsPast,
     //    _legendFramePatch). An authored `orient` stays: only where the
     //    legend starts changes;
-    // 4. long labels break onto two lines at the space nearest their middle
+    // 4. a legend title that still reaches past the frame (on a moved or
+    //    authored top/bottom legend after step 3, or an authored side legend)
+    //    breaks at its spaces into the fewest lines that fit
+    //    (_legendTitleBreakAt, _legendTitleBreaksPatch; snag
+    //    continuous-colou-6ebf7c55, design 14h801u);
+    // 5. long labels break onto two lines at the space nearest their middle
     //    (_labelBreakAt, _labelBreaksPatch): the category labels of a left or
     //    right axis, the labels of a legend beside the plot or one whose
     //    entries reach past the frame, and a facet panel's label wider than
@@ -886,6 +891,7 @@ window.AoV = window.AoV || {
         if (!view) return false;
         var budget = info.budget, rem = self._fitRemedies[id] = self._fitRemedies[id] || {};
         var titles = self._remedyFor(id, 'titleBreak', budget), titleAt;
+        var legendTitles = self._remedyFor(id, 'legendTitleBreak', budget), legendTitleAt;
         if (!legendsOnly && !self._remedyFor(id, 'reflow', budget) && self._reflowRow((self._cur[id] || {}).spec)) {
             rem.reflow = {budget: budget};
         } else if (info.kind === 'wrap' || info.kind === 'row') {
@@ -898,6 +904,8 @@ window.AoV = window.AoV || {
             rem.titleBreak = {budget: titles ? titles.budget : budget, at: titleAt};
         } else if (!self._remedyFor(id, 'legendLeft', budget) && self._bandLegendsPast(view, budget)) {
             rem.legendLeft = {budget: budget};
+        } else if ((legendTitleAt = self._legendTitleBreakAt(id, view, info)) && !(legendTitles && legendTitleAt >= legendTitles.at)) {
+            rem.legendTitleBreak = {budget: legendTitles ? legendTitles.budget : budget, at: legendTitleAt};
         } else if (!self._remedyFor(id, 'breakAt', budget)) {
             var at = self._labelBreakAt(view, budget);
             if (!at) return false;
@@ -1679,6 +1687,83 @@ window.AoV = window.AoV || {
                     m.title = Object.assign({}, m.title, {text: self._wrapTitle(m.title.text, r.at)});
                 walk(m);
             });
+        })(vg);
+    },
+
+    // The most characters a line of a legend title may keep so the legend
+    // fits its frame, or 0 when no breakable legend title pushes past the
+    // frame (snag continuous-colou-6ebf7c55, design 14h801u). Runs after
+    // legendTop and legendLeft, so a legend title that fits once moved above
+    // the plot or anchored to the figure's left edge stays on one line.
+    _legendTitleBreakAt: function(id, view, info) {
+        var self = this, pad = view.padding(), origin = view.origin(), left = pad.left || 0;
+        var right = info.budget - (pad.right || 0), rootB = view.scenegraph().root.bounds;
+        var drawing = rootB && !rootB.empty() ? rootB.width() + left + (pad.right || 0) : 0;
+        var overhang = drawing - info.budget;
+        var active = !!self._remedyFor(id, 'legendTitleBreak', info.budget), need = 0;
+        (function walk(node, x) {
+            var mark = node.mark, role = mark && mark.role;
+            if (role === 'legend') {
+                var title = null, tx = x, restX1 = Infinity, restX2 = -Infinity;
+                (function inspect(n, nx) {
+                    var m = n.mark;
+                    if (m && m.role === 'legend-title') {
+                        if (n.bounds && !n.bounds.empty() && n.opacity !== 0) { title = n; tx = nx; }
+                        return;
+                    }
+                    if (m && (m.role === 'legend-gradient' || m.role === 'legend-band' ||
+                            m.role === 'legend-symbol' || m.role === 'legend-label')) {
+                        if (n.bounds && !n.bounds.empty() && n.opacity !== 0) {
+                            restX1 = Math.min(restX1, nx + n.bounds.x1);
+                            restX2 = Math.max(restX2, nx + n.bounds.x2);
+                        }
+                        return;
+                    }
+                    var g = m && m.marktype === 'group';
+                    (n.items || []).forEach(function(c) { inspect(c, nx + (g ? n.x || 0 : 0)); });
+                })(node, x);
+                if (!title || (Array.isArray(title.text) && !active)) return;
+                var lines = [].concat(title.text), text = lines.join(' ');
+                if (!self._breakable(text)) return;
+                var x1 = tx + title.bounds.x1, x2 = tx + title.bounds.x2, w = x2 - x1;
+                if (!(w > 1)) return;
+                var restW = restX2 > restX1 ? restX2 - restX1 : 0;
+                var side = node.orient === 'left' || node.orient === 'right';
+                var past = x2 > right + 1 || (node.orient === 'left' && overhang > 1 && w > restW + 1);
+                if (!past) return;
+                var room = node.orient === 'left' ? Math.max(1, Math.min(right - x1, w - overhang)) :
+                    Math.max(1, right - x1);
+                // On a side legend, never wrap narrower than the rest of the
+                // legend unless the whole frame itself is narrower.
+                if (side && restW > 1) room = Math.max(room, Math.min(restW, right - left));
+                var chars = Math.max.apply(null, lines.map(function(l) { return String(l).length; }));
+                var at = Math.max(1, Math.floor(room * chars / w));
+                if (at < chars) {
+                    var wrapped = self._wrapTitle(text, at);
+                    if (Array.isArray(wrapped) && wrapped.join('\n') !== lines.join('\n')) {
+                        need = need ? Math.min(need, at) : at;
+                    }
+                }
+                return;
+            }
+            var group = mark && mark.marktype === 'group';
+            (node.items || []).forEach(function(child) { walk(child, x + (group ? node.x || 0 : 0)); });
+        })(view.scenegraph().root, left + origin[0]);
+        return need;
+    },
+
+    // The compile patch for the legendTitleBreak remedy: every breakable
+    // legend title longer than the remedy's line length is drawn on lines
+    // (_wrapTitle). A signal or authored array of lines stays as it is.
+    _legendTitleBreaksPatch: function(id, vg) {
+        var self = this, info = (self._computedWidths || {})[id];
+        var r = info && self._remedyFor(id, 'legendTitleBreak', info.budget);
+        if (!r) return;
+        (function walk(g) {
+            (g.legends || []).forEach(function(L) {
+                if (self._breakable(L.title)) L.title = self._wrapTitle(L.title, r.at);
+            });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
         })(vg);
     },
 
@@ -6127,6 +6212,7 @@ window.AoV = window.AoV || {
             self._labelBreaksPatch(id, vg);
             self._legendFramePatch(id, vg);
             self._titleBreaksPatch(id, vg);
+            self._legendTitleBreaksPatch(id, vg);
             var zoom = self._mapZooms[id];
             if (zoom) (vg.signals || []).forEach(function(s) { if (s.name === self._AOV_ZOOM) s.value = zoom; });
             var live = self._liveRows[id] || {}, specRows = image ? {} : (self._specRows[id] = {});
