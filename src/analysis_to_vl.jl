@@ -252,22 +252,25 @@ function _estimate_unit_expr(words)
     from isa Real || throw(ArgumentError("config.locale.compact.from must be a number, such as 10000; got $(repr(from))"))
     "isFinite(" * s * ") && " * s * " >= " * _vl_json(from) * " && " * s * " < 1e15 ? (" * picks * ") : " * full
 end
-function _estimate_expr(point, lo, hi; bounds_only=false)
+function _estimate_expr(point, lo, hi; count_bounds=false)
     d = _datum_expr
     e, u = d(_ESTIMATE_PLACE), d(_ESTIMATE_UNIT)
     power, before, after = u * "[0]", u * "[1]", u * "[2]"
+    # Count quantiles can be fractional. Trim padding after rounding, as
+    # for the predictive median, without changing continuous estimates.
+    fmt = count_bounds ? "~f" : "f"
     # In full: rounded at the place, with its decimals.
     rounded(f) = "(" * e * " > 0 ? (" * d(f) * " < 0 ? -1 : 1) * round(abs(" * d(f) * ") / pow(10, " * e *
         ")) * pow(10, " * e * ") : " * d(f) * ")"
-    full(f) = "format(" * rounded(f) * ", ',.' + max(0, min(10, -" * e * ")) + 'f')"
+    full(f) = "format(" * rounded(f) * ", ',.' + max(0, min(10, -" * e * ")) + '$fmt')"
     # In the unit 10^power: the digits down to the place, the point moved.
     digits(f) = "(" * e * " > 0 ? round(abs(" * d(f) * ") / pow(10, " * e * ")) : round(abs(" * d(f) *
         ") * pow(10, -" * e * ")))"
     unit(f) = "format((" * d(f) * " < 0 ? -1 : 1) * " * digits(f) * " * pow(10, " * e * " - " * power *
-        "), ',.' + max(0, " * power * " - " * e * ") + 'f')"
+        "), ',.' + max(0, " * power * " - " * e * ") + '$fmt')"
     worded(f) = before * " + " * unit(f) * " + " * after
     sep = "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? ' – ' : '–')"
-    if bounds_only
+    if count_bounds
         return power * " > 0 ? " * unit(lo) * " + " * sep * " + " * worded(hi) *
             " : " * full(lo) * " + " * sep * " + " * full(hi)
     end
@@ -281,11 +284,11 @@ _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" =
 # First among the layer's transforms, in order: a coloured ribbon's group filter
 # stays last (the runtime finds it there, `_regroupRibbons`), and a facet merge's
 # `__src` filter goes in front.
-function _push_estimate!(layer::Dict, point, lo, hi; field=_ESTIMATE_FIELD, bounds_only=false)
+function _push_estimate!(layer::Dict, point, lo, hi; field=_ESTIMATE_FIELD, count_bounds=false)
     t = get(layer, "transform", nothing)
     calcs = Any[Dict{String,Any}("calculate" => expr, "as" => as) for (expr, as) in (
         (_estimate_place_expr(point, lo, hi), _ESTIMATE_PLACE), (_estimate_size_expr(point, lo, hi), _ESTIMATE_SIZE),
-        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi; bounds_only), field))]
+        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi; count_bounds), field))]
     t isa AbstractVector ? prepend!(t, calcs) : (layer["transform"] = calcs)
     layer
 end
@@ -784,7 +787,7 @@ function _histogram_hover(x_label, bands, labels, last_edge)
         "transform" => Any[Dict("calculate" => bin, "as" => "bin")])
     for (i, ((lo, hi), label)) in enumerate(zip(bands, labels))
         field = "__aov_interval_$i"
-        _push_estimate!(hover, "median", lo, hi; field, bounds_only=true)
+        _push_estimate!(hover, "median", lo, hi; field, count_bounds=true)
         push!(tips, _tooltip_entry(field, "nominal", label))
     end
     hover
