@@ -84,7 +84,7 @@ end
         mapping(:lon, :lat; color=:kind) * visual(Scatter)
     overlay = to_vegalite(plain + stations)
     @test isnothing(overlay["layer"][1]["encoding"]["stroke"]["legend"])
-    @test overlay["layer"][1]["encoding"]["color"]["legend"] isa Dict
+    @test !isnothing(get(overlay["layer"][1]["encoding"]["color"], "legend", "drawn"))
     @test stroke_of(plain * config(scales=scales(Color=(; colormap=:viridis))))["scale"] ==
         Dict{String,Any}("scheme" => "viridis")
     @test stroke_of(plain * config(scales=scales(Color=(; scale=log10))))["scale"] ==

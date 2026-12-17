@@ -131,6 +131,8 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
     # One x zoom across linked panels; every other zoomed axis is the panel's own.
     _name_panel_zooms!(top["vconcat"], linked ? ("x",) : ())
     isempty(config) || (top["config"] = config)
+    # Another panel's `config.legend` can lay a finished panel's colour bar across.
+    _fit_gradient_labels!(top)
     # One link group for the stack: a hovered mark of any panel announces its key.
     if !isempty(links)
         all(==(first(links)), links) || throw(ArgumentError(

@@ -90,6 +90,29 @@
         check(high[high.length - 1].text === highControl[highControl.length - 1].text || high.length < highControl.length,
             'high: the top label is the same tick, or Vega dropped it for overlap: ' + JSON.stringify(high));
 
+        // A spec without the fit, and a legend the runtime moved above a narrow
+        // plot: its gradient lies across only there, so lowering left it alone.
+        const bare = await whole('bare', 2);
+        check(bare[0].text === '−102.5 Tsd.' && bare[0].dx > 0, 'bare: the runtime fits the label: ' + JSON.stringify(bare[0]));
+        const sideOf = async id => {
+            let orient = null;
+            for (let i = 0; i < 100 && orient !== 'top'; i++) {
+                const view = await ready(id);
+                (function walk(item) {
+                    if (item.mark && item.mark.role === 'legend') orient = item.orient;
+                    (item.items || []).forEach(walk);
+                })(view.scenegraph().root);
+                await pause();
+            }
+            return orient;
+        };
+        check(await sideOf('moved') === 'top', 'moved: the legend must stand above the plot, or this test proves nothing');
+        check(await sideOf('moved-control') === 'top', 'moved-control: the legend must stand above the plot');
+        const moved = await whole('moved', 2);
+        check(moved[0].text === '−102.5 Tsd.' && moved[0].dx > 0, 'moved: the label is moved in: ' + JSON.stringify(moved[0]));
+        const movedControl = labelsOf(await ready('moved-control'));
+        check(movedControl[0].x1 < 0, 'moved-control: the unfitted label must be cut: ' + JSON.stringify(movedControl[0]));
+
         // Nothing to move: the same pixels, and the vertical gradient's labels stay.
         const same = async (a, b) => {
             await ready(a); await ready(b);
@@ -101,7 +124,7 @@
         await same('exact', 'exact-control');
         await same('vertical', 'vertical-control');
         labelsOf(await ready('vertical')).forEach(l =>
-            check(l.dx === 0 && l.align === 'left', 'vertical: a label must not move: ' + JSON.stringify(l)));
+            check(!l.dx && l.align === 'left', 'vertical: a label must not move: ' + JSON.stringify(l)));
         // A positive control for `same`: the fit does change a figure that hangs.
         check(canvasOf('low').toDataURL() !== canvasOf('low-control').toDataURL(), 'low: the fit should change the pixels');
 

@@ -41,16 +41,18 @@ using TestItemRunner
     fit = Dict{String,Any}("value" => Dict{String,Any}("expr" => AlgebraOfVega._GRADIENT_LABEL_DX))
 end
 
-@testitem "a continuous colour's legend fits its labels; every other legend is left alone" setup=[AoVLegendLabelFixtures] tags=[:regression, :translation, :geoshape] begin
-    plain = data(rows(1.0, 2.0)) * mapping(:k; color=:v) * geoshape(geo)
-    @test dx_of(to_vegalite(plain)["encoding"]["color"]) == fit
+@testitem "a continuous colour's legend laid across fits its labels; every other legend is left alone" setup=[AoVLegendLabelFixtures] tags=[:regression, :translation, :geoshape] begin
+    across = config(config=(; legend=(; orient="bottom")))
+    plain = data(rows(1.0, 2.0)) * mapping(:k; color=:v) * geoshape(geo) * across
+    # `interactive=false` too: `vsave` draws that form, which has no runtime to fit it.
+    @test all(i -> dx_of(to_vegalite(plain; interactive=i)["encoding"]["color"]) == fit, (true, false))
 
     # Every shape: a layer's own colour, an encoding facet, the facet operator.
     xy = (; x=[1.0, 2.0, 3.0], v=[1.0, 2.0, 3.0], p=["P", "Q", "P"])
-    layered = to_vegalite(data(xy) * mapping(:x, :x; color=:v) * (visual(Scatter) + visual(Lines)))
+    layered = to_vegalite(data(xy) * mapping(:x, :x; color=:v) * (visual(Scatter) + visual(Lines)) * across)
     @test all(l -> dx_of(l["encoding"]["color"]) == fit, layered["layer"])
-    @test dx_of(to_vegalite(data(xy) * mapping(:x, :x; color=:v, col=:p) * visual(Scatter))["encoding"]["color"]) == fit
-    facet = to_vegalite(data(xy) * mapping(:x, :x; color=:v, col=:p) * (visual(Scatter) + visual(Lines)))
+    @test dx_of(to_vegalite(data(xy) * mapping(:x, :x; color=:v, col=:p) * visual(Scatter) * across)["encoding"]["color"]) == fit
+    facet = to_vegalite(data(xy) * mapping(:x, :x; color=:v, col=:p) * (visual(Scatter) + visual(Lines)) * across)
     @test all(l -> dx_of(l["encoding"]["color"]) == fit, facet["spec"]["layer"])
 
     # A figure drawn through the picker, and the positional scales form.
@@ -59,18 +61,60 @@ end
     @test dx_of(to_vegalite(plain, scales(Color=(; colormap=:viridis)))["encoding"]["color"]) == fit
 
     # A categorical colour has a symbol legend, and no legend key appears on it.
-    @test !haskey(to_vegalite(data(rows(1.0, 2.0)) * mapping(:k; color=:g) * geoshape(geo))["encoding"]["color"], "legend")
+    @test !haskey(to_vegalite(data(rows(1.0, 2.0)) * mapping(:k; color=:g) * geoshape(geo) * across)["encoding"]["color"], "legend")
 
     # One colour bar: the fill's fits its labels, and a stroke that paints what the
     # fill paints draws none (`legend: null` stays).
-    both = to_vegalite(data(rows(1.0, 2.0)) * mapping(:k; color=:v, strokecolor=:v) * geoshape(geo))
+    both = to_vegalite(data(rows(1.0, 2.0)) * mapping(:k; color=:v, strokecolor=:v) * geoshape(geo) * across)
     @test dx_of(both["encoding"]["color"]) == fit
     @test haskey(both["encoding"]["stroke"], "legend") && isnothing(both["encoding"]["stroke"]["legend"])
 
     # A raw Vega-Lite Dict is the caller's spec.
     raw = Dict{String,Any}("mark" => "rect", "encoding" => Dict{String,Any}(
-        "color" => Dict{String,Any}("field" => "v", "type" => "quantitative")))
+        "color" => Dict{String,Any}("field" => "v", "type" => "quantitative")),
+        "config" => Dict{String,Any}("legend" => Dict{String,Any}("orient" => "bottom")))
     @test !haskey(to_vegalite(raw)["encoding"]["color"], "legend")
+
+    # A stack's panels share one config, so one panel's side lays the others' bars across.
+    heat = data((; a=["p", "q"], b=["r", "s"], v=[1.0, 2.0])) * mapping(:a, :b, :v) * visual(Heatmap)
+    points = data(xy) * mapping(:x, :x) * visual(Scatter)
+    stacked = to_vegalite(vconcat(heat, points * across; linkxaxes=:none))
+    @test stacked["config"]["legend"]["orient"] == "bottom"
+    @test dx_of(stacked["vconcat"][1]["encoding"]["color"]) == fit
+    @test !haskey(to_vegalite(vconcat(heat, points; linkxaxes=:none))["vconcat"][1]["encoding"]["color"], "legend")
+
+    # The runtime fits the legends it lays across itself by the same expression.
+    runtime = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "aov-runtime.js"), String)
+    @test occursin("_GRADIENT_LABEL_DX: \"" * AlgebraOfVega._GRADIENT_LABEL_DX * "\"", runtime)
+end
+
+# An upright gradient's labels are never centred, so nothing can hang past its ends,
+# and a default figure carries no expression. Before, every continuous colour did, and
+# a host that takes data only refused the figure: a default heatmap could not be put
+# into a KB brief (snag `continuous-colou-3d1501d0`).
+@testitem "an upright colour bar carries no expression" setup=[AoVLegendLabelFixtures] tags=[:regression, :translation] begin
+    has_expr(x) = false
+    has_expr(v::AbstractVector) = any(has_expr, v)
+    has_expr(d::AbstractDict) = any(kv -> endswith(lowercase(string(kv.first)), "expr") || has_expr(kv.second), pairs(d))
+    cells = data((; predicted=["a", "b", "a", "b"], truth=["a", "a", "b", "b"], images=[3, 1, 0, 4])) *
+        mapping(:predicted, :truth, :images) * visual(Heatmap) * config(width="container")
+    xy = (; x=[1.0, 2.0, 3.0], v=[1.0, 2.0, 3.0], p=["P", "Q", "P"])
+    points = data(xy) * mapping(:x, :x; color=:v) * visual(Scatter)
+    for figure in (cells, points, data(xy) * mapping(:x, :x; color=:v, col=:p) * visual(Scatter),
+            data(xy) * mapping(:x, :x; color=:v) * (visual(Scatter) + visual(Lines)),
+            data(rows(1.0, 2.0)) * mapping(:k; color=:v, strokecolor=:v) * geoshape(geo))
+        @test !has_expr(to_vegalite(figure; interactive=false))
+    end
+    @test !haskey(to_vegalite(cells)["encoding"]["color"], "legend")
+
+    # Vega-Lite's rule for the direction: an authored one first, then the side.
+    laid(; legend=nothing, shared...) = has_expr(to_vegalite(points *
+        config(config=(; legend=(; shared...)), encoding=isnothing(legend) ? Dict() : Dict("color" => Dict("legend" => legend)))))
+    @test !laid(orient="left") && !laid(legend=Dict("orient" => "right"), orient="bottom")
+    @test !laid(orient="bottom", gradientDirection="vertical") && !laid(legend=Dict("direction" => "vertical"), orient="top")
+    @test laid(orient="top") && laid(orient=:bottom) && laid(legend=Dict("orient" => "top-left"))
+    @test laid(gradientDirection="horizontal") && laid(legend=Dict("direction" => "horizontal")) && laid(direction="horizontal")
+    @test laid(legend=Dict("orient" => Dict("signal" => "side")))     # not known to stand upright
 end
 
 @testitem "an authored legend keeps its keys, its dx and its off switch, and is not written into" setup=[AoVLegendLabelFixtures] tags=[:regression, :translation, :geoshape] begin
@@ -104,7 +148,7 @@ end
             framed = (; k=repeat(rows(0, 1).k, 2), v=[-3.3502 + 0.2002 * i / 4 for i in [0:4; 4:-1:0]],
                 year=[fill(2020, 5); fill(2021, 5)])
             dated = (; k=rows(0, 1).k, v=DateTime(2024, 1, 20) .+ Day.(0:40:160))
-            figures = Dict(
+            figures = Dict{String,Any}(
                 # The reported cases at the start of the domain, each with its control.
                 "low" => legend_map(-3.3502, -3.15; gl...),
                 "low-control" => legend_map(-3.3502, -3.15; legend=unfitted, gl...),
@@ -143,15 +187,26 @@ end
                 "vertical-control" => legend_map(-3.3502, -3.15; legend=unfitted, direction="vertical", gradientDirection="vertical"),
                 # Rows that arrive later get the same fit.
                 "update" => legend_map(1.0, 2.0; legend=labelled, gl...))
+            # A spec that carries no fit, as a KB brief's: the runtime adds it.
+            bare = to_vegalite(legend_map(-102510, -100100; legend=labelled, gl...); interactive=false)
+            delete!(bare["encoding"]["color"]["legend"], "encoding")
+            figures["bare"] = bare
+            # A legend beside the plot, which a narrow frame moves above it. Its ticks are
+            # set: on a bar this short Vega would label the two ends, which never hang.
+            side(; legend) = data(rows(-102510, -100100)) * mapping(:k; color=:v => "Wert") * geoshape(geo) *
+                config(height=70, encoding=Dict{String,Any}("color" => Dict{String,Any}("legend" =>
+                    merge(legend, Dict{String,Any}("values" => [-102500, -100200])))))
             # The far end: a figure fitted to a 277 px column with a 260 px gradient.
             narrow = Dict(
                 "high" => legend_map(2_000_000, 8_020_000; width=nothing, gl...),
                 "high-control" => legend_map(2_000_000, 8_020_000; width=nothing, legend=unfitted, gl...),
-                "picker" => legend_map(-3.3502, -3.15; width=nothing, gl...))
+                "picker" => legend_map(-3.3502, -3.15; width=nothing, gl...),
+                "moved" => side(legend=labelled),
+                "moved-control" => side(legend=compact_unfitted))
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "legend_labels.js"), String)
             plots = join(html(vdraw(figures[id]; id)) for id in keys(figures))
-            columns = join("<div style='width:277px'>" * html(id == "picker" ?
+            columns = join("<div style='width:$(startswith(id, "moved") ? 200 : 277)px'>" * html(id == "picker" ?
                 auto_remap_node(id, narrow[id]; dims=["g" => "Gruppe"], pinned=:detail) :
                 vdraw(narrow[id]; id)) * "</div>" for id in keys(narrow))
             update_rows = JSON.json([(; k="k$i", v=-102510 + 2410 * i / 4, g="a") for i in 0:4])
