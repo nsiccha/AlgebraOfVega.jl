@@ -1829,8 +1829,7 @@ window.AoV = window.AoV || {
                 self._computedWidths[id].width = width;
                 applying = true;
                 passes++;
-                sigs.forEach(function(sig) { view.signal(sig, width); });
-                pending = view.resize().runAsync().then(function() {
+                pending = self._runWidth(view, sigs, width).then(function() {
                     applying = false;
                     if (!live()) return;
                     self._keepDrawingSize(self._elOf(id));
@@ -1861,12 +1860,139 @@ window.AoV = window.AoV || {
         if (!info || !corr || corr.width === undefined || corr.regime !== info.regime) return null;
         // A plot with an aspect changes its height with its width.
         if (this._aspectRatio(id, (this._cur[id] || {}).spec)) return null;
-        var sig = {top: 'width', facet: 'child_width', inner: 'child_width', encfacet: 'child_width'}[info.kind];
-        var sigs = sig ? [sig] : this._panelWidthSignals((this._results[id] || {}).vgSpec);
+        var sigs = this._widthSignalNames(info.kind, (this._results[id] || {}).vgSpec);
         if (!sigs || !sigs.length) return null;
         try {
             return sigs.every(function(s) { return typeof view.signal(s) === 'number'; }) ? sigs : null;
         } catch (e) { return null; }
+    },
+
+    // The names those signals have in a compiled spec of this kind.
+    _widthSignalNames: function(kind, vgSpec) {
+        var sig = {top: 'width', facet: 'child_width', inner: 'child_width', encfacet: 'child_width'}[kind];
+        return sig ? [sig] : this._panelWidthSignals(vgSpec);
+    },
+
+    // Runs a mounted view at another plot width, the whole of an in-place fit
+    // correction. Vega encodes every mark again for it, and most of that time
+    // went into each row's tooltip and aria description, texts no width
+    // changes: a three-panel stack of 17,000 rows took 65 ms, and 24 ms with
+    // its texts kept (snag in-place-width-c-ef30b93b). So the marks
+    // _keepTextsPatch found keep theirs (`aovKept`) while this pulse runs.
+    // Vega evaluates the pulse inside the `runAsync` call once no other run is
+    // under way, so this waits for one as `runAsync` does, and `_widthOnly`
+    // names the view for that call alone. A pulse that starts later still,
+    // behind a pending load, finds it cleared and encodes everything, and so
+    // does one that carries a change somebody else queued.
+    _widthOnly: null,
+    _runWidth: function(view, sigs, width) {
+        if (view._running) {
+            var self = this, next = function() { return self._runWidth(view, sigs, width); };
+            return view._running.then(next, next);
+        }
+        var queued = view._touched;
+        this._widthOnly = queued && queued.length === 0 ? view : null;
+        try {
+            sigs.forEach(function(sig) { view.signal(sig, width); });
+            return view.resize().runAsync();
+        } finally {
+            this._widthOnly = null;
+        }
+    },
+
+    // The compile patch for _runWidth: a data mark's tooltip and description
+    // stay as they are in a pulse that only changes the plot width. Only
+    // texts read from the mark's own row through _ROW_FUNCTIONS are kept,
+    // and none of them where a row is itself computed from the width
+    // (_rowsReadWidth) or is another mark's item.
+    _keepTextsPatch: function(id, vg) {
+        var self = this, info = (self._computedWidths || {})[id];
+        var sigs = info && self._widthSignalNames(info.kind, vg);
+        if (!sigs || !sigs.length || typeof vega === 'undefined' || !vega.expressionFunction ||
+            !vega.parseExpression || self._rowsReadWidth(vg, sigs)) return;
+        if (!self._keptRegistered) {
+            vega.expressionFunction('aovKept', function(item, channel) {
+                return self._widthOnly !== null && self._widthOnly === this.context.dataflow && item[channel] !== undefined;
+            });
+            self._keptRegistered = true;
+        }
+        (function walk(group, outer) {
+            var rows = Object.create(outer);
+            if (group.from && group.from.facet) rows[group.from.facet.name] = true;
+            (group.data || []).forEach(function(d) { rows[d.name] = true; });
+            (group.marks || []).forEach(function(m) {
+                if (m.type === 'group') { walk(m, rows); return; }
+                var update = m.encode && m.encode.update;
+                if (!update || (m.from && m.from.data && !rows[m.from.data])) return;
+                ['tooltip', 'description'].forEach(function(channel) {
+                    var rules = [].concat(update[channel] || []);
+                    // A text with no expression costs nothing to set again.
+                    if (!rules.some(function(r) { return r.signal !== undefined; })) return;
+                    if (!rules.every(function(r) {
+                        return (r.test === undefined || self._readsRowOnly(r.test)) &&
+                            (r.signal !== undefined ? self._readsRowOnly(r.signal) : r.value !== undefined);
+                    })) return;
+                    update[channel] = [{test: "aovKept(item, '" + channel + "')", signal: 'item.' + channel}].concat(rules);
+                });
+            });
+        })(vg, Object.create(null));
+    },
+
+    // Whether a Vega expression reads nothing but `datum`: no signal, scale,
+    // dataset or item, and no function whose result can change between runs,
+    // as `datetime()` without arguments, the current time, does.
+    _ROW_FUNCTIONS: ('isArray isBoolean isDate isDefined isFinite isNaN isNumber isObject isString isValid ' +
+        'toBoolean toDate toNumber toString format timeFormat utcFormat timeUnitSpecifier ' +
+        'if length join indexof lastindexof slice reverse lower upper pad trim truncate replace split substring parseFloat parseInt ' +
+        'abs ceil floor round max min pow sqrt exp log clamp ' +
+        'datetime utc date day hours minutes month quarter seconds milliseconds time week dayofyear year ' +
+        'utcdate utcday utchours utcminutes utcmonth utcquarter utcseconds utcmilliseconds utcweek utcdayofyear utcyear').split(' '),
+    _ROW_CONSTANTS: ['datum', 'NaN', 'E', 'LN2', 'LN10', 'LOG2E', 'LOG10E', 'PI', 'SQRT1_2', 'SQRT2', 'MAX_VALUE', 'MIN_VALUE'],
+    _readsRowOnly: function(expr) {
+        var self = this;
+        var ok = function(node) {
+            if (!node || typeof node !== 'object') return true;
+            if (Array.isArray(node)) return node.every(ok);
+            switch (node.type) {
+                case 'Literal': return true;
+                case 'Identifier': return self._ROW_CONSTANTS.indexOf(node.name) !== -1;
+                case 'MemberExpression': return ok(node.object) && (!node.computed || ok(node.property));
+                case 'CallExpression':
+                    return node.callee.type === 'Identifier' && self._ROW_FUNCTIONS.indexOf(node.callee.name) !== -1 &&
+                        node.arguments.length > 0 && ok(node.arguments);
+                case 'ObjectExpression': return node.properties.every(function(p) { return ok(p.value); });
+                case 'ArrayExpression': return ok(node.elements);
+                case 'UnaryExpression': return ok(node.argument);
+                case 'BinaryExpression': case 'LogicalExpression': return ok(node.left) && ok(node.right);
+                case 'ConditionalExpression': return ok(node.test) && ok(node.consequent) && ok(node.alternate);
+                default: return false;
+            }
+        };
+        try { return ok(vega.parseExpression(expr)); } catch (e) { return false; }
+    },
+
+    // Whether a dataset of the compiled spec is computed from one of the
+    // width signals, directly, through another signal or through a scale.
+    // It matches words, so a field that shares such a name also counts.
+    _rowsReadWidth: function(vg, sigs) {
+        var reads = Object.create(null), signals = [], transforms = [];
+        sigs.concat('scale', 'invert', 'range', 'bandwidth', 'bandspace', 'gradient', 'copy', 'item', 'group',
+            'containerSize', 'windowSize').forEach(function(n) { reads[n] = true; });
+        (function walk(g) {
+            (g.signals || []).forEach(function(s) {
+                signals.push([s.name, JSON.stringify([s.init, s.update, s.on]).match(/[A-Za-z_$][\w$]*/g) || []]);
+            });
+            (g.data || []).forEach(function(d) { if (d.transform) transforms.push(d.transform); });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
+        })(vg);
+        var known = function(w) { return reads[w]; };
+        for (var more = true; more;) {
+            more = false;
+            signals.forEach(function(s) {
+                if (!reads[s[0]] && s[1].some(known)) more = reads[s[0]] = true;
+            });
+        }
+        return transforms.some(function(t) { return (JSON.stringify(t).match(/[A-Za-z_$][\w$]*/g) || []).some(known); });
     },
 
     // The signals a composition's panels read their width from, one per
@@ -6230,6 +6356,8 @@ window.AoV = window.AoV || {
                 var empty = self._emptyLegends(vg);
                 vg.legends = (vg.legends || []).filter(function(L) { return empty.indexOf(L) === -1; });
             }
+            // Last, so it reads the texts every patch above left.
+            if (!image) self._keepTextsPatch(id, vg);
             return vg;
         }});
     },
