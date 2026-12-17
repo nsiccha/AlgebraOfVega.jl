@@ -834,7 +834,9 @@ end
 # these legends after the mapped scales' ones. In a faceted figure that would
 # repeat the legend in every panel, so there the labels of a channel share one
 # legend, its symbols drawn like the first label's mark (Vega-Lite drops a
-# legend's per-entry `encode`), each with its own dash or opacity. A text layer has no entry. A channel a
+# legend's per-entry `encode`), each with its own dash or opacity. Above or below
+# the plot these legends stand side by side, so their rows are made equally tall
+# (`_even_label_entries!`). A text layer has no entry. A channel a
 # mapping already uses (a `linestyle` or `opacity` mapping) is left to it, with a
 # warning. The units are tagged by `_apply_layer_labels!`; the runtime's readout
 # names their series by the tag.
@@ -861,6 +863,7 @@ function _apply_label_legends!(spec::Dict)
         cur = get(carriers, label, nothing)
         (isnothing(cur) || rank < cur[1]) && (carriers[label] = (rank, u, above, faceted))
     end
+    entries = Tuple{Dict{String,Any},Any}[]
     for ch in ("strokeDash", "opacity"), faceted in (false, true)
         group = [l for l in order if (carriers[l][1] == 2) == (ch == "opacity") && carriers[l][4] == faceted]
         isempty(group) && continue
@@ -874,6 +877,7 @@ function _apply_label_legends!(spec::Dict)
             # Faceted: one shared legend (domain every label), drawn like the first mark.
             enc = faceted ? _label_encoding(l, ch, marks[1], group, marks) : _label_encoding(l, ch, marks[i], [l], marks[i:i])
             get!(u, "encoding", Dict{String,Any}())[ch] = enc
+            push!(entries, (enc["legend"], faceted ? marks[1] : marks[i]))
             faceted && continue
             for node in carriers[l][3]
                 resolve = get!(node, "resolve", Dict{String,Any}())
@@ -882,7 +886,22 @@ function _apply_label_legends!(spec::Dict)
             end
         end
     end
+    _even_label_entries!(entries)
     spec
+end
+# The label entries of a figure, `(legend, mark)` each, drawn as one row of
+# entries: the line symbols as long as the longest, as AoG's patches are equally
+# large, and every row as tall as the tallest. Each entry is a legend of its own,
+# and Vega centres it on its own row, so beside a dashed line's 23 px row a solid
+# line's 12 px one stood 5.5 px higher (snag `top-legend-dashe-4ae461db`).
+function _even_label_entries!(entries)
+    strokes = [l for (l, _) in entries if get(l, "symbolType", nothing) == "stroke"]
+    long = maximum((l["symbolSize"] for l in strokes if haskey(l, "symbolSize")); init=0)
+    long > 0 && foreach(l -> l["symbolSize"] = long, strokes)
+    rows = [_legend_row(get(l, "symbolType", nothing) == "stroke" ? 100 : get(l, "symbolSize", 100),
+        get(_mark_dict(m), "strokeWidth", nothing)) for (l, m) in entries]
+    (allequal(rows) && !any(haskey(l, "clipHeight") for (l, _) in entries)) && return
+    foreach(((l, _),) -> l["clipHeight"] = maximum(rows), entries)
 end
 # Which unit of a label's layers carries its entry: a line or rule, else a
 # point, else a filled mark.
@@ -914,15 +933,23 @@ end
 const _STROKE_MARKS = ("line", "rule", "trail")
 # Legend keys that draw a symbol like the stroke mark `m`: its width, and room
 # for its dash. A stroke symbol is √size px long: long enough for its dash to
-# show (`:dash` is 21 px; Vega-Lite's 10 px showed one dash).
+# show (`:dash` is 21 px; Vega-Lite's 10 px showed one dash). Vega makes a
+# legend's row as tall as √size too, but a line is only as tall as its width, so
+# `clipHeight` gives the long symbol the row of a solid line.
 function _stroke_symbol!(legend, m)
     legend["symbolType"] = "stroke"
     sw = get(m, "strokeWidth", nothing)
     sw isa Real && (legend["symbolStrokeWidth"] = sw)
     d = _stroke_dash(m)
-    isnothing(d) || (legend["symbolSize"] = min(900, round(Int, max(10, 1.75 * sum(d))^2)))
+    if !isnothing(d)
+        legend["symbolSize"] = min(900, round(Int, max(10, 1.75 * sum(d))^2))
+        legend["clipHeight"] = _legend_row(100, sw)
+    end
     legend
 end
+# The height of the legend row Vega gives a symbol of area `size` (default 100)
+# drawn with a stroke `sw` wide (default 1.5): the symbol's, at least the label's.
+_legend_row(size, sw) = max(_type_default("legend", "labelFontSize"), ceil(Int, sqrt(size) + (sw isa Real ? max(sw, 1.5) : 1.5)))
 _stroke_dash(m) = (d = get(m, "strokeDash", nothing);
     d isa AbstractVector && all(x -> x isa Real, d) && sum(d) > 0 ? d : nothing)
 
@@ -964,8 +991,10 @@ function _apply_legend_swatches!(spec::Dict)
             color = Dict{String,Any}(i.encoding["color"])
             legend = get(color, "legend", nothing)
             legend = legend isa AbstractDict ? Dict{String,Any}(legend) : Dict{String,Any}()
+            # The look's row height suits its own symbol and would cut a taller one.
+            own = haskey(legend, "symbolType") || haskey(legend, "symbolSize")
             for (k, v) in look
-                haskey(legend, k) || (legend[k] = deepcopy(v))
+                haskey(legend, k) || k == "clipHeight" && own || (legend[k] = deepcopy(v))
             end
             color["legend"] = legend
             enc = Dict{String,Any}(something(_as_dict(get(i.unit, "encoding", nothing)), Dict{String,Any}()))
