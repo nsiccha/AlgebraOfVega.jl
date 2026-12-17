@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.167
+
+- **A figure with an upright colour bar, the default, carries no expression for
+  its labels.** `to_vegalite` writes `legend.encoding.labels.dx` only where the
+  bar lies across (a legend above or below the plot, in a corner, or with a
+  horizontal direction), because only there can a label hang past the bar's
+  end. A default heatmap or continuously coloured scatter lowered with
+  `interactive=false` is now plain data, so hosts that refuse expressions
+  accept it. Exports and pages keep whole labels. Where a narrow page moves an
+  upright bar above the plot, the browser runtime fits its labels, also for a
+  spec that carries no `dx`.
+
 ## 0.2.166
 
 - **Show histogram bins and counts in the shared readout beside overlaid curves.**

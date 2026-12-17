@@ -3754,6 +3754,7 @@ const _GRADIENT_LABEL_HALF = "0.27 * item.fontSize * length('' + item.text)"
 # How far to move a centred label along its gradient so that it lies within it:
 # `item.x` is `datum.perc` of the gradient's length, so `item.x * (1 - perc) / perc`
 # is the distance to the far end.
+# LOCKSTEP: `_GRADIENT_LABEL_DX` in vendor/aov-runtime.js.
 const _GRADIENT_LABEL_DX = "item.align === 'center' ? clamp(0, $_GRADIENT_LABEL_HALF - item.x, " *
     "item.x * (1 - datum.perc) / datum.perc - $_GRADIENT_LABEL_HALF) : 0"
 const _COLOUR_LEGEND_CHANNELS = ("color", "fill", "stroke")
@@ -3768,12 +3769,23 @@ estimated width fits gets 0.
 
 The expression reads the label's own position, text and font size, because lowering knows
 none of them: the default `gradientLength` is the signal `clamp(width, 100, 200)`, and a
-legend's text can be any `labelExpr`. A vertical gradient or a symbol legend needs no case
-here: its labels are never centred. No `config.legend` key reaches a label's position, so
+legend's text can be any `labelExpr`. No `config.legend` key reaches a label's position, so
 this sits on each encoding. An authored `dx` is kept, and `legend: null` stays
-(snag `horizontal-gradi-806cacbf`)."""
+(snag `horizontal-gradi-806cacbf`).
+
+A vertical gradient, the default, never centres a label, so its legend gets no `dx` and a
+default figure carries no expression: a host that takes data only, such as the KB's
+`kb-aov/v1` briefs, draws it as lowered (snag `continuous-colou-3d1501d0`). Where the
+runtime lays a legend across by itself, above the plot of a narrow page, it adds the same
+`dx` (`_gradientLabelsPatch`, vendor/aov-runtime.js)."""
 _fit_gradient_labels!(spec) = spec
 function _fit_gradient_labels!(spec::Dict)
+    config = _as_dict(get(spec, "config", nothing))
+    shared = isnothing(config) ? nothing : _as_dict(get(config, "legend", nothing))
+    _fit_gradient_labels!(spec, something(shared, Dict{String,Any}()))
+end
+_fit_gradient_labels!(spec, ::Dict) = spec
+function _fit_gradient_labels!(spec::Dict, shared::Dict)
     enc = _as_dict(get(spec, "encoding", nothing))
     if !isnothing(enc)
         for channel in _COLOUR_LEGEND_CHANNELS
@@ -3781,6 +3793,7 @@ function _fit_gradient_labels!(spec::Dict)
             (isnothing(def) || _color_kind(def) !== :continuous) && continue
             legend = get(def, "legend", Dict{String,Any}())
             legend isa Dict || continue     # `legend: null` draws none
+            _gradient_may_lie_across(legend, shared) || continue
             guides = get(legend, "encoding", Dict{String,Any}())
             labels = get(guides, "labels", Dict{String,Any}())
             haskey(labels, "dx") && continue
@@ -3791,10 +3804,23 @@ function _fit_gradient_labels!(spec::Dict)
     end
     for key in ("layer", "hconcat", "vconcat", "concat")
         children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(_fit_gradient_labels!, children)
+        children isa AbstractVector && foreach(c -> _fit_gradient_labels!(c, shared), children)
     end
-    _fit_gradient_labels!(get(spec, "spec", nothing))
+    _fit_gradient_labels!(get(spec, "spec", nothing), shared)
     spec
+end
+
+# Whether a gradient with this `legend` lies across, under the figure's `config.legend`
+# (`shared`): Vega-Lite's rule (`getDirection`), an authored direction first, then the side
+# it stands on, then the direction Vega itself reads from the config. Only a gradient known
+# to stand upright is ruled out, so a direction or side that is a signal may lie across.
+function _gradient_may_lie_across(legend::Dict, shared::Dict)
+    for direction in (get(legend, "direction", nothing), get(shared, "gradientDirection", nothing))
+        isnothing(direction) || return string(direction) != "vertical"
+    end
+    side = something(get(legend, "orient", nothing), get(shared, "orient", nothing), "right")
+    string(side) in ("left", "right", "none") || return true
+    string(something(get(shared, "direction", nothing), "vertical")) != "vertical"
 end
 
 # The width of a heatmap cell's own-colour stroke, in px: the narrowest that
