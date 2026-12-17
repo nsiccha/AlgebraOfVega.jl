@@ -187,8 +187,10 @@ end
 # 2.9999999999999996).
 #
 # Where no width sets the digits, a number keeps three significant digits and
-# every whole unit, without trailing zeros (`_short_expr`: `12.3`, `1,235`), as
-# HTMXObjects' `_DEFAULT_DIGITS` from 0.1.297 on. That is each of the three
+# every whole unit (`_short_expr`: `12.3`, `1,235`), as HTMXObjects'
+# `_DEFAULT_DIGITS` from 0.1.297 on. A number the rounding changed keeps its
+# zeros, 1.0004 is `1.00`; one that three digits state exactly stays short,
+# `7`, `12.5` (HTMXObjects from 0.1.300 on). That is each of the three
 # numbers of an interval of zero width, `65.9 (65.9–65.9)`, also one that is only
 # rounding error (at most 10⁻¹² of its bounds), and an estimate without both
 # bounds.
@@ -228,7 +230,14 @@ end
 # units in the last place more make a decimal half round up, as it does in a
 # table. A half of a whole number is exact, and from 10¹⁵ up there are no more
 # digits to keep.
-_short_expr(x) = "(abs($x) >= 100 && abs($x) < 1e15 ? format($x, ',.0f') : format($x * 1.000000000000001, ',.3~r'))"
+# `r` writes every zero, `~r` none. Only a number that three digits state exactly
+# drops them: the one that reads the same at twelve, what is left beyond them
+# being rounding error (0.1 + 0.2 is `0.3`; HTMXObjects' `_NOISE_DIGITS`).
+function _short_expr(x)
+    y = "$x * 1.000000000000001"
+    "(abs($x) >= 100 && abs($x) < 1e15 ? format($x, ',.0f') : " *
+        "format($y, format($y, '.12~r') == format($y, '.3~r') ? ',.3~r' : ',.3r'))"
+end
 # The place: with both bounds, the width's decade less one, or where the width
 # sets none, the third digit of the largest number; without them, the
 # place HTMXObjects' compact rounding (`_compact_round(v, ::_CompactDigits, u)`)

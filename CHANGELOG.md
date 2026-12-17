@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.169
+
+- **A hover estimate that rounding changed keeps its zeros** where no interval
+  width sets its digits, as HTMXObjects' `format_interval` does from 0.1.300
+  on: 1.0004 reads `1.00` (before, `1`), 0.4096 reads `0.410` (before, `0.41`),
+  and at zero width 999,700 reads `1.00M (1.00–1.00M)`. A number that three
+  digits state exactly stays short, `7`, `0.1`, `12.5`, so `1` now means one
+  and `1.00` about one. An estimate without bounds from 10,000 on is unchanged,
+  `22k`, and so is every interval with a width.
+
 ## 0.2.168
 
 - **A hover writes an estimate without bounds at three significant digits,** as
