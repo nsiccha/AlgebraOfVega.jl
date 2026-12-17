@@ -59,6 +59,11 @@ end
     line = only(u for u in units(to_vegalite(comp)) if AlgebraOfVega._mark_type(u["mark"]) == "line")
     @test all(u -> looks_like_line(legend(u); width=3) && legend(u)["symbolDash"] == line["mark"]["strokeDash"] &&
         legend(u)["symbolSize"] > 100, cs)
+    # The long dashed symbol keeps a line's row (12 px, 13 at this width), not one
+    # as tall as it is long; a symbol the figure sets is not cut by that row.
+    @test all(u -> legend(u)["clipHeight"] == 13 && u["_aovSwatch"]["clipHeight"] == 13, cs)
+    sized = comp * config(encoding=Dict("color" => Dict("legend" => Dict("symbolType" => "circle", "symbolSize" => 400))))
+    @test all(u -> legend(u)["symbolSize"] == 400 && !haskey(legend(u), "clipHeight"), coloured(to_vegalite(sized)))
     # A key the figure sets on the legend wins over the look.
     own = d * mapping(:t, :q50; color=:g) * lineribbon(; bands) *
         config(encoding=Dict("color" => Dict("legend" => Dict("symbolOpacity" => 0.5, "orient" => "bottom"))))

@@ -70,6 +70,39 @@ using TestItemRunner
     @test isnothing(carrier(sv["layer"][2], "strokeDash"))
 end
 
+# Each label's entry is a legend of its own, and Vega centres an entry on its own
+# row: a dashed line's symbol, 21 px long so its dash shows, made that row 23 px
+# tall beside 12 px ones, so above the plot it stood 5.5 px lower (snag
+# `top-legend-dashe-4ae461db`).
+@testitem "label entries share one row height and line length" tags=[:labels, :regression] begin
+    using AlgebraOfVega
+    t = collect(1.0:5)
+    d = data((; t, y=[1.0, 2, 1.5, 3, 2.5])) * mapping(:t, :y)
+    solid = d * visual(Lines; linewidth=2, label="Solid")
+    dash = d * visual(Lines; linewidth=2, linestyle=:dash, label="Dashed")
+    dot = d * visual(Lines; linewidth=2, linestyle=:dot, label="Dotted")
+    obs = d * visual(Scatter; markersize=6, label="Observed")
+    big = d * visual(Scatter; markersize=20, label="Large")
+    win = data((; a=[2.0], b=[3.0])) * mapping(:a, :b) * visual(VSpan; alpha=0.1, label="Window")
+    legends(spec) = [e["legend"] for l in to_vegalite(spec)["layer"] for (ch, e) in l["encoding"]
+        if ch in ("strokeDash", "opacity") && haskey(e, "datum")]
+
+    # A dash makes its symbol longer, not its row taller; the other lines' symbols
+    # are as long, and every entry has the same row.
+    ls = legends(dash + dot + solid + obs + win)
+    @test length(ls) == 5 && all(l -> l["clipHeight"] == 12, ls)
+    strokes = [l for l in ls if get(l, "symbolType", nothing) == "stroke"]
+    @test length(strokes) == 3 && all(l -> l["symbolSize"] == 441, strokes)
+    # A row is at least as tall as the tallest symbol, which it would cut otherwise.
+    ls = legends(dash + big)
+    @test ls[2]["symbolSize"] == 200 && all(l -> l["clipHeight"] == 16, ls)  # √200 + 1.5
+    wide = d * visual(Lines; linewidth=9, linestyle=:dash, label="Wide")
+    @test all(l -> l["clipHeight"] == 19, legends(wide + solid))
+    # Entries whose rows are equal already stay as Vega-Lite draws them.
+    @test all(l -> !haskey(l, "clipHeight"), legends(solid + obs))
+    @test all(l -> !haskey(l, "symbolSize"), legends(solid + d * visual(Lines; linewidth=2, label="Other")))
+end
+
 @testitem "label legends and readout names in the browser" tags=[:labels, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
@@ -86,7 +119,11 @@ end
             win = data((; a=[8.0], b=[12.0])) * mapping(:a, :b) * visual(VSpan; color=:ink, alpha=0.06, label="Forecast window")
             fc = data((; t=repeat(t, 2), y=vcat(0.4 .* t .+ 0.5, 0.45 .* t .+ 0.7), g=repeat(["A", "B"], inner=12))) *
                 mapping(:t => "Time", :y => "Level"; color=:g => "Scenario") * visual(Lines)
+            fit = data((; t, y=0.4 .* t .+ 0.6)) * mapping(:t => "Time", :y => "Level") * visual(Lines; linewidth=2, label="Fitted")
+            large = data((; t, y=0.4 .* t .+ 0.6)) * mapping(:t => "Time", :y => "Level") * visual(Scatter; markersize=20, label="Large")
             page = [vdraw((win + ref + fc + obs) * config(width=600, height=220); id="ll-fig"),
+                vdraw((ref + fit + obs) * config(width=600, height=160, config=(; legend=(; orient="top"))); id="ll-top"),
+                vdraw((ref + fit + large) * config(width=600, height=160, config=(; legend=(; orient="top"))); id="ll-top-large"),
                 auto_remap_node("ll-picker", (fc + ref + obs) * config(width=600, height=200); dims=["g" => "Scenario"])]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = """
@@ -107,6 +144,28 @@ end
                     return legends;
                 };
                 out.legends = legendsOf(view);
+                // Where each entry's symbol and label are drawn, from the top of the figure.
+                const entriesOf = v => {
+                    const entries = {};
+                    (function walk(it, y) {
+                        const m = it.mark || {};
+                        if ((m.role === 'legend-symbol' || m.role === 'legend-label') && it.datum) {
+                            const e = entries[it.datum.value] = entries[it.datum.value] || {};
+                            if (m.role === 'legend-label') e.label = y + it.y;
+                            else Object.assign(e, {symbol: y + it.y, size: it.size, row: m.clip ? m.group.height : null,
+                                // As drawn: its bounds also count room for mitred corners.
+                                drawn: it.strokeWidth + (it.shape === 'stroke' ? 0 : Math.sqrt(it.size))});
+                        }
+                        const dy = m.marktype === 'group' ? it.y || 0 : 0;
+                        (it.items || []).forEach(c => walk(c, y + dy));
+                    })(v.scenegraph().root, 0);
+                    return entries;
+                };
+                out.entries = {};
+                for (const id of ['ll-top', 'll-top-large']) {
+                    for (let i = 0; i < 500 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await pause();
+                    out.entries[id] = entriesOf(AoV.views[id]);
+                }
                 // The channel picker re-lowers in the browser: the entries stay.
                 for (let i = 0; i < 500 && !(AoV.views['ll-picker'] && !AoV._inFlight['ll-picker']); i++) await pause();
                 const before = AoV.views['ll-picker'];
@@ -144,6 +203,16 @@ end
                 @test filter(!startswith("#"), r["legends"]) == ["A", "B", "Forecast window", "Reference", "Observed"]
                 @test filter(startswith("#"), r["legends"]) == ["#Scenario"]  # the label legends are untitled
                 @test r["picked"] == ["Reference", "Observed"]
+                # Above the plot the entries stand on one line, symbols and labels, and
+                # no symbol is cut by its row.
+                for (id, names) in ("ll-top" => ["Reference", "Fitted", "Observed"], "ll-top-large" => ["Reference", "Fitted", "Large"])
+                    e = r["entries"][id]
+                    @test sort(collect(keys(e))) == sort(names)
+                    ys = [e[n][k] for n in names for k in ("symbol", "label")]
+                    @test maximum(ys) - minimum(ys) < 0.5
+                    @test e["Reference"]["size"] == e["Fitted"]["size"] == 441
+                    @test all(n -> e[n]["drawn"] <= e[n]["row"], names)
+                end
                 rows = something(r["readout"], String[])
                 @test any(startswith("Reference: "), rows) && any(startswith("Observed: 4.1"), rows)
                 @test !any(startswith("Level"), rows)

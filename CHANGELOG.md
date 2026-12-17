@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.170
+
+- **Legend entries of `visual(...; label=…)` stand on one line above or below
+  the plot,** whatever their marks. Before, a dashed line's entry stood about
+  5.5 px lower than a solid line's or a point's, because its symbol is drawn
+  longer to show the dash and Vega made its row as tall as the symbol is long.
+  Now every entry has the same row height, set by the tallest symbol, and the
+  line symbols of one figure are equally long. Beside the plot, a dashed
+  entry's row is therefore as tall as the others, about 11 px less than before.
+  A mapped colour legend drawn with dashed lines gets the same shorter rows.
+  Legends whose entries already had equal rows are unchanged.
+
 ## 0.2.169
 
 - **A hover estimate that rounding changed keeps its zeros** where no interval
