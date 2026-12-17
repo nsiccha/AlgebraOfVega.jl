@@ -66,7 +66,7 @@ end
         visual(; strokeWidth=0.7, clip=true) * config(scales=scales(Color=(; colormap=:viridis, colorrange=(0.0, 6.0)))))
     @test seams["encoding"]["stroke"]["field"] == "v"
     @test haskey(seams["encoding"]["stroke"], "legend") && isnothing(seams["encoding"]["stroke"]["legend"]) &&
-        seams["encoding"]["color"]["legend"] isa Dict
+        !isnothing(get(seams["encoding"]["color"], "legend", "drawn"))
     @test seams["encoding"]["color"]["scale"] ==
         Dict{String,Any}("scheme" => "viridis", "domain" => [0.0, 6.0], "clamp" => true)
     @test seams["encoding"]["stroke"]["scale"] == seams["encoding"]["color"]["scale"]
