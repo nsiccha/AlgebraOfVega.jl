@@ -513,6 +513,32 @@ window.AoV = window.AoV || {
         });
     },
 
+    // The compile patch that keeps the labels of a horizontal gradient within
+    // it. Vega centres each on its value and makes no room for what hangs
+    // past the gradient's start, so the canvas cut the outer digits and the
+    // legend stated a false number (snag horizontal-gradi-806cacbf). A spec
+    // carries this `dx` only for a legend it lays across itself
+    // (`_fit_gradient_labels!`, src/to_vegalite.jl). The legends this runtime
+    // lays across (_withTopLegends), and those of a spec without it, get it
+    // here. An authored `dx` stays; a symbol legend's labels have no `perc`.
+    // LOCKSTEP: `_GRADIENT_LABEL_DX` in src/to_vegalite.jl.
+    _GRADIENT_LABEL_DX: "item.align === 'center' ? clamp(0, 0.27 * item.fontSize * length('' + item.text) - item.x, item.x * (1 - datum.perc) / datum.perc - 0.27 * item.fontSize * length('' + item.text)) : 0",
+    _gradientLabelsPatch: function(vg) {
+        var fit = {signal: 'isNumber(datum.perc) ? (' + this._GRADIENT_LABEL_DX + ') : 0'};
+        var cfg = (vg.config && vg.config.legend) || {};
+        (function walk(g) {
+            (g.legends || []).forEach(function(L) {
+                if ((L.direction || cfg.direction) !== 'horizontal') return;
+                var encode = L.encode || {}, labels = encode.labels || {};
+                if ((labels.enter && labels.enter.dx !== undefined) ||
+                    (labels.update && labels.update.dx !== undefined)) return;
+                L.encode = Object.assign({}, encode, {labels: Object.assign({}, labels,
+                    {update: Object.assign({}, labels.update, {dx: fit})})});
+            });
+            (g.marks || []).forEach(walk);
+        })(vg);
+    },
+
     // Each top or bottom symbol legend of `view` as drawn, in the drawing's
     // layout px: its key, its entries' count, total and widest width, the
     // narrowest gap between neighbours in a row (null with one column),
@@ -6206,6 +6232,7 @@ window.AoV = window.AoV || {
                 if (swapPlan) self._swapPlans[id] = swapPlan;
                 else delete self._swapPlans[id];
             }
+            if (!self._isVegaSpec(spec, opts)) self._gradientLabelsPatch(vg);
             self._legendColumnsPatch(id, vg);
             self._labelsUprightPatch(id, vg);
             self._labelsLevelPatch(id, vg);
