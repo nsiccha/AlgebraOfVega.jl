@@ -154,7 +154,7 @@ end
                 @info "estimate texts" r
                 @test r["te-en"]["wide"] == "139.2 (134.8–144.4)"
                 @test r["te-en"]["neg"] == "−0.2 (−0.9 – 0.4)"
-                @test r["te-en"]["flat"] == "2.00 (2.00–2.00)"
+                @test r["te-en"]["flat"] == "2 (2–2)"
                 @test r["te-en"]["small"] == "0.051 (0.030–0.079)"
                 @test r["te-de"]["wide"] == "139,2 (134,8–144,4)"
                 @test r["te-en"]["count"] == "2.24M (1.96–2.55M)"

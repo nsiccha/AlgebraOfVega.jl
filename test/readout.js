@@ -337,7 +337,7 @@
             // Without an interval (decision `0n8bisj`): a plain line's
             // whole number exactly, another value at four significant digits,
             // from 10,000 on in its unit; an estimate whose band has no bounds
-            // here at two, as `format_interval` writes it.
+            // here at two, and at three below, as `format_interval` writes it.
             [deView, deWords, {median: 1437000, lo: null, hi: null}, '1.437.000'],
             [deView, deWords, {median: 2243517, lo: null, hi: null}, '2.243.517'],
             [deView, deWords, {median: 2237982.4, lo: null, hi: null}, '2,238\u00a0Mio.'],
@@ -351,6 +351,17 @@
             [deView, deWords, {median: 263456, lo: null, hi: null, banded: true}, '263\u00a0Tsd.'],
             [deView, deWords, {median: 999700, lo: null, hi: null, banded: true}, '1,0\u00a0Mio.'],
             [deView, deWords, {median: 9870, lo: null, hi: null, banded: true}, '9.870'],
+            [deView, deWords, {median: 1234.5678, lo: null, hi: null, banded: true}, '1.235'],
+            [deView, deWords, {median: 0.4096, lo: null, hi: null, banded: true}, '0,41'],
+            [enView, enWords, {median: -12.35, lo: null, hi: null, banded: true}, '−12.4'],
+            [enView, enWords, {median: 12.3456, lo: null, hi: null}, '12.35'],
+            // Without compact words every whole unit stays.
+            [deView, null, {median: 2237982.4, lo: null, hi: null, banded: true}, '2.237.982'],
+            // A width of zero, alone and with an estimate.
+            [enView, enWords, {median: 65.89553, lo: 65.89553, hi: 65.89553}, '65.9 (65.9–65.9)'],
+            [enView, enWords, {median: null, lo: 4490.304, hi: 4490.304}, '4,490–4,490'],
+            [deView, deWords, {median: null, lo: 22430.123, hi: 22430.123}, '22,4–22,4\u00a0Tsd.'],
+            [enView, enWords, {median: -0.42, lo: -0.42, hi: -0.42}, '−0.42 (−0.42 – −0.42)'],
             [enView, enWords, {median: 2243517, lo: null, hi: null, banded: true}, '2.2M'],
             [deView, null, {median: 2237982, lo: 1961148, hi: 2547167}, '2.240.000 (1.960.000–2.550.000)'],
             [enView, enWords, {median: 2237982, lo: 1961148, hi: 2547167}, '2.24M (1.96–2.55M)'],

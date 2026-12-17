@@ -182,10 +182,16 @@ end
 # `update_data`. A bound below zero is set off by a spaced dash, `−0.2 (−0.9 – 0.4)`.
 # That digit's place is 10^e, e the width's decade less one, at any magnitude:
 # a width of 586,019 rounds to ten thousands, `2,240,000 (1,960,000–2,550,000)`,
-# halves away from zero; a place below 1 is that many decimals (at most 10),
-# and a zero width writes two. `+ 1e-12` keeps an exact power of ten in its own
-# decade (`log(1000) / LN10` is 2.9999999999999996). An estimate without both
-# bounds is written to four significant digits, grouped like the others.
+# halves away from zero; a place below 1 is that many decimals (at most 10).
+# `+ 1e-12` keeps an exact power of ten in its own decade (`log(1000) / LN10` is
+# 2.9999999999999996).
+#
+# Where no width sets the digits, a number keeps three significant digits and
+# every whole unit, without trailing zeros (`_short_expr`: `12.3`, `1,235`), as
+# HTMXObjects' `_DEFAULT_DIGITS` from 0.1.297 on. That is each of the three
+# numbers of an interval of zero width, `65.9 (65.9–65.9)`, also one that is only
+# rounding error (at most 10⁻¹² of its bounds), and an estimate without both
+# bounds.
 #
 # From 10,000 on, counted once rounded, the three numbers are written in the
 # unit of the largest, thousands to trillions, in the words of the plot's
@@ -197,8 +203,8 @@ end
 # An estimate whose bounds are missing at that row is written as
 # `format_interval` writes one: from 10,000 on, in its unit at two significant
 # digits that never cut a whole unit (`1.4M`, `263k`, German `1,4 Mio.`); a
-# rounding that reaches the next unit takes it (999,700 is `1.0M`). Below, it
-# keeps its four significant digits (decision `0n8bisj`, prong estimate).
+# rounding that reaches the next unit takes it (999,700 is `1.0M`); below, at the
+# three digits above (decision `0n8bisj`, prong estimate).
 #
 # Vega expressions bind no names, so four calculates build it, each reading the
 # one before: the place's exponent e, the largest number rounded at it, the unit
@@ -212,13 +218,26 @@ const _ESTIMATE_SIZE = "__aov_estimate_size"
 const _ESTIMATE_UNIT = "__aov_estimate_unit"
 _datum_expr(f) = "datum[" * _vl_json(string(f)) * "]"
 _valid_expr(f) = "isValid(" * _datum_expr(f) * ")"
-# The place: with both bounds, the width's decade less one; without them, the
+# Whether the width sets the digits: finite and more than rounding error.
+function _sets_digits_expr(lo, hi)
+    l, h = _datum_expr(lo), _datum_expr(hi)
+    "(isFinite($h - $l) && $h - $l > 1e-12 * max(abs($l), abs($h)))"
+end
+# The number `x` at three significant digits that never cut a whole unit. Vega's
+# `r` rounds the binary value, so `12.35` (12.3499…) would read `12.3`: a few
+# units in the last place more make a decimal half round up, as it does in a
+# table. A half of a whole number is exact, and from 10¹⁵ up there are no more
+# digits to keep.
+_short_expr(x) = "(abs($x) >= 100 && abs($x) < 1e15 ? format($x, ',.0f') : format($x * 1.000000000000001, ',.3~r'))"
+# The place: with both bounds, the width's decade less one, or where the width
+# sets none, the third digit of the largest number; without them, the
 # place HTMXObjects' compact rounding (`_compact_round(v, ::_CompactDigits, u)`)
 # writes a lone estimate at: one below its decade, but no finer than its unit
 # 10^u0, and one place up after a carry (9,996,000 is `10M`); a carry into the
 # next unit (999,700) rounds at its own decade and is written with one decimal.
 function _estimate_place_expr(point, lo, hi)
     w = "(" * _datum_expr(hi) * " - " * _datum_expr(lo) * ")"
+    m = "max(abs(" * _datum_expr(point) * "), abs(" * _datum_expr(lo) * "), abs(" * _datum_expr(hi) * "))"
     a = "abs(" * _datum_expr(point) * ")"
     d = "floor(log(" * a * ") / LN10 + 1e-12)"
     u0 = "(" * d * " < 3 ? 0 : min(3 * floor(" * d * " / 3), 12))"
@@ -226,8 +245,9 @@ function _estimate_place_expr(point, lo, hi)
     carry = "round(" * a * " / pow(10, " * p0 * ")) * pow(10, " * p0 * ") >= pow(10, " * d * " + 1)"
     lone = "(" * carry * " && (" * d * " + 1) % 3 == 0 && " * d * " + 1 <= 12 ? " * d * " : " * carry * " && " *
         p0 * " < " * u0 * " ? " * p0 * " + 1 : " * p0 * ")"
-    "(" * _valid_expr(lo) * " && " * _valid_expr(hi) * " ? (" * w * " > 0 && isFinite(" * w * ") ? max(-10, floor(log(" *
-        w * ") / LN10 + 1e-12) - 1) : -2) : " * _valid_expr(point) * " && " * a * " > 0 && isFinite(" * a * ") ? " *
+    "(" * _valid_expr(lo) * " && " * _valid_expr(hi) * " ? (" * _sets_digits_expr(lo, hi) *
+        " ? max(-10, floor(log(" * w * ") / LN10 + 1e-12) - 1) : " * m * " > 0 && isFinite(" * m * ") ? floor(log(" *
+        m * ") / LN10 + 1e-12) - 2 : -2) : " * _valid_expr(point) * " && " * a * " > 0 && isFinite(" * a * ") ? " *
         lone * " : -2)"
 end
 function _estimate_size_expr(point, lo, hi)
@@ -268,17 +288,22 @@ function _estimate_expr(point, lo, hi; count_bounds=false)
         ") * pow(10, -" * e * ")))"
     unit(f) = "format((" * d(f) * " < 0 ? -1 : 1) * " * digits(f) * " * pow(10, " * e * " - " * power *
         "), ',.' + max(0, " * power * " - " * e * ") + '$fmt')"
-    worded(f) = before * " + " * unit(f) * " + " * after
+    # Without a width that sets digits, in the unit or (10^0) in full.
+    short(f) = _short_expr("(" * d(f) * " / pow(10, " * power * "))")
+    worded(f, text=unit) = before * " + " * text(f) * " + " * after
     sep = "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? ' – ' : '–')"
+    sets = _sets_digits_expr(lo, hi)
+    short_range = short(lo) * " + " * sep * " + " * worded(hi, short)
     if count_bounds
-        return power * " > 0 ? " * unit(lo) * " + " * sep * " + " * worded(hi) *
+        return "!" * sets * " ? " * short_range * " : " * power * " > 0 ? " * unit(lo) * " + " * sep * " + " * worded(hi) *
             " : " * full(lo) * " + " * sep * " + " * full(hi)
     end
     ok(f) = "isValid(" * d(f) * ")"
-    ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? (" * power * " > 0 ? " * worded(point) * " + ' (' + " *
+    ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? (!" * sets * " ? " * worded(point, short) *
+        " + ' (' + " * short_range * " + ')' : " * power * " > 0 ? " * worded(point) * " + ' (' + " *
         unit(lo) * " + " * sep * " + " * worded(hi) * " + ')' : " * full(point) * " + ' (' + " * full(lo) *
         " + " * sep * " + " * full(hi) * " + ')') : " * ok(point) * " ? (" * power * " > 0 ? " * worded(point) *
-        " : format(" * d(point) * ", ',.4~r')) : ''"
+        " : " * short(point) * ") : ''"
 end
 _estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal", "title" => title)
 # First among the layer's transforms, in order: a coloured ribbon's group filter
