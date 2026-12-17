@@ -352,7 +352,13 @@
             [deView, deWords, {median: 999700, lo: null, hi: null, banded: true}, '1,0\u00a0Mio.'],
             [deView, deWords, {median: 9870, lo: null, hi: null, banded: true}, '9.870'],
             [deView, deWords, {median: 1234.5678, lo: null, hi: null, banded: true}, '1.235'],
-            [deView, deWords, {median: 0.4096, lo: null, hi: null, banded: true}, '0,41'],
+            [deView, deWords, {median: 0.4096, lo: null, hi: null, banded: true}, '0,410'],
+            // A rounded number keeps its zeros; an exact one has none.
+            [enView, enWords, {median: 1.0004, lo: null, hi: null, banded: true}, '1.00'],
+            [deView, deWords, {median: 12.04, lo: null, hi: null, banded: true}, '12,0'],
+            [enView, enWords, {median: 7, lo: null, hi: null, banded: true}, '7'],
+            [enView, enWords, {median: 0.1 + 0.2, lo: null, hi: null, banded: true}, '0.3'],
+            [enView, enWords, {median: 9996, lo: 9996, hi: 9996}, '10.0k (10.0–10.0k)'],
             [enView, enWords, {median: -12.35, lo: null, hi: null, banded: true}, '−12.4'],
             [enView, enWords, {median: 12.3456, lo: null, hi: null}, '12.35'],
             // Without compact words every whole unit stays.

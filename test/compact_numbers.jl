@@ -37,7 +37,10 @@ end
 # whole unit (HTMXObjects from 0.1.297 on, todo `02287ax`): an estimate whose
 # bounds are missing, below 10,000, and the three numbers of an interval of zero
 # width at any size. The rows take decimal halves on purpose: 12.35 is stored as
-# 12.3499… and reads `12.4`.
+# 12.3499… and reads `12.4`. A number the rounding changed keeps its zeros, and
+# one that three digits state exactly stays short (HTMXObjects from 0.1.300 on,
+# todo `130ihen`): 1.0004 is `1.00` and 7 is `7`. A sum such as 0.1 + 0.2, off
+# 0.3 by rounding error only, counts as exact and is `0.3`.
 @testitem "hover estimates are written as format_interval writes them" tags=[:tooltips, :browser, :locale] begin
     using AlgebraOfVega, JSON, HTMXObjects
     import AlgebraOfGraphics
@@ -65,6 +68,10 @@ end
             1234.0, 999.7, 999.4, 99.96, 99.94, 9.996, 0.9996, 100.5, 9940.5, 0.000123456, 0.0, 12.35, 1.005, 0.285,
             2.675, 45.65, 1234.5, 8.125)
         append!(rows, [(site="s_$i", q50=x, q025=NaN, q975=NaN) for (i, x) in enumerate(short)])
+        # Just off a number with fewer digits, by a rounding or by rounding error.
+        near = (1.0004, 12.04, 0.99996, 0.0400004, 99.6, 0.1 + 0.2, 2.5000000000000004, 12.5, 1.0000000000004)
+        append!(rows, [(site="k_$i", q50=x, q025=NaN, q975=NaN) for (i, x) in enumerate(near)])
+        append!(rows, [(site="kz_$i", q50=x, q025=x, q975=x) for (i, x) in enumerate((near..., 20_004.0, 20_000.0, 1_500_400.0))])
         # An interval of zero width, or one that is only rounding error.
         flat = (short..., 22430.123, 12350.0, 263_500.0, 999_700.0, 999_400.0, 9996.0, 9994.0, 1_437_000.0, 2_243_517.0, 4.49e10, 3.21987e13)
         append!(rows, [(site="z_$i", q50=x, q025=x, q975=x) for (i, x) in enumerate(flat)])
@@ -122,7 +129,14 @@ end
                 for (site, en, de) in (("s_1", "12.3", "12,3"), ("s_2", "0.0912", "0,0912"), ("s_3", "65.9", "65,9"),
                         ("s_4", "4,490", "4.490"), ("s_5", "1,235", "1.235"), ("s_22", "12.4", "12,4"), ("s_23", "1.01", "1,01"),
                         ("z_3", "65.9 (65.9–65.9)", "65,9 (65,9–65,9)"), ("z_29", "22.4k (22.4–22.4k)", "22,4\u00a0Tsd. (22,4–22,4\u00a0Tsd.)"),
-                        ("m_1", "0.00312 (0–0)", "0,00312 (0–0)"))
+                        ("m_1", "0.00312 (0–0)", "0,00312 (0–0)"),
+                        # The values of todo `130ihen`: zeros where the rounding changed the number.
+                        ("s_6", "0.410", "0,410"), ("s_7", "0.1", "0,1"), ("s_8", "7", "7"), ("s_16", "10.0", "10,0"),
+                        ("s_17", "1.00", "1,00"), ("k_1", "1.00", "1,00"), ("k_2", "12.0", "12,0"), ("k_6", "0.3", "0,3"),
+                        ("k_8", "12.5", "12,5"), ("z_17", "1.00 (1.00–1.00)", "1,00 (1,00–1,00)"),
+                        ("z_32", "1.00M (1.00–1.00M)", "1,00\u00a0Mio. (1,00–1,00\u00a0Mio.)"),
+                        ("z_34", "10.0k (10.0–10.0k)", "10,0\u00a0Tsd. (10,0–10,0\u00a0Tsd.)"),
+                        ("m_4", "10.0k (0.001–0.001k)", "10,0\u00a0Tsd. (0,001–0,001\u00a0Tsd.)"))
                     @test r["cn-en"][site] == fill(en, 2)
                     @test r["cn-de"][site] == fill(de, 2)
                 end
