@@ -10630,7 +10630,10 @@ window.AoV = window.AoV || {
     // `legend: null` stays.
     _swatchColor: function(swatch, color) {
         if (!swatch || !color || color.legend === null) return color;
-        return Object.assign({}, color, {legend: Object.assign({}, swatch, color.legend || {})});
+        var own = color.legend || {}, legend = Object.assign({}, swatch, own);
+        // The swatch's row height suits its own symbol and would cut a taller one.
+        if ((own.symbolType || own.symbolSize) && !own.clipHeight) delete legend.clipHeight;
+        return Object.assign({}, color, {legend: legend});
     },
 
     // Explicit domains and category orders belong to the authored field.
