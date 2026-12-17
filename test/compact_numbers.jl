@@ -29,12 +29,15 @@ end
 # `format_interval` over magnitudes from 10⁻³ to 10¹³, in English and German.
 # Outside this grid the two differ on purpose or by an older choice: a negative
 # bound (AoV writes `−5 (−8 – −2)`, HTMXObjects `-5 (-8 to -2)` in English and
-# `−5 (−8 bis −2)` in German), a width of zero (AoV two decimals), an infinite
-# bound and a number below 10⁻⁴ or from 10¹⁶ up (AoV in full, HTMXObjects `∞`
-# and powers of ten), and decimal halves (AoV rounds the binary value). An
-# estimate whose bounds are missing is compared from 10,000 on, where both write
-# it in its unit; below, AoV keeps four significant digits where HTMXObjects
-# writes every digit, and from 10¹⁵ AoV's four digits where it writes all.
+# `−5 (−8 bis −2)` in German), an infinite bound and a number below 10⁻⁴ or from
+# 10¹⁵ up (AoV in full, HTMXObjects `∞` and powers of ten), and decimal halves in
+# an interval whose width sets the digits (AoV rounds the binary value there).
+#
+# Where no width sets the digits, both keep three significant digits and every
+# whole unit (HTMXObjects from 0.1.297 on, todo `02287ax`): an estimate whose
+# bounds are missing, below 10,000, and the three numbers of an interval of zero
+# width at any size. The rows take decimal halves on purpose: 12.35 is stored as
+# 12.3499… and reads `12.4`.
 @testitem "hover estimates are written as format_interval writes them" tags=[:tooltips, :browser, :locale] begin
     using AlgebraOfVega, JSON, HTMXObjects
     import AlgebraOfGraphics
@@ -57,9 +60,21 @@ end
             for k in 4:13 for (i, m) in enumerate(mants)])
         append!(rows, [(site="l_$i", q50=x, q025=NaN, q975=NaN)
             for (i, x) in enumerate((9996.0, 9999.7, 999_700.0, 999_400.0, 99_960.0, 9_996_000.0))])
+        # Below 10,000, at three significant digits and every whole unit.
+        short = (12.3456, 0.0912345678, 65.89553420425894, 4490.304, 1234.5678, 0.4096, 0.1, 7.0, 42.0, 150.0,
+            1234.0, 999.7, 999.4, 99.96, 99.94, 9.996, 0.9996, 100.5, 9940.5, 0.000123456, 0.0, 12.35, 1.005, 0.285,
+            2.675, 45.65, 1234.5, 8.125)
+        append!(rows, [(site="s_$i", q50=x, q025=NaN, q975=NaN) for (i, x) in enumerate(short)])
+        # An interval of zero width, or one that is only rounding error.
+        flat = (short..., 22430.123, 12350.0, 263_500.0, 999_700.0, 999_400.0, 9996.0, 9994.0, 1_437_000.0, 2_243_517.0, 4.49e10, 3.21987e13)
+        append!(rows, [(site="z_$i", q50=x, q025=x, q975=x) for (i, x) in enumerate(flat)])
+        append!(rows, [(site="e_$i", q50=x, q025=x, q975=nextfloat(x, 3)) for (i, x) in enumerate((65.89553420425894, 22430.123))])
+        # The mean of draws whose quantiles are equal lies outside them.
+        append!(rows, [(site="m_$i", q50=a, q025=b, q975=b) for (i, (a, b)) in
+            enumerate(((0.00312, 0.0), (22430.123, 500.0), (3.14159, 22430.123), (9996.0, 1.0)))])
         grid = data((; site=getindex.(rows, :site), q50=getindex.(rows, :q50), q025=getindex.(rows, :q025),
                 q975=getindex.(rows, :q975))) *
-            mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=1400)
+            mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=2600)
         mktempdir(prefix="kb-compact-numbers-") do dir
             page = [vdraw(grid; id="cn-en"), vdraw(grid * locale_config(:de); id="cn-de")]
             head = join(html(n) for n in vega_head(; source=:inline))
@@ -103,6 +118,14 @@ end
                 # The reference: UebernachtungsPrognose's August 2027.
                 @test r["cn-de"]["g6_1"] == fill("2,24 Mio. (1,96–2,55 Mio.)", 2)
                 @test r["cn-en"]["g6_1"] == fill("2.24M (1.96–2.55M)", 2)
+                # The values of todo `02287ax`, and 12.35 and 1.005 (decimal halves).
+                for (site, en, de) in (("s_1", "12.3", "12,3"), ("s_2", "0.0912", "0,0912"), ("s_3", "65.9", "65,9"),
+                        ("s_4", "4,490", "4.490"), ("s_5", "1,235", "1.235"), ("s_22", "12.4", "12,4"), ("s_23", "1.01", "1,01"),
+                        ("z_3", "65.9 (65.9–65.9)", "65,9 (65,9–65,9)"), ("z_29", "22.4k (22.4–22.4k)", "22,4 Tsd. (22,4–22,4 Tsd.)"),
+                        ("m_1", "0.00312 (0–0)", "0,00312 (0–0)"))
+                    @test r["cn-en"][site] == fill(en, 2)
+                    @test r["cn-de"][site] == fill(de, 2)
+                end
             end
         end
     end

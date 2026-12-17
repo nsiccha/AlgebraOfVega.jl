@@ -9099,8 +9099,9 @@ window.AoV = window.AoV || {
     // A value and its interval at the precision the interval supports: the
     // second significant digit of its width, at any magnitude (a width of
     // 586,019 rounds to ten thousands, `2,240,000 (1,960,000–2,550,000)`),
-    // halves away from zero; a lone value to four significant digits. Both
-    // grouped, in the plot's locale (`locale_config`). The place is 10^e, e
+    // halves away from zero; where the width is zero or only rounding error,
+    // each at three significant digits (`_shortText`). All grouped, in the
+    // plot's locale (`locale_config`). The place is 10^e, e
     // the width's decade less one; `+ 1e-12` keeps an exact power of ten in
     // its own decade. From 10,000 on, counted once rounded, an interval's
     // numbers are written in the unit of the largest, in the words of
@@ -9111,7 +9112,8 @@ window.AoV = window.AoV || {
     // writes it, from 10,000 on at two significant digits in its unit
     // (`1,4 Mio.`); a plain line's whole number exactly (`2.243.517`), any
     // other value at four significant digits, from 10,000 on in its unit
-    // (`2,238 Mio.`). Below 10,000 both keep four significant digits.
+    // (`2,238 Mio.`). Below 10,000 an estimate is written at three
+    // significant digits that never cut a whole unit, a plain value at four.
     // LOCKSTEP: `_estimate_expr` and the calculates before it in
     // src/analysis_to_vl.jl (the tooltip row; the same arithmetic, so both
     // show the same text).
@@ -9119,11 +9121,19 @@ window.AoV = window.AoV || {
         var loc = view.locale ? view.locale() : null;
         var fmt = function(spec) { return loc && loc.format ? loc.format(spec) : function(v) { return String(v); }; };
         if (s.lo === null) return this._loneText(fmt, s.median, !!s.banded, words);
-        var w = s.hi - s.lo, e = w > 0 && isFinite(w) ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1) : -2;
+        var vals = s.median === null ? [s.lo, s.hi] : [s.median, s.lo, s.hi];
+        var w = s.hi - s.lo, max = Math.max.apply(null, vals.map(Math.abs));
+        var sets = isFinite(w) && w > 1e-12 * Math.max(Math.abs(s.lo), Math.abs(s.hi));
+        var e = sets ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1) :
+            max > 0 && isFinite(max) ? Math.floor(Math.log(max) / Math.LN10 + 1e-12) - 2 : -2;
         var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
-        var unit = this._compactUnit(s.median === null ? [s.lo, s.hi] : [s.median, s.lo, s.hi], e, words);
+        var unit = this._compactUnit(vals, e, words), self = this;
         var f, a = '', b = '';
-        if (unit) {
+        if (!sets) {
+            var scale = Math.pow(10, unit ? unit.power : 0);
+            if (unit) { a = unit.before; b = unit.after; }
+            f = function(v) { return self._shortText(fmt, v / scale); };
+        } else if (unit) {
             var inUnit = fmt(',.' + Math.max(0, unit.power - e) + 'f');
             a = unit.before; b = unit.after;
             f = function(v) {
@@ -9146,10 +9156,19 @@ window.AoV = window.AoV || {
         var d = Math.floor(Math.log(a) / Math.LN10 + 1e-12);
         var e = estimate ? this._lonePlace(a, d) : d - 3;
         var unit = this._compactUnit([v], e, words);
-        if (!unit) return fmt(',.4~r')(v);
+        if (!unit) return estimate ? this._shortText(fmt, v) : fmt(',.4~r')(v);
         var n = e > 0 ? Math.round(a / Math.pow(10, e)) : Math.round(a * Math.pow(10, -e));
         var digits = Math.max(0, unit.power - e);
         return unit.before + fmt(',.' + digits + (estimate ? 'f' : '~f'))((v < 0 ? -1 : 1) * n * Math.pow(10, e - unit.power)) + unit.after;
+    },
+    // A number at three significant digits that never cut a whole unit, as
+    // HTMXObjects writes one whose precision nothing states (`12.3`, `1,235`).
+    // `r` rounds the binary value: the factor makes a decimal half such as
+    // 12.35 (12.3499…) round up. LOCKSTEP: `_short_expr` in
+    // src/analysis_to_vl.jl.
+    _shortText: function(fmt, v) {
+        var a = Math.abs(v);
+        return a >= 100 && a < 1e15 ? fmt(',.0f')(v) : fmt(',.3~r')(v * 1.000000000000001);
     },
     // The place an estimate without bounds is rounded at, as HTMXObjects'
     // compact rounding writes it: one below its decade `d`, no finer than

@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.168
+
+- **A hover writes an estimate without bounds at three significant digits,** as
+  HTMXObjects' `format_interval` does from 0.1.297 on, so a tooltip and a table
+  cell show the same text: `12.3` (before, `12.35`), `0.0912` (before,
+  `0.09123`). Whole units are never cut, `1,235`, and from 10,000 on the number
+  keeps its unit, `22k`. This holds in the tooltip row of `pointinterval` and
+  `lineribbon` figures and in the readout.
+- **An interval of zero width is written the same way,** `65.9 (65.9–65.9)` and
+  `22.4k (22.4–22.4k)`, also where the width is only rounding error. Before, it
+  took two decimals at any size: `0.00 (0.00–0.00)` for 0.00312 and
+  `22.43012k (22.43012–22.43012k)` for 22,430.123.
+
+  A plain line's value without an interval keeps four significant digits.
+
 ## 0.2.167
 
 - **A figure with an upright colour bar, the default, carries no expression for
