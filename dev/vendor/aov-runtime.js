@@ -9164,11 +9164,14 @@ window.AoV = window.AoV || {
     // A number at three significant digits that never cut a whole unit, as
     // HTMXObjects writes one whose precision nothing states (`12.3`, `1,235`).
     // `r` rounds the binary value: the factor makes a decimal half such as
-    // 12.35 (12.3499…) round up. LOCKSTEP: `_short_expr` in
+    // 12.35 (12.3499…) round up. A number the rounding changed keeps its
+    // zeros, 1.0004 is `1.00`; one that three digits state exactly, as it
+    // reads at twelve, stays short: `7`, `12.5`. LOCKSTEP: `_short_expr` in
     // src/analysis_to_vl.jl.
     _shortText: function(fmt, v) {
-        var a = Math.abs(v);
-        return a >= 100 && a < 1e15 ? fmt(',.0f')(v) : fmt(',.3~r')(v * 1.000000000000001);
+        var a = Math.abs(v), w = v * 1.000000000000001;
+        if (a >= 100 && a < 1e15) return fmt(',.0f')(v);
+        return fmt(fmt('.12~r')(w) === fmt('.3~r')(w) ? ',.3~r' : ',.3r')(w);
     },
     // The place an estimate without bounds is rounded at, as HTMXObjects'
     // compact rounding writes it: one below its decade `d`, no finer than
