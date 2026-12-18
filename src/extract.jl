@@ -181,26 +181,25 @@ end
 
 # The table's rows as `_Row`s, one per row, holding its columns in order.
 # A table read column by column (every `data(df)` table is `Tables.columns(df)`)
-# is written a column at a time: each row starts as a copy of one row holding
-# the table's keys, so no row hashes a key to insert it or grows, the key
-# strings are made once, and each column is copied by a loop over its own
-# element type (`_set_column!`). Building every row from the table's
-# `NamedTuple` rows instead went through `Pair{Symbol,Any}`s and a fresh key
-# string per value: 32 ms for the 17,289 rows of web-sim's time course, now
-# under 5 ms (snag `data-to-vl-build-e5ba7163`). A table read row by row, or
-# one with no columns, is converted row by row as before.
+# with at least one column becomes a `_TableRows` (below): while `to_node`,
+# `vdraw` or `update_spec` lower a figure (`_keeping_columns`), the rows stay
+# the table's columns until something reads them as rows, and the columnar
+# wire writes them from the columns. Otherwise, as in `to_vegalite`'s result,
+# they are built at once, a column at a time (`_TableRows`' `_rows!`). A table
+# read row by row, or one with no columns, is converted row by row.
 function _table_rows(table)
     Tables.columnaccess(table) || return _rows_by_row(table)
     cols = Tables.columns(table)
     names = Tables.columnnames(cols)
     isempty(names) && return _rows_by_row(table)
-    n = length(Tables.getcolumn(cols, first(names)))
-    template = _Row(string(k) => nothing for k in names)
-    vals = _Row[copy(template) for _ in 1:n]
-    for (key, name) in zip(keys(template), names)
-        _set_column!(vals, key, Tables.getcolumn(cols, name))
+    columns = AbstractVector[Tables.getcolumn(cols, name) for name in names]
+    n = length(first(columns))
+    for (name, col) in zip(names, columns)
+        length(col) == n || throw(DimensionMismatch(
+            "column \"$name\" holds $(length(col)) values, but the table's first column holds $n"))
     end
-    vals
+    t = _TableRows(String[string(k) for k in names], columns, n)
+    _keeping_columns() ? t : _rows!(t)
 end
 
 _rows_by_row(table) =
@@ -214,6 +213,122 @@ function _set_column!(rows, key, col)
     end
     rows
 end
+
+# --- A table's rows, held as its columns -----------------------------------
+#
+# The rows of a given table, as `data_to_vl` writes them into a spec, but kept
+# as the table's columns. The columnar wire (`_wire_rows`, `to_node.jl`) sends
+# them as columns, so a figure `to_node` draws never builds one dictionary per
+# row only to read the rows back into columns: for web-sim's Time course
+# (17,289 rows over three panels) that round trip was about 15.8 of the 54 MB
+# a redraw allocated and a fifth of its time (snag `inline-data-rows-b948f8e9`,
+# after `data-to-vl-build-e5ba7163` had made the rows cheaper).
+#
+# It is the vector of those rows to everything else: any access as rows
+# (`getindex`, iteration, `push!`, `copy`, JSON) builds every row once
+# (`_rows!`) and from then on works on them, so a pass that reads, pads, tags or
+# appends rows sees and changes the same `_Row`s it always did, and the wire
+# writes the rows as they then are. Passes on the path of every drawn figure
+# read the columns instead (`_row_width`, `_field_values`,
+# `_mark_single_x_groups!`, `_find_bound_data!`), so drawing a figure builds
+# no rows unless a pass needs them.
+#
+# Only `to_node`, `vdraw` and `update_spec` lower with these (`_keep_columns`),
+# and they serialize the spec before they return, so the table's columns are
+# read while the caller's table is as it was given. `to_vegalite` returns built
+# rows (`Vector{_Row}`), as before.
+mutable struct _TableRows <: AbstractVector{_Row}
+    const names::Vector{String}
+    const columns::Vector{AbstractVector}
+    const n::Int
+    @atomic rows::Union{Nothing,Vector{_Row}}
+end
+_TableRows(names, columns, n) = _TableRows(names, columns, n, nothing)
+
+_keeping_columns() = get(task_local_storage(), :aov_table_columns, false)::Bool
+_keep_columns(f) = task_local_storage(f, :aov_table_columns, true)
+
+# The rows, built at the first access as rows: each starts as a copy of one row
+# holding the table's keys, so no row hashes a key to insert it or grows, and
+# each column is copied by a loop over its own element type (`_set_column!`).
+function _rows!(t::_TableRows)
+    r = @atomic :acquire t.rows
+    isnothing(r) || return r
+    template = _Row(k => nothing for k in t.names)
+    built = _Row[copy(template) for _ in 1:t.n]
+    for (key, col) in zip(t.names, t.columns)
+        _set_column!(built, key, col)
+    end
+    res = @atomicreplace :acquire_release :acquire t.rows nothing => built
+    res.success ? built : res.old
+end
+
+# The table's columns, or `nothing` once its rows are built (they then hold
+# the values, as a pass may have changed them).
+_columns_if_unbuilt(t::_TableRows) = isnothing(@atomic :acquire t.rows) ? t : nothing
+
+Base.size(t::_TableRows) = (length(t),)
+Base.length(t::_TableRows) = (r = @atomic :acquire t.rows; isnothing(r) ? t.n : length(r))
+Base.IndexStyle(::Type{_TableRows}) = IndexLinear()
+Base.getindex(t::_TableRows, i::Int) = _rows!(t)[i]
+Base.setindex!(t::_TableRows, v, i::Int) = (_rows!(t)[i] = v; t)
+Base.iterate(t::_TableRows, s...) = iterate(_rows!(t), s...)
+Base.copy(t::_TableRows) = copy(_rows!(t))
+for f in (:push!, :pushfirst!, :append!, :prepend!, :insert!, :deleteat!, :keepat!, :resize!, :empty!,
+          :sizehint!, :pop!, :popfirst!, :splice!)
+    @eval Base.$f(t::_TableRows, args...) = (r = $f(_rows!(t), args...); r === _rows!(t) ? t : r)
+end
+# Two lowerings of one table (a named table's copies, `_facet_address`) are
+# equal without building their rows.
+function Base.isequal(a::_TableRows, b::_TableRows)
+    (a === b || (!isnothing(_columns_if_unbuilt(a)) && !isnothing(_columns_if_unbuilt(b)) && a.n == b.n &&
+        a.names == b.names && all(((x, y),) -> x === y, zip(a.columns, b.columns)))) && return true
+    invoke(isequal, Tuple{AbstractArray,AbstractArray}, a, b)
+end
+Base.filter!(f, t::_TableRows) = (filter!(f, _rows!(t)); t)
+Base.sort!(t::_TableRows; kw...) = (sort!(_rows!(t); kw...); t)
+
+# The table's own column for `key` (its values before `_vl_safe`), or
+# `nothing` when the table has no such column.
+function _column_values(t::_TableRows, key)
+    i = findfirst(==(key), t.names)
+    isnothing(i) ? nothing : t.columns[i]
+end
+
+# Sets `key` to `values` in every row, at the end of the rows' keys or in its
+# place when they have it, as `row[key] = v` does. (Unbuilt, the values become
+# a column, read through `_vl_safe` like the table's own: for the `Bool`s this
+# writes, the same values.)
+function _set_row_values!(t::_TableRows, key::String, values::AbstractVector)
+    isnothing(_columns_if_unbuilt(t)) && return _set_row_values!(_rows!(t), key, values)
+    length(values) == t.n || throw(DimensionMismatch("$(length(values)) values for $(t.n) rows"))
+    i = findfirst(==(key), t.names)
+    isnothing(i) ? (push!(t.names, key); push!(t.columns, values)) : (t.columns[i] = values)
+    t
+end
+function _set_row_values!(rows::AbstractVector, key::String, values::AbstractVector)
+    for (row, v) in zip(rows, values)
+        row[key] = v
+    end
+    rows
+end
+
+# How many keys the first row holds (`plot_summary_md`'s column count).
+_row_width(vals) = isempty(vals) ? 0 : (row = _as_row(first(vals)); isnothing(row) ? 0 : length(row))
+_row_width(t::_TableRows) = isnothing(_columns_if_unbuilt(t)) ? _row_width(_rows!(t)) : (t.n == 0 ? 0 : length(t.names))
+
+# The value of `key` in each row that has it, in row order.
+_field_values(rows, key) = (row[key] for row in rows if row isa AbstractDict && haskey(row, key))
+function _field_values(t::_TableRows, key)
+    isnothing(_columns_if_unbuilt(t)) && return _field_values(_rows!(t), key)
+    col = _column_values(t, key)
+    isnothing(col) ? () : (_vl_safe(v) for v in col)
+end
+
+# Whether any row has `key`.
+_rows_have_key(rows, key) = any(row -> row isa AbstractDict && haskey(row, key), rows)
+_rows_have_key(t::_TableRows, key) = isnothing(_columns_if_unbuilt(t)) ? _rows_have_key(_rows!(t), key) :
+    t.n > 0 && key in t.names
 
 """Vega-Lite `size` matching a scalar Makie Scatter `markersize`.
 

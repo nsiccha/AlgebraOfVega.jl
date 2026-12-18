@@ -188,7 +188,9 @@ function _replicate_or_keep!(new_vals, v::AbstractDict, field, uniques)
 end
 
 _as_vl_dict(d::Dict) = copy(d)
-_as_vl_dict(s) = to_vegalite(s)
+# The rows of the tables a figure is given stay their columns (`_TableRows`):
+# every caller serializes the result before it returns.
+_as_vl_dict(s) = _keep_columns(() -> to_vegalite(s))
 
 _as_number(n::Number) = n
 _as_number(_) = nothing
@@ -351,10 +353,8 @@ function plot_summary_md(vl::Dict; id=nothing)
     cols = 0
     for d in datas
         vals = get(d, "values", nothing)
-        vals isa AbstractVector && !isempty(vals) || continue
         # Any row (`_as_row`): a table's rows and a computed summary's are `_Row`s.
-        row = _as_row(first(vals))
-        isnothing(row) || (cols = max(cols, length(row)))
+        vals isa AbstractVector && (cols = max(cols, _row_width(vals)))
     end
     url = nothing
     for d in datas
@@ -858,6 +858,20 @@ function _wire_part(rows)
     ks = collect(keys(first(rows)))
     _wire_columns(length(rows), (string(k) => c for (k, c) in zip(ks, _row_columns(rows, ks))))
 end
+
+# A table's rows still held as its columns (`_TableRows`) are one part, written
+# from the columns: each through `_vl_safe` as its rows hold it, then the same
+# encoding, so the wire is the one its built rows would give. Built rows (a
+# pass read or changed them) are written as rows.
+function _wire_rows(t::_TableRows)
+    isnothing(_columns_if_unbuilt(t)) && return _wire_rows(_rows!(t))
+    t.n == 0 && return nothing
+    _wire_columns(t.n, (name => _safe_column(col) for (name, col) in zip(t.names, t.columns)))
+end
+
+# A column's values as the rows hold them (non-finite numbers as `nothing`).
+_safe_column(col::AbstractVector{<:Union{AbstractString,Symbol,Bool}}) = col
+_safe_column(col::AbstractVector) = map(_vl_safe, col)
 
 # One vector per key of `ks`: the value each of `rows` holds under it. A row
 # is read in its own order, which for the rows of one table is the order of

@@ -76,13 +76,7 @@ _size_collect_rows(spec::Dict) = _size_collect_rows!(Any[], spec)
 # how many panels/bands Vega-Lite itself will draw.
 function _size_field_cardinality(rows, field)
     field = _vl_field_name(field)
-    seen = Set{Any}()
-    for r in rows
-        rd = _as_row(r)
-        isnothing(rd) && continue
-        haskey(rd, field) && push!(seen, rd[field])
-    end
-    length(seen)
+    length(Set{Any}(_field_values(rows, field)))
 end
 
 # A positional channel's encoding dict (`"x"` / `"y"`), taken from the panel's
