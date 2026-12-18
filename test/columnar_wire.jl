@@ -69,7 +69,9 @@ replaced, windowed and embedded data reach live views unchanged.
     vl = AlgebraOfVega._embed_spec(spec)
     wired = AlgebraOfVega._wire_spec(vl)
     @test wired["data"]["values"]["n"] == n
-    @test vl["data"]["values"] isa Vector         # the lowered spec itself is not modified
+    # The lowered spec itself is not modified: it still holds the table's rows
+    # (as its columns, `_TableRows`, while `to_node` lowers it), not the wire.
+    @test vl["data"]["values"] isa AbstractVector{AlgebraOfVega._Row} && length(vl["data"]["values"]) == n
     @test AlgebraOfVega._wire_rows([Dict("a" => 1), Dict("a" => 2, "b" => 3)]) === nothing
     blocks = AlgebraOfVega._wire_rows([Dict("a" => 1), Dict("a" => 2), Dict("a" => 3, "b" => 4), Dict("a" => 5, "b" => 6)])
     @test blocks["n"] == 4 && [p["n"] for p in blocks["parts"]] == [2, 2]
