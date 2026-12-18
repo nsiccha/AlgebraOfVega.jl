@@ -631,6 +631,23 @@ function _mark_single_x_groups!(summary, x_field, group_fields)
     end
     true
 end
+# A `bands=` table's rows still held as its columns: the same groups and marks,
+# read from and written as columns (every row has every key).
+function _mark_single_x_groups!(t::_TableRows, x_field, group_fields)
+    isnothing(_columns_if_unbuilt(t)) && return _mark_single_x_groups!(_rows!(t), x_field, group_fields)
+    xs = _column_values(t, x_field)
+    isnothing(xs) && return false
+    gcols = [_column_values(t, f) for f in group_fields]
+    at(c, i) = _vl_safe(c[firstindex(c) + i - 1])
+    keyof(i) = Tuple(isnothing(c) ? nothing : at(c, i) for c in gcols)
+    counts = Dict{Any,Set{Any}}()
+    for i in 1:t.n
+        push!(get!(Set{Any}, counts, keyof(i)), at(xs, i))
+    end
+    any(length(s) == 1 for s in values(counts)) || return false
+    _set_row_values!(t, "__single_x__", Bool[length(counts[keyof(i)]) == 1 for i in 1:t.n])
+    true
+end
 
 function _ribbon_templates(x_field, x_label, y_label, median_col, band_cols;
         x_type, fixed_mark, show_line=true, detail_fields=String[])
@@ -722,7 +739,7 @@ function _ribbon_to_vl(
         _set_sort!(color_enc, color_sort)
         # A `presorted` colour keeps the groups in the order the rows bring them;
         # its `"sort": null` follows the order of these layers.
-        color_vals = unique(row[color_field] for row in summary if haskey(row, color_field))
+        color_vals = unique(_field_values(summary, color_field))
         color_sort isa _DataOrder || sort!(color_vals)
         # Each group's layers carry `_lr_group`, so the runtime can add the
         # layers of a group that rows sent later bring (`AoV._regroupRibbons`).

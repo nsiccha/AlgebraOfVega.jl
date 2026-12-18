@@ -64,6 +64,8 @@ end
 # with its path of keys from `vl`. `_aov` is not searched: the other drawing of
 # a ribbon view lives there and reads the same dataset name.
 _find_bound_data!(found, x, path) = nothing
+# A table's rows hold no `data` objects: not read, so not built.
+_find_bound_data!(found, x::_TableRows, path) = nothing
 function _find_bound_data!(found, x::AbstractVector, path)
     for (i, v) in pairs(x)
         _find_bound_data!(found, v, Any[path..., i])
@@ -85,8 +87,12 @@ end
 # Whether `vals` still are the table's rows exactly: as many, with the
 # table's fields and no others. A pass that added rows (sparse facet pads) or
 # fields to them drew something the browser's columns cannot replace.
-_bound_rows_intact(rec) = length(rec.vals) == rec.n &&
-    all(r -> r isa AbstractDict && length(r) == length(rec.fields) && all(k -> string(k) in rec.fields, keys(r)), rec.vals)
+_bound_rows_intact(rec) = _rows_intact(rec.vals, rec.n, rec.fields)
+_rows_intact(vals, n, fields) = length(vals) == n &&
+    all(r -> r isa AbstractDict && length(r) == length(fields) && all(k -> string(k) in fields, keys(r)), vals)
+# Still the table's columns: as many rows, and the same keys in every row.
+_rows_intact(t::_TableRows, n, fields) = isnothing(_columns_if_unbuilt(t)) ? _rows_intact(_rows!(t), n, fields) :
+    t.n == n && (t.n == 0 || (length(t.names) == length(fields) && all(in(fields), t.names)))
 
 # A copy of `x` with `f` applied to the value at `path`; only the containers
 # along the path are copied, so `x` (possibly the caller's) is left alone.

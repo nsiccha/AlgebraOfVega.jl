@@ -4172,8 +4172,7 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
         unit = info.unit
         _is_composite_mark(unit) && continue
         rows = isnothing(info.data) ? Any[] : get(info.data, "values", Any[])
-        carries(f) = _legend_has_field(info.encoding, f) ||
-            any(row -> row isa AbstractDict && haskey(row, _vl_field_name(f)), rows)
+        carries(f) = _legend_has_field(info.encoding, f) || _rows_have_key(rows, _vl_field_name(f))
         # A unit coloured by a legend's field answers to that field alone.
         own = _legend_color_field(info)
         tests = Any[]
@@ -4196,9 +4195,9 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
                 get(color, "scale", true) !== nothing &&
                 !haskey(get(color, "scale", Dict()), "domain")
             field = _vl_field_name(color["field"])
-            domain = unique(Any[row[field] for peer in units for row in
-                (isnothing(peer.data) ? Any[] : get(peer.data, "values", Any[]))
-                if row isa AbstractDict && haskey(row, field) && !isnothing(row[field])])
+            domain = unique(Any[v for peer in units for v in
+                _field_values(isnothing(peer.data) ? Any[] : get(peer.data, "values", Any[]), field)
+                if !isnothing(v)])
             if !isempty(domain)
                 color = Dict{String,Any}(color)
                 generated_domain = Dict("unionWith" => domain)
