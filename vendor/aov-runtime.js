@@ -8427,8 +8427,16 @@ window.AoV = window.AoV || {
     // line is out of view (zoomed away) is hidden (row -1). The rows reach
     // the labels through the `aov_ref_rows` parameter; they are set only
     // when they change, so the redraw that follows settles.
+    // `visual(VLines; text_position=:inside)` labels (`__aov_ref_inside`)
+    // stand inside the plot area, 4 px right of their line, with rows
+    // stepping down; they are packed apart from the labels above the plot.
+    // One that would run past the plot's right edge stands left of its line
+    // instead (`aov_ref_left`), unless there is even less room on the left;
+    // a line on the right edge itself is still in view and keeps its label.
     _REF_ROWS: 'aov_ref_rows',
+    _REF_LEFT: 'aov_ref_left',
     _REF_GAP: 6,
+    _REF_INSIDE_DX: 4,
     _refPending: {},
     _refLabelsWatch: function(id, view) {
         var self = this;
@@ -8469,22 +8477,48 @@ window.AoV = window.AoV || {
             (item.items || []).forEach(walk);
         })(view.scenegraph().root);
         if (!panels.size) return;
-        var rows = {};
+        var currentLeft = null;
+        try { currentLeft = view.signal(self._REF_LEFT); } catch (err) { /* no inside labels */ }
+        var rows = {}, left = {}, dx = self._REF_INSIDE_DX;
         panels.forEach(function(items, g) {
             var width = g && typeof g.width === 'number' ? g.width : view.width();
-            var ends = [];
-            items.slice().sort(function(a, b) { return a.x - b.x; }).forEach(function(it) {
-                var key = it.datum.__aov_ref_key, b = it.bounds;
-                // In view: its line inside the plot (one at the right edge has no room).
-                if (!(it.x >= -0.5 && it.x < width - 0.5)) { if (!(key in rows)) rows[key] = -1; return; }
-                var r = 0;
-                while (r < ends.length && b.x1 < ends[r] + self._REF_GAP) r++;
-                ends[r] = b.x2;
-                rows[key] = Math.max(rows[key] === undefined ? -1 : rows[key], r);
+            // Each label's extent as it is to stand: above the plot as drawn;
+            // inside it from its line and measured width, so a label that
+            // changes side is packed where it goes, not where it was drawn.
+            var placed = [[], []];
+            items.forEach(function(it) {
+                var key = it.datum.__aov_ref_key, b = it.bounds, inside = it.datum.__aov_ref_inside === true;
+                // In view: its line inside the plot. One on the right edge has
+                // no room above the plot, but an inside label stands left of it.
+                if (!(it.x >= -0.5 && (inside ? it.x <= width + 0.5 : it.x < width - 0.5))) {
+                    if (!(key in rows)) rows[key] = -1;
+                    return;
+                }
+                var x1 = b.x1, x2 = b.x2;
+                if (inside) {
+                    var w = b.x2 - b.x1;
+                    var toLeft = it.x + dx + w > width && it.x - dx - w >= -(it.x + dx + w - width);
+                    if (toLeft) left[key] = true;
+                    x1 = toLeft ? it.x - dx - w : it.x + dx;
+                    x2 = x1 + w;
+                }
+                placed[inside ? 1 : 0].push({key: key, x1: x1, x2: x2});
+            });
+            placed.forEach(function(labels) {
+                var ends = [];
+                labels.sort(function(a, b) { return a.x1 - b.x1; }).forEach(function(l) {
+                    var r = 0;
+                    while (r < ends.length && l.x1 < ends[r] + self._REF_GAP) r++;
+                    ends[r] = l.x2;
+                    rows[l.key] = Math.max(rows[l.key] === undefined ? -1 : rows[l.key], r);
+                });
             });
         });
-        if (JSON.stringify(rows) === JSON.stringify(current || {})) return;
-        view.signal(self._REF_ROWS, rows);
+        var same = JSON.stringify(rows) === JSON.stringify(current || {});
+        var sameLeft = currentLeft === null || JSON.stringify(left) === JSON.stringify(currentLeft || {});
+        if (same && sameLeft) return;
+        if (!same) view.signal(self._REF_ROWS, rows);
+        if (!sameLeft) view.signal(self._REF_LEFT, left);
         view.resize().runAsync().catch(function(err) { self._console.error.call(console, '[' + id + ']', err); });
     },
 

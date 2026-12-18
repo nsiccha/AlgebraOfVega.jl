@@ -17,22 +17,72 @@
 # the plot's right end, just above its line. Labels let the pointer through
 # (`aov-passive`) and take the line's colour, or the page ink.
 #
+# `visual(VLines; text_position=:inside)` (and VSpan) stands the labels inside
+# the plot area instead, as the caesium pictures place a detection limit's name
+# clear of a y title drawn level above the plot (snag
+# `in-portfolio-s-c-b28f2fc6`, decision `12r59n2`): the baseline 12 px below
+# the top edge and the text 4 px right of the line, with rows stepping down.
+# A label that would run past the plot's right edge stands left of its line,
+# through the `aov_ref_left` parameter the runtime sets. `:above` is the
+# default, so a figure that does not ask keeps its labels above the plot.
+#
 # Makie's `vlines`/`vspan` have no text, so `sdraw` leaves these labels out, with
-# a warning (src/sdraw.jl).
+# a warning, and drops `text_position` with them (`_without_ref_text`,
+# src/static_prep.jl).
 
 const _REF_ROWS_PARAM = "aov_ref_rows"
+const _REF_LEFT_PARAM = "aov_ref_left"
 const _REF_ROW_HEIGHT = 14
 const _REF_KEY = "__aov_ref_key"
 const _REF_Y = "__aov_ref_y"
+const _REF_INSIDE = "__aov_ref_inside"
+# The tag a `text_position=:inside` layer's units carry from their lowering
+# (`_apply_layer_text_position!`) to `_ref_label_unit!`, which removes it.
+const _REF_POSITION_TAG = "_aov_ref_position"
+# An inside label's baseline below the plot's top edge and its gap from the line,
+# as in the original pictures (`x: a + 4, y: margin.top + 12`).
+const _REF_INSIDE_BASELINE = 12
+const _REF_INSIDE_GAP = 4
+
+# The reference types whose labels `text_position` places.
+const _RefPositioned = Union{VLines,VSpan}
+
+# `text_position` as its lowered name: `:above` (the default) or `:inside`, as a
+# Symbol or a String; anything else is refused, since a misspelt placement
+# would otherwise leave the label where the author asked it not to be.
+function _ref_text_position(v)
+    p = v isa Union{Symbol,AbstractString} ? string(v) : nothing
+    p in ("above", "inside") && return p
+    throw(ArgumentError("AlgebraOfVega: `text_position` places a reference line's or period's " *
+        "label and takes `:above` (the default, just above the plot area) or `:inside` " *
+        "(inside the plot area, below its top edge); got $(repr(v))."))
+end
+
+# Each unit a `visual(VLines/VSpan; text_position=:inside)` layer with a `text`
+# mapping draws is tagged for `_ref_label_unit!`. `units` holds each layer's
+# lowered units, as for `_apply_layer_transforms!`.
+function _apply_layer_text_position!(units::AbstractVector, layers::AbstractVector)
+    for (us, layer) in zip(units, layers)
+        vis = extract_visual(layer)
+        (isnothing(vis) || !(vis.plottype <: _RefPositioned) || !haskey(vis.attributes, :text_position)) && continue
+        _ref_text_position(vis.attributes[:text_position]) == "inside" || continue
+        haskey(layer.named, :text) || continue
+        _foreach_mark_unit(u -> (u[_REF_POSITION_TAG] = "inside"), us)
+    end
+end
 
 _apply_ref_labels!(spec) = spec
 function _apply_ref_labels!(spec::Dict)
     found = Ref(false)
-    _ref_label_node!(spec, found)
+    inside = Ref(false)
+    _ref_label_node!(spec, found, inside)
     if found[]
         params = get!(spec, "params", Any[])
-        any(p -> p isa AbstractDict && get(p, "name", nothing) == _REF_ROWS_PARAM, params) ||
-            push!(params, Dict{String,Any}("name" => _REF_ROWS_PARAM, "value" => Dict{String,Any}()))
+        names = (_REF_ROWS_PARAM, (inside[] ? (_REF_LEFT_PARAM,) : ())...)
+        for name in names
+            any(p -> p isa AbstractDict && get(p, "name", nothing) == name, params) ||
+                push!(params, Dict{String,Any}("name" => name, "value" => Dict{String,Any}()))
+        end
     end
     spec
 end
@@ -57,7 +107,7 @@ function _ref_kind(unit::AbstractDict)
     nothing
 end
 
-function _ref_label_node!(node::Dict, found)
+function _ref_label_node!(node::Dict, found, inside)
     sub = get(node, "layer", nothing)
     if sub isa AbstractVector
         out = Any[]
@@ -66,31 +116,35 @@ function _ref_label_node!(node::Dict, found)
             u isa Dict || continue
             if haskey(u, "mark")
                 label = _ref_label_unit!(u)
-                isnothing(label) || (push!(out, label); found[] = true)
+                isnothing(label) || (push!(out, label); found[] = true; _ref_inside(label) && (inside[] = true))
             else
-                _ref_label_node!(u, found)
+                _ref_label_node!(u, found, inside)
             end
         end
         node["layer"] = out
     elseif haskey(node, "mark") && !isnothing(_ref_kind(node))
         # A figure of one reference layer: its unit becomes the first of two layers.
-        unit = Dict{String,Any}(k => pop!(node, k) for k in ("mark", "encoding", "transform", "params") if haskey(node, k))
+        unit = Dict{String,Any}(k => pop!(node, k) for k in ("mark", "encoding", "transform", "params", _REF_POSITION_TAG) if haskey(node, k))
         label = _ref_label_unit!(unit)
         node["layer"] = Any[unit, label]
         found[] = true
+        _ref_inside(label) && (inside[] = true)
     end
     inner = get(node, "spec", nothing)
-    inner isa Dict && _ref_label_node!(inner, found)
+    inner isa Dict && _ref_label_node!(inner, found, inside)
     for key in ("hconcat", "vconcat", "concat")
         subs = get(node, key, nothing)
-        subs isa AbstractVector && foreach(s -> s isa Dict && _ref_label_node!(s, found), subs)
+        subs isa AbstractVector && foreach(s -> s isa Dict && _ref_label_node!(s, found, inside), subs)
     end
     nothing
 end
+# Whether label unit `l` stands inside the plot (it computes `__aov_ref_inside`).
+_ref_inside(l::AbstractDict) = any(t -> t isa AbstractDict && get(t, "as", nothing) == _REF_INSIDE, get(l, "transform", Any[]))
 
 # The label unit of reference unit `u` (its `text` channel moves there), or
 # `nothing` when `u` draws no labelled reference.
 function _ref_label_unit!(u::Dict)
+    position = pop!(u, _REF_POSITION_TAG, "above")
     kind = _ref_kind(u)
     isnothing(kind) && return nothing
     dir, ch = kind
@@ -111,14 +165,26 @@ function _ref_label_unit!(u::Dict)
         f = "datum[" * _vl_json(at["field"]) * "]"
         n = haskey(text, "field") ? "datum[" * _vl_json(text["field"]) * "]" : _vl_json(text["datum"])
         row = "$(_REF_ROWS_PARAM)[datum.$(_REF_KEY)]"
-        push!(transform,
-            Dict{String,Any}("calculate" => "$f + '|' + $n", "as" => _REF_KEY),
-            Dict{String,Any}("calculate" => "-4 - $(_REF_ROW_HEIGHT) * max(0, isValid($row) ? $row : 0)", "as" => _REF_Y))
+        steps = "$(_REF_ROW_HEIGHT) * max(0, isValid($row) ? $row : 0)"
+        push!(transform, Dict{String,Any}("calculate" => "$f + '|' + $n", "as" => _REF_KEY))
+        if position == "inside"
+            # Rows step down into the plot; the runtime reads `__aov_ref_inside`
+            # to pack these labels apart from those above the plot.
+            push!(transform,
+                Dict{String,Any}("calculate" => "$(_REF_INSIDE_BASELINE) + $steps", "as" => _REF_Y),
+                Dict{String,Any}("calculate" => "true", "as" => _REF_INSIDE))
+            left = "$(_REF_LEFT_PARAM)[datum.$(_REF_KEY)] === true"
+            merge!(label_mark, Dict{String,Any}("baseline" => "alphabetic",
+                "align" => Dict{String,Any}("expr" => "$left ? 'right' : 'left'"),
+                "dx" => Dict{String,Any}("expr" => "$left ? -$(_REF_INSIDE_GAP) : $(_REF_INSIDE_GAP)")))
+        else
+            push!(transform, Dict{String,Any}("calculate" => "-4 - $steps", "as" => _REF_Y))
+            merge!(label_mark, Dict{String,Any}("align" => "left", "baseline" => "bottom", "dx" => 3))
+        end
         label_enc["y"] = Dict{String,Any}("field" => _REF_Y, "type" => "quantitative", "scale" => nothing, "axis" => nothing)
         # A label whose line is zoomed out of view (row -1) is hidden.
         label_enc["opacity"] = Dict{String,Any}("condition" => Dict{String,Any}(
             "test" => "$row === -1", "value" => 0), "value" => 1)
-        merge!(label_mark, Dict{String,Any}("align" => "left", "baseline" => "bottom", "dx" => 3))
     else
         label_enc["x"] = Dict{String,Any}("value" => Dict{String,Any}("expr" => "width"))
         merge!(label_mark, Dict{String,Any}("align" => "right", "baseline" => "bottom", "dx" => -3, "dy" => -2))

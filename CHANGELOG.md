@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.172
+
+- **`visual(VLines; text_position = :inside)`, and the same on `VSpan`, puts
+  a reference label inside the plot area.** The label of a `text` mapping
+  then stands below the plot's top edge, with its baseline 12 px down and
+  its text 4 px right of the line (or of a span's start). Labels close
+  together still go into rows, which here step 14 px down into the plot. A
+  label that would run past the plot's right edge stands left of its line,
+  and a line on the right edge itself keeps its label. The browser measures
+  the labels for both, so a `vsave` image keeps every label in the first row
+  and right of its line; an image downloaded from the page keeps the page's. Use it when other
+  text stands above the plot, such as a y-axis title drawn level there
+  (`config(config = (; axisY = (; titleAngle = 0, titleY = -9, …)))`):
+  a label above the plot can print over that title. The default,
+  `text_position = :above`, keeps every existing figure unchanged. Any
+  value other than `:above` or `:inside` (a Symbol or a String) is refused
+  with an `ArgumentError`. `sdraw` drops the setting together with the
+  label text, which Makie's `vlines` and `vspan` cannot draw.
+
 ## 0.2.171
 
 - **Number axes space their ticks by their drawn length, as the hand-made
