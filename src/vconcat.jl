@@ -145,6 +145,20 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
     any(==(true), readouts) && (aov["readout"] = true)
     all(==(false), readouts) && (aov["readout"] = false)
     aov["panels"] = Any[Dict{String,Any}("readout" => r) for r in readouts]
+    # The stack's tick count of a config key is the first panel's that sets
+    # one, so it is the lowering's own (`_aov.tickCap`, `_apply_tick_cap!`)
+    # when that panel's was.
+    caps = Dict{String,Any}()
+    for key in ("axisX", "axisY")
+        for kid in kids
+            g = _as_dict(get(something(_as_dict(get(kid, "config", nothing)), Dict()), key, nothing))
+            (isnothing(g) || !haskey(g, "tickCount")) && continue
+            own = _as_dict(get(something(_as_dict(get(kid, "_aov", nothing)), Dict()), "tickCap", nothing))
+            !isnothing(own) && get(own, key, nothing) == g["tickCount"] && (caps[key] = g["tickCount"])
+            break
+        end
+    end
+    isempty(caps) || (aov["tickCap"] = caps)
     top["_aov"] = aov
     # An authored width (`config(width=…)` on a panel) sizes every panel, the widest.
     isempty(widths) || foreach(p -> p["width"] = maximum(widths), top["vconcat"])

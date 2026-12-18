@@ -4,7 +4,8 @@ using TestItemRunner
 # sizes nearer the page's text, normal-weight axis titles and a label
 # separation (`_apply_type_default!`), log axes labelled at 1-2-5 or decades
 # from the rows (`_apply_log_ticks!`), and a tick count of 7 on x and 5 on y
-# (`_apply_tick_cap!`; the runtime's `_capTicks` for container sizes).
+# for an authored size (`_apply_tick_cap!`), the fallback of a renderer without
+# AoV's tick rule (test/tick_rule.jl), which spaces the ticks by the drawn length.
 # Before, a figure took Vega-Lite's 10-11 px type, a tick per 40 px (35 on a
 # 1,400 px plot) and a label at every multiple on a log axis (`90100`).
 @testitem "type, log-axis and tick-count defaults" tags=[:defaults] begin
@@ -55,7 +56,7 @@ using TestItemRunner
     mine = plot * config(scales=scales(X=(; scale=log10)), encoding=Dict("x" => Dict("axis" => Dict("values" => [25, 400]))))
     @test to_vegalite(mine)["encoding"]["x"]["axis"]["values"] == [25, 400]
 
-    # Tick cap for an authored size; the runtime caps container sizes.
+    # Tick cap for an authored size, the fallback the tick rule replaces.
     capped = to_vegalite(plot * config(width=1200, height=400))["config"]
     @test capped["axisX"]["tickCount"] == 7 && capped["axisY"]["tickCount"] == 5
     small = to_vegalite(plot * config(width=200, height=200))["config"]
@@ -187,7 +188,7 @@ end
     end
 end
 
-@testitem "a container-sized plot asks for 7 x ticks, not one per 40 px" tags=[:defaults, :browser] begin
+@testitem "a container-sized plot spaces its x ticks by its width, not one per 40 px" tags=[:defaults, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -232,10 +233,11 @@ end
                 @info "look defaults in the browser" report
                 for id in ("ld-wide", "ld-layered")
                     @test report[id]["width"] > 1000
-                    # Vega rounds the asked-for 7 to a nice step: 0–100 by 20 is 6 labels
-                    # (26 before, one per 40 px of a 1,000+ px plot).
-                    @test 3 <= report[id]["labels"]["x"] <= 8
-                    @test 2 <= report[id]["labels"]["y"] <= 7
+                    # At most one tick per 90 px, the step rounded up: 0–100 by 10 is
+                    # 11 labels (26 before AoV 0.2.40, one per 40 px; then 6 under a
+                    # count of 7, until the tick rule of 0.2.171).
+                    @test report[id]["labels"]["x"] == 11
+                    @test 2 <= report[id]["labels"]["y"] <= 9
                 end
             end
         end
