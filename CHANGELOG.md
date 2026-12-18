@@ -15,6 +15,25 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.171
+
+- **Number axes space their ticks by their drawn length, as the hand-made
+  explainer pictures do:** at most one tick per 90 px across (at least 3) and
+  one per 42 px up (at least 2), with the step rounded *up* to 1, 2 or 5 times
+  a power of ten, and the next finer step where fewer than two ticks would
+  show. Before, AoV asked Vega for 7 ticks on x and 5 on y (one per 40 px on a
+  smaller plot), and Vega rounds the step to the *nearest* such number, so a
+  chart could draw twice the ticks it asked for: a 162 px plot of 0–1.15 read
+  0, 0.2, …, 1.2, where the picture reads 0, 0.5, 1. Short and narrow plots
+  now get fewer ticks and large ones more (a 1,400 px plot of 0–100 reads 0,
+  10, …, 100 across, where it read 0, 20, …, 100), and the count follows a
+  resize, a zoom and new rows. This applies in the browser, in `vsave` files
+  and on a bare `to_html(spec)` page. A figure that sets its own `tickCount`
+  or tick `values` keeps them, and so do log, time, binned and category axes;
+  `sdraw` keeps Makie's ticks. `to_vegalite` output is unchanged except for
+  `_aov.tickCap`, which records the 7 and 5 it still writes for an authored
+  size as the counts of a renderer without AoV's patches.
+
 ## 0.2.170
 
 - **Legend entries of `visual(...; label=…)` stand on one line above or below

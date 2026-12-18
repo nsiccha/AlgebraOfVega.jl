@@ -732,9 +732,12 @@ end
 # authored size (Vega rounds to a nice step: 0–100 gets 6), unless the spec sets a tick count (`config.axis`,
 # `config.axisX`/`axisY`, set by `config(config=…)`). A binned axis keeps
 # Vega-Lite's ticks at its bin edges, and an axis that lists its tick values
-# keeps each of them (`_apply_listed_ticks!`). The runtime caps a
-# container-sized plot the same way, from the size it draws at (`_capTicks`,
-# vendor/aov-runtime.js).
+# keeps each of them (`_apply_listed_ticks!`).
+# This count is the fallback of a renderer that runs none of AoV's patches.
+# The runtime, a `vsave` file and a bare `to_html(spec)` page space the ticks
+# by the drawn length instead, with the step rounded up (`_tickRulePatch`,
+# vendor/aov-runtime.js; src/tick_rule.jl): they drop the counts written here,
+# which `_aov.tickCap` records (config key => count), and keep an authored one.
 const _TICK_CAP = (x=7, y=5)
 _apply_tick_cap!(spec) = spec
 function _apply_tick_cap!(spec::Dict)
@@ -759,7 +762,11 @@ function _apply_tick_cap!(spec::Dict)
         end
         binned && continue
         g = get!(cfg, key, Dict{String,Any}())
-        g isa Dict && !haskey(g, "tickCount") && (g["tickCount"] = cap)
+        if g isa Dict && !haskey(g, "tickCount")
+            g["tickCount"] = cap
+            aov = get!(spec, "_aov", Dict{String,Any}())
+            aov isa Dict && (get!(aov, "tickCap", Dict{String,Any}())[key] = cap)
+        end
     end
     spec
 end

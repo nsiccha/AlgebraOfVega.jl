@@ -10,8 +10,10 @@
 # `ENV["AOV_VL_CONVERT"]` or `PATH`, so AoV gains no Julia dependency.
 
 # The figure is compiled to Vega (`vl2vg`), patched as the browser runtime
-# patches what it embeds (`_singular_domain_patch!`, src/singular_domain.jl),
-# then drawn from Vega with the subcommand of the file's extension.
+# patches what it embeds (`_singular_domain_patch!`, src/singular_domain.jl;
+# `_tick_rule_patch!`, src/tick_rule.jl, which needs the lowering's own tick
+# counts dropped before the compile), then drawn from Vega with the
+# subcommand of the file's extension.
 const _VSAVE_SUBCOMMANDS = Dict(".pdf" => "vg2pdf", ".svg" => "vg2svg", ".png" => "vg2png")
 const _VSAVE_URL_FORMATS = Dict(".csv" => "csv", ".tsv" => "tsv", ".topojson" => "topojson")
 
@@ -96,13 +98,13 @@ end
 function _vsave_render(vl, path::AbstractString, cmd::NamedTuple)
     mktempdir() do dir
         input, vega = joinpath(dir, "figure.vl.json"), joinpath(dir, "figure.vg.json")
-        write(input, _vl_json(_vsave_broadcast(_vsave_inline_data(_vsave_aspect(_without_ribbon_view(vl))))))
+        write(input, _vl_json(_vsave_broadcast(_vsave_inline_data(_vsave_aspect(_without_tick_caps(_without_ribbon_view(vl)))))))
         run_step(c, from, to) = (err = IOBuffer();
             success(pipeline(`$c --input $from --output $to`; stdout=devnull, stderr=err)) ||
                 error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err))))
         run_step(cmd.compile, input, vega)
         # A fresh parse, so the patch writes only into rows of its own.
-        write(vega, JSON.json(_singular_domain_patch!(JSON.parse(read(vega, String)))))
+        write(vega, JSON.json(_tick_rule_patch!(_singular_domain_patch!(JSON.parse(read(vega, String))))))
         run_step(cmd.render, vega, path)
     end
     path

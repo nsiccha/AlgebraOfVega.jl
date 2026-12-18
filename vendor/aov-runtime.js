@@ -6338,6 +6338,7 @@ window.AoV = window.AoV || {
             self._passiveMarks(vg);
             self._paintTiePatch(vg);
             self._singularDomainPatch(vg);
+            if (!self._isVegaSpec(spec, opts)) self._tickRulePatch(vg);
             self._panZoomClip(vg);
             self._mapWheelPatch(vg);
             self._facetCellZoom(vg);
@@ -10693,42 +10694,102 @@ window.AoV = window.AoV || {
         return node;
     },
 
-    // Vega-Lite asks for one axis tick per 40 px (ceil(size / 40)), so a plot
-    // 1,400 px wide gets 35 ticks and grid lines. Ask for 7 on x and 5 on y
-    // (Vega rounds to a nice step: 0–100 gets 6),
-    // from the panel size this embed draws at, unless the spec sets a tick
-    // count (`config.axis`, `config.axisX`/`axisY`). A binned axis keeps
-    // Vega-Lite's ticks at its bin edges, and an axis that lists its tick
-    // values keeps each of them (`_listedTicks`). The lowering caps an
-    // authored size the same way (`_apply_tick_cap!`, src/to_vegalite.jl).
-    _TICK_CAP: {x: 7, y: 5},
+    // Before the compile: each listing axis states its tick count
+    // (`_listedTicks`), and the tick count the lowering wrote for an
+    // authored size (`_apply_tick_cap!`, src/to_vegalite.jl; recorded in
+    // `_aov.tickCap`) is dropped, so the compiled axes carry Vega-Lite's own
+    // count, which the tick rule replaces (`_tickRulePatch`; an axis the rule
+    // leaves alone gets back the 7 or 5 it had). That count is a fallback
+    // for a renderer without the rule; an authored count (`config.axis*`,
+    // an encoding's `axis.tickCount`) is kept.
     _capTicks: function(id, s) {
         if (!s || typeof s !== 'object') return s;
         this._listedTicks(s);
-        if (s.hconcat || s.concat) return s;
-        var self = this, el = self._els[id] || self._plotElement(id);
-        // A `vconcat` stack's panels share one width; its tallest panel decides y.
-        var views = s.vconcat ? s.vconcat.filter(function(c) { return c && typeof c === 'object'; }) : [s.spec || s];
-        if (!views.length) return s;
-        var size = {x: views[0].width, y: s.vconcat ? Math.max.apply(null, views.map(function(c) {
-            return typeof c.height === 'number' ? c.height : 0; })) : views[0].height};
-        if (size.x === 'container') size.x = el ? el.clientWidth : null;
-        var binned = {x: false, y: false};
-        views.forEach(function(inner) {
-            (Array.isArray(inner.layer) ? inner.layer : [inner]).forEach(function(u) {
-                var enc = Object.assign({}, inner.encoding || {}, (u && u.encoding) || {});
-                ['x', 'y'].forEach(function(ch) { if (enc[ch] && enc[ch].bin) binned[ch] = true; });
-            });
-        });
-        var cfg = s.config = s.config || {};
-        if (cfg.axis && cfg.axis.tickCount !== undefined) return s;
-        [['x', 'axisX'], ['y', 'axisY']].forEach(function(p) {
-            var n = size[p[0]], cap = self._TICK_CAP[p[0]];
-            if (binned[p[0]] || typeof n !== 'number' || Math.ceil(n / 40) <= cap) return;
-            if (cfg[p[1]] && cfg[p[1]].tickCount !== undefined) return;
-            cfg[p[1]] = Object.assign({}, cfg[p[1]] || {}, {tickCount: cap});
+        var cap = s._aov && s._aov.tickCap, cfg = s.config;
+        if (!cap || typeof cap !== 'object' || !cfg || typeof cfg !== 'object') return s;
+        Object.keys(cap).forEach(function(key) {
+            var g = cfg[key];
+            if (!g || typeof g !== 'object' || g.tickCount !== cap[key]) return;
+            g = cfg[key] = Object.assign({}, g);
+            delete g.tickCount;
+            if (!Object.keys(g).length) delete cfg[key];
         });
         return s;
+    },
+
+    // --- Tick spacing ---
+    // Ticks on a continuous number axis are at least 90 px apart on x and
+    // 42 px apart on y, with the step rounded up to 1, 2 or 5 times a power
+    // of ten: the rule of the hand-made explainer pictures (`niceTicks`,
+    // BayesianRegressionReports explainers/page/plot.js; snag
+    // `i-compared-the-a-8c101254`, decision `1cvwe8d`). Vega rounds the step
+    // span / count to the NEAREST such number, so a count of one tick per
+    // 42 px can still draw them half as far apart: 0, 0.2, …, 1.2 on a
+    // 162 px plot of 0–1.15, where the pictures show 0, 0.5, 1. So each such
+    // axis computes its count in the view, from its drawn length and its
+    // scale's domain, as the count of the rounded-up step, which Vega's tick
+    // generator then lands on exactly: at most floor(length / 90) ticks on x
+    // (at least 3) and round(length / 42) on y (at least 2), and where fewer
+    // than two multiples of that step lie in the domain, the next finer step
+    // (5, 2, 1, 0.5, …; two steps down always fit two), as one tick gives no
+    // scale to read a magnitude from. A resize, a zoom or new rows change
+    // the count with the length or the domain. A domain of no width keeps
+    // Vega-Lite's count.
+    // The rule replaces Vega-Lite's own count (`ceil(<size>/40)`) on an
+    // axis that lists no values, of a linear, pow or sqrt scale that bins
+    // nothing; a count the figure sets is compiled as a number and stays,
+    // and log, time, binned and category axes keep the ticks they had: a
+    // time, utc, log or symlog axis that takes Vega-Lite's count (or none)
+    // asks for 7 across and 5 up, or one per 40 px where fewer fit, as every
+    // axis did before (the lowering's `_TICK_CAP`, and this runtime's for a
+    // container-sized plot).
+    // LOCKSTEP: `_tick_rule_patch!`, `_tick_rule_expr`, `_tick_cap_expr` and
+    // `_TICK_RULE_JS` (src/tick_rule.jl), the copies a `vsave` file and a bare
+    // `to_html(spec)` page run; test/tick_rule.jl checks the three write the
+    // same Vega.
+    _TICK_RULE_DEFAULT: /^ceil\([A-Za-z_$][\w$]*\/40\)$/,
+    _TICK_RULE_TYPES: ['linear', 'pow', 'sqrt'],
+    _TICK_RULE_CAPPED: ['time', 'utc', 'log', 'symlog'],
+    _TICK_CAP: {x: 7, y: 5},
+    _TICK_RULE_ORIENTS: {bottom: true, top: true, left: false, right: false},
+    // The count expression for an axis of scale `scale`: across (x) when
+    // `across`, else up (y); `fallback` is the count it replaces.
+    _tickRuleExpr: function(scale, across, fallback) {
+        var S = JSON.stringify(scale), D = 'domain(' + S + ')', R = 'abs(span(' + D + '))';
+        var L = 'abs(span(range(' + S + ')))';
+        var n = across ? 'max(3, floor(' + L + ' / 90))' : 'max(2, round(' + L + ' / 42))';
+        var r = '(' + R + ' / ' + n + ')', p = 'pow(10, floor(log(' + r + ') / LN10))', m = '(' + r + ' / ' + p + ')';
+        var j = '((' + m + ' > 1.000000001) + (' + m + ' > 2.000000001) + (' + m + ' > 5.000000001))';
+        var lo = 'min(' + D + '[0], peek(' + D + '))', hi = 'max(' + D + '[0], peek(' + D + '))';
+        var step = function(t) { return '(' + p + ' * ' + t + '[' + j + '])'; };
+        var fits = function(s) { return '(floor(' + hi + ' / ' + s + ' + 1e-9) - ceil(' + lo + ' / ' + s + ' - 1e-9) >= 1)'; };
+        var a = step('[1, 2, 5, 10]'), b = step('[0.5, 1, 2, 5]'), c = step('[0.2, 0.5, 1, 2]');
+        return 'isFinite(' + r + ') && ' + r + ' > 0 ? ' + R + ' / (' + fits(a) + ' ? ' + a + ' : ' + fits(b) + ' ? ' + b + ' : ' + c + ') : ' + fallback;
+    },
+    // The count of an axis of scale `scale` that the rule leaves alone.
+    _tickCapExpr: function(scale, across) {
+        return 'min(' + this._TICK_CAP[across ? 'x' : 'y'] + ', ceil(abs(span(range(' + JSON.stringify(scale) + '))) / 40))';
+    },
+    // The compile patch: every axis that takes Vega-Lite's count gets the
+    // rule, or the earlier count where the rule leaves it alone.
+    _tickRulePatch: function(vg) {
+        var self = this;
+        (function walk(g, scales) {
+            scales = Object.assign({}, scales);
+            (g.scales || []).forEach(function(s) { if (s && typeof s.name === 'string') scales[s.name] = s; });
+            (g.axes || []).forEach(function(a) {
+                var t = a.tickCount, s = scales[a.scale], across = self._TICK_RULE_ORIENTS[a.orient];
+                if (!s || across === undefined || a.values !== undefined) return;
+                var own = t && typeof t.signal === 'string' && self._TICK_RULE_DEFAULT.test(t.signal), type = s.type || 'linear';
+                if (own && self._TICK_RULE_TYPES.indexOf(type) !== -1 && !s.bins) {
+                    a.tickCount = {signal: self._tickRuleExpr(a.scale, across, t.signal)};
+                    return;
+                }
+                if ((own || t === undefined) && self._TICK_RULE_CAPPED.indexOf(type) !== -1) a.tickCount = {signal: self._tickCapExpr(a.scale, across)};
+            });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m, scales); });
+        })(vg, {});
+        return vg;
     },
 
     // The `calculate` expression of a ribbon interval drawing's dodge on

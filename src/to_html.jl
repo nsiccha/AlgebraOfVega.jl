@@ -24,6 +24,9 @@ function to_html(spec; id=nothing, width=nothing, height=nothing,
     if spec isa Dict && _repeats_tooltip_titles(vl)
         vl = _apply_tooltip_titles!(deepcopy(vl))
     end
+    # The page spaces its ticks as the runtime does (src/tick_rule.jl), so it
+    # draws without the lowering's fallback counts.
+    vl = _without_tick_caps(vl)
     json = _vl_json(vl)
     scripts = join((sprint(show, MIME"text/html"(), n)
         for n in _vega_script_nodes(; source, base)), "\n")
@@ -151,22 +154,26 @@ function _unlinks_axes(d::AbstractDict)
     s isa AbstractDict && any(ch -> get(s, ch, nothing) == "independent", ("x", "y")) && return true
     any(k -> haskey(d, k) && _unlinks_axes(d[k]), ("spec", "hconcat", "vconcat", "concat"))
 end
-# Whether a quantitative position or paint encoding could draw a single-value
-# domain, so the bare embed carries `_SINGULAR_DOMAIN_JS` (src/singular_domain.jl).
-function _may_draw_singular_domain(vl)
+# Whether any layer, facet or panel of `vl` encodes one of `channels` as one
+# of the field `types`.
+function _encodes_type(vl, channels, types)
     vl isa Dict || return false
     found = false
-    for ch in ("x", "y", "x2", "y2", "color", "fill", "stroke")
-        _foreach_encoding(_ -> (found = true), vl, ch, col -> get(col, "type", nothing) == "quantitative")
+    for ch in channels
+        _foreach_encoding(_ -> (found = true), vl, ch, col -> get(col, "type", nothing) in types)
         found && return true
     end
     false
 end
+# Whether a quantitative position or paint encoding could draw a single-value
+# domain, so the bare embed carries `_SINGULAR_DOMAIN_JS` (src/singular_domain.jl).
+_may_draw_singular_domain(vl) = _encodes_type(vl, ("x", "y", "x2", "y2", "color", "fill", "stroke"), ("quantitative",))
 function _standalone_embed_opts(vl)
     patches = String[]
     _uses_style(vl, _AOV_PASSIVE) && push!(patches, _PASSIVE_PATCH_JS)
     # The runtime's order (`_withLiveRows`, vendor/aov-runtime.js).
     _may_draw_singular_domain(vl) && push!(patches, _SINGULAR_DOMAIN_JS)
+    _may_take_tick_rule(vl) && push!(patches, _TICK_RULE_JS)
     if _uses_pan_zoom(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
