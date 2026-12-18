@@ -3225,7 +3225,7 @@ window.AoV = window.AoV || {
         // plot's sizing record and its theme key as they were.
         var build = function(budget, plan, look) {
             var widths = self._computedWidths || {}, sized = widths[id], unmeasured = self._unmeasured[id];
-            var s = self._withDescription(el, self._bindDodge(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, self._cloneSpec(cur.spec, false), budget))))))));
+            var s = self._withDescription(el, self._bindDodge(self._keptNice(self._capTicks(id, self._withSelected(id, self._withSelect(id, self._withHighlight(id, self._withIntervals(id, self._applyResponsiveWidth(id, self._cloneSpec(cur.spec, false), budget)))))))));
             self._distinctTooltips(s);
             if (look) {
                 if (sized === undefined) delete widths[id]; else widths[id] = sized;
@@ -5670,11 +5670,11 @@ window.AoV = window.AoV || {
         } else {
             var vg, opts = self._embedOpts[id] || {};
             try {
-                // Each listing axis states its tick count, as the embed's spec
-                // does (_capTicks).
+                // Each listing axis states its tick count, and an authored y
+                // `nice` is marked, as in the embed's spec (_capTicks, _keptNice).
                 // With the intervals filter the embed added, which can number
                 // the datasets differently (_withIntervals).
-                vg = vegaLite.compile(self._listedTicks(self._withIntervals(id, self._cloneSpec(spec, false))),
+                vg = vegaLite.compile(self._keptNice(self._listedTicks(self._withIntervals(id, self._cloneSpec(spec, false)))),
                     {logger: vega.logger(vega.None)}).spec;
                 if (typeof opts.patch === 'function') vg = opts.patch(vg);
             } catch (e) { return false; }
@@ -5887,15 +5887,35 @@ window.AoV = window.AoV || {
     // keeps its natural domain (`<scale>_aov_natural`, with its `zero` and
     // `domainMid`), so `updateData` rows re-decide it. A raw domain (the
     // reader's pan/zoom, a legend zoom, a paint tie) still overrides it.
+    // The y range of the hand-made explainer pictures (`extent`,
+    // BayesianRegressionReports explainers/page/plot.js; snag
+    // `caesium-y-range-0d1df633`, decision `06b36cb`): with `air` (a pair of
+    // fractions, [0.05, 0.05] unless `config(axis=(; yautolimitmargin))`
+    // sets it), a y scale (one a mark's y, y2 or yc reads) whose range
+    // Vega-Lite would round out (`nice: true`, its default) instead takes
+    // the rows' extent, with zero where the scale includes it, plus that
+    // fraction of the span at each end that is not at zero, and is not
+    // rounded out. An end at zero stays there, so bars and areas still
+    // stand on the frame; Makie (`sdraw`) adds the same 5% at both ends.
+    // Vega's own `padding` cannot do it: it counts pixels and moves an end
+    // at zero. The extent is the copy's (`<scale>_aov_natural`), so new rows
+    // re-decide it, a single value is still widened as above, and the tick
+    // rule (`_tickRulePatch`) then picks its step on this range, as the
+    // pictures do. An authored `nice` (true is compiled as 10 for this,
+    // `_keptNice`), domain, `domainMin`/`domainMax`, a binned, log or time
+    // scale and a raw Vega spec (`air` null) keep Vega's range. The
+    // fractions are read from one signal, `aov_y_air`.
     // LOCKSTEP: nonsingular_limits (AlgebraOfGraphics src/algebra/layers.jl),
     // expandlimits (Makie src/makielayout/blocks/axis.jl), and the copies a
     // `vsave` file and a bare `to_html(spec)` page run, which load no runtime:
-    // `_singular_domain_patch!` and `_SINGULAR_DOMAIN_JS` (src/singular_domain.jl;
-    // test/singular_domain.jl checks the three write the same Vega).
+    // `_singular_domain_patch!` and `_singular_domain_js` (src/singular_domain.jl;
+    // test/singular_domain.jl and test/y_range.jl check the three write the same Vega).
     _SINGULAR_POSITION: ['x', 'x2', 'xc', 'y', 'y2', 'yc'],
     _SINGULAR_PAINT: ['fill', 'stroke'],
-    _singularDomainPatch: function(vg) {
-        var self = this, roles = {};
+    _Y_AIR: 'aov_y_air',
+    _Y_AIR_DEFAULT: [0.05, 0.05],
+    _singularDomainPatch: function(vg, air) {
+        var self = this, roles = {}, ys = {}, aired = false;
         (function walk(g) {
             (g.marks || []).forEach(function(m) {
                 if (m.type === 'group') walk(m);
@@ -5904,6 +5924,7 @@ window.AoV = window.AoV || {
                     r[0].forEach(function(p) {
                         [].concat(u[p] || []).forEach(function(e) {
                             if (e && typeof e.scale === 'string' && !roles[e.scale]) roles[e.scale] = r[1];
+                            if (e && typeof e.scale === 'string' && (p === 'y' || p === 'y2' || p === 'yc')) ys[e.scale] = true;
                         });
                     });
                 });
@@ -5923,14 +5944,127 @@ window.AoV = window.AoV || {
                     var centred = role === 'position' || s.domainMid != null;
                     var lo = centred ? '(' + v + ' === 0 ? -1 : ' + v + ' - abs(' + v + '))' : 'min(' + v + ', 0)';
                     var hi = centred ? '(' + v + ' === 0 ? 1 : ' + v + ' + abs(' + v + '))' : '(' + v + ' === 0 ? 1 : max(' + v + ', 0))';
-                    s.domainMin = {signal: one + lo + ' : null'};
-                    s.domainMax = {signal: one + hi + ' : null'};
+                    var otherwise = {lo: 'null', hi: 'null'};
+                    if (air && role === 'position' && ys[s.name] && s.nice === true && !s.bins && s.domainMid == null) {
+                        var w = 'peek(' + D + ')', span = '(' + w + ' - ' + v + ')', A = self._Y_AIR;
+                        var spread = 'isFinite(' + v + ') && isFinite(' + w + ') && ' + v + ' < ' + w + ' ? ';
+                        otherwise.lo = spread + '(' + v + ' === 0 ? 0 : ' + v + ' - ' + A + '[0] * ' + span + ') : null';
+                        otherwise.hi = spread + '(' + w + ' === 0 ? 0 : ' + w + ' + ' + A + '[1] * ' + span + ') : null';
+                        s.nice = false;
+                        aired = true;
+                    }
+                    s.domainMin = {signal: one + lo + ' : ' + otherwise.lo};
+                    s.domainMax = {signal: one + hi + ' : ' + otherwise.hi};
                 }
                 out.push(s);
                 return out;
             }, []);
             (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
         })(vg);
+        if (aired && !(vg.signals || []).some(function(sig) { return sig.name === self._Y_AIR; }))
+            (vg.signals = vg.signals || []).push({name: self._Y_AIR, value: air.slice()});
+        return vg;
+    },
+    // The y air of a spec (see above): its `config(axis=(; yautolimitmargin))`
+    // (`_aov.yAir`), or 5% at each end; none for a raw Vega spec, whose
+    // scales are its author's, or a framed plot, whose frames share the
+    // range their plan fixes (`_withFrame`).
+    _yAir: function(spec, opts) {
+        if (this._isVegaSpec(spec, opts) || this._framed(spec)) return null;
+        var a = spec && spec._aov && spec._aov.yAir;
+        return (Array.isArray(a) && a.length === 2 ? a : this._Y_AIR_DEFAULT).slice();
+    },
+    // Before the compile: an authored `nice: true` on a y scale is written
+    // as 10 (the count Vega's `true` uses), so the compiled scale tells it
+    // from Vega-Lite's default `nice` and keeps it (`_singularDomainPatch`).
+    // LOCKSTEP: `_with_kept_nice` (src/y_range.jl).
+    _keptNice: function(node) {
+        if (!node || typeof node !== 'object') return node;
+        var self = this, y = node.encoding && node.encoding.y, sc = y && y.scale;
+        if (sc && typeof sc === 'object' && sc.nice === true) sc.nice = 10;
+        ['layer', 'hconcat', 'vconcat', 'concat'].forEach(function(key) {
+            if (Array.isArray(node[key])) node[key].forEach(function(sub) { self._keptNice(sub); });
+        });
+        self._keptNice(node.spec);
+        return node;
+    },
+
+    // The x axis line at y = 0, as the hand-made explainer pictures draw it
+    // (`Y(clamp(0, lo, hi))`, BayesianRegressionReports explainers/page/plot.js;
+    // snag `caesium-y-range-0d1df633`, decision `06b36cb`): where a plot's
+    // y range holds zero above its bottom edge, its x axis line stands at
+    // zero, and its tick marks and labels stay at the bottom. Each plot (a
+    // single view, a layer, a concat panel, a facet cell: a group whose
+    // marks read one x scale and one continuous y scale) gets a line-only
+    // copy of its bottom x axis, whose line is drawn at `scale(y, 0)` only
+    // while zero is in that range, and the axis's own line shows only while
+    // it is not. So a plot whose range stays above zero (or whose zero is its
+    // bottom edge) draws what it drew; new rows, a resize and a zoom move or
+    // hide the line in the view. A facet's axis sits under its last cell
+    // (Vega-Lite's footer): each cell gets its line when the cells share
+    // their y scale. An axis without a line (`domain: false`, also through
+    // `config`) gives a copy without one. `config(axis=(; xaxisposition=:bottom))`
+    // (`_aov.zeroLine` false) keeps the line at the bottom.
+    // LOCKSTEP: `_zero_line_patch!` and `_ZERO_LINE_JS` (src/y_range.jl;
+    // test/y_range.jl checks the three write the same Vega).
+    _ZERO_LINE_Y: ['linear', 'pow', 'sqrt', 'symlog'],
+    _zeroLineOn: function(spec) { return !(spec && spec._aov && spec._aov.zeroLine === false); },
+    _zeroLinePatch: function(vg) {
+        var self = this, top = {}, groups = [];
+        (vg.scales || []).forEach(function(s) { top[s.name] = s; });
+        // A group that takes its parent's size (a line mark's series, Vega-Lite's
+        // `pathgroup`) is part of its parent's plot.
+        var inner = function(m) {
+            var u = (m.encode && m.encode.update) || {};
+            return ['width', 'height'].every(function(k) { return u[k] && u[k].field && u[k].field.group === k; });
+        };
+        (function walk(g, scales) {
+            var own = Object.assign({}, scales);
+            (g.scales || []).forEach(function(s) { own[s.name] = s; });
+            var reads = {x: {}, y: {}};
+            (function read(h) {
+                (h.marks || []).forEach(function(m) {
+                    if (m.type === 'group') { if (inner(m)) read(m); return; }
+                    var u = (m.encode && m.encode.update) || {};
+                    [['x', 'x2', 'xc'], ['y', 'y2', 'yc']].forEach(function(ps, i) {
+                        ps.forEach(function(p) {
+                            [].concat(u[p] || []).forEach(function(e) {
+                                if (e && typeof e.scale === 'string') reads[i ? 'y' : 'x'][e.scale] = true;
+                            });
+                        });
+                    });
+                });
+            })(g);
+            groups.push({group: g, scales: own, x: Object.keys(reads.x), y: Object.keys(reads.y)});
+            (g.marks || []).forEach(function(m) { if (m.type === 'group' && !inner(m)) walk(m, own); });
+        })(vg, {});
+        var main = function(a, X) { return a.scale === X && a.orient === 'bottom' && a.grid !== true; };
+        var footers = [];
+        groups.forEach(function(p) { (p.group.axes || []).forEach(function(a) { if (a.orient === 'bottom' && a.grid !== true) footers.push(a); }); });
+        var hidden = [];
+        groups.forEach(function(p) {
+            if (p.x.length !== 1 || p.y.length !== 1) return;
+            var X = p.x[0], Y = p.y[0], ys = p.scales[Y];
+            if (!ys || self._ZERO_LINE_Y.indexOf(ys.type || 'linear') === -1) return;
+            // Its own bottom axis, or else (a facet cell) the footer's, which
+            // sees the y scale only where the cells share it.
+            var axes = (p.group.axes || []).filter(function(a) { return main(a, X); });
+            if (!axes.length && top[Y] === ys) axes = footers.filter(function(a) { return a.scale === X; });
+            if (axes.length !== 1 || axes[0].domain === false) return;
+            var a = axes[0], N = JSON.stringify(Y), R = 'range(' + N + ')', y0 = 'scale(' + N + ', 0)';
+            var hi = 'max(' + R + '[0], peek(' + R + '))', lo = 'min(' + R + '[0], peek(' + R + '))';
+            var at = 'isFinite(' + y0 + ') && ' + y0 + ' >= ' + lo + ' && ' + y0 + ' < ' + hi;
+            var line = {scale: X, orient: 'bottom', grid: false, labels: false, ticks: false, aria: false,
+                maxExtent: 0, minExtent: 0, offset: 0,
+                encode: {domain: {update: {y: {signal: at + ' ? ' + y0 + ' - ' + hi + ' : 0'}, opacity: {signal: at + ' ? 1 : 0'}}}}};
+            Object.keys(a).forEach(function(k) { if (/^domain/.test(k) || k === 'translate' || k === 'style' || k === 'zindex') line[k] = a[k]; });
+            (p.group.axes = p.group.axes || []).push(line);
+            if (hidden.indexOf(a) === -1) {
+                hidden.push(a);
+                var enc = a.encode = Object.assign({}, a.encode), dom = enc.domain = Object.assign({}, enc.domain);
+                dom.update = Object.assign({}, dom.update, {opacity: {signal: at + ' ? 0 : 1'}});
+            }
+        });
         return vg;
     },
 
@@ -6433,8 +6567,11 @@ window.AoV = window.AoV || {
             if (typeof patch === 'function') vg = patch(vg);
             self._passiveMarks(vg);
             self._paintTiePatch(vg);
-            self._singularDomainPatch(vg);
-            if (!self._isVegaSpec(spec, opts)) self._tickRulePatch(vg);
+            self._singularDomainPatch(vg, self._yAir(spec, opts));
+            if (!self._isVegaSpec(spec, opts)) {
+                self._tickRulePatch(vg);
+                if (self._zeroLineOn(spec)) self._zeroLinePatch(vg);
+            }
             self._panZoomClip(vg);
             self._mapWheelPatch(vg);
             self._facetCellZoom(vg);
@@ -11440,7 +11577,7 @@ window.AoV = window.AoV || {
                     spec.width = 'container';
                     spec.autosize = {type: 'pad', contains: 'padding'};
                     var kept = {};
-                    ['frame', 'link', 'readout', 'select'].forEach(function(k) { if (spec._aov[k] !== undefined) kept[k] = spec._aov[k]; });
+                    ['frame', 'link', 'readout', 'select', 'yAir', 'zeroLine'].forEach(function(k) { if (spec._aov[k] !== undefined) kept[k] = spec._aov[k]; });
                     delete spec._aov;
                     if (Object.keys(kept).length) spec._aov = kept;
                 }

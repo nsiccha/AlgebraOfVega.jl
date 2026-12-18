@@ -111,12 +111,13 @@ end
     @test occursin("m.interactive = false", to_html(name_map(true); id="bare"))
     plain = to_html(name_map(false); id="bare")
     @test !occursin("interactive", plain)
-    # The quantitative colour still gets the single-value patch, followed
-    # by zoom clipping and wheel handling. The outer call runs last.
+    # The quantitative colour still gets the single-value patch (with the
+    # figure's y air, src/y_range.jl), followed by zoom clipping and wheel
+    # handling. The outer call runs last.
     singular = AlgebraOfVega._SINGULAR_DOMAIN_JS
     clip = AlgebraOfVega._PAN_ZOOM_CLIP_JS
     wheel = AlgebraOfVega._MAP_WHEEL_PATCH_JS
-    @test occursin("($wheel)(($clip)(($singular)(", plain)
+    @test occursin("($wheel)(($clip)((function (vg) { return ($singular)(vg, ", plain)
 
     # Static path: Makie's own attribute reaches the Makie plot.
     fig = Makie.Figure()

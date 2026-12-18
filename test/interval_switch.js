@@ -81,7 +81,8 @@
         await toggle(id);
         now = counts(view); y = domain(view, 'y');
         check(now.rule === shown.rule && button(id).getAttribute('aria-pressed') === 'true', id + ' shown again: ' + JSON.stringify(now));
-        check(y[0] <= -25 && y[1] >= 40, id + ' shown again: y domain ' + show(y));
+        // The 95 % intervals set the range again: they reach −29 to 36.
+        check(y[0] <= -29 && y[1] >= 36, id + ' shown again: y domain ' + show(y));
 
         // --- In a captioned figure's action row, in English and German.
         id = 'iv-caption'; view = views[id]; b = button(id);

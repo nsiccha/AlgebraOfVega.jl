@@ -78,10 +78,12 @@
         check(ruled >= 2, tag + ': ' + ruled + ' axes checked against the rule');
     }
     // The compiled axes of a scale: whether they compute the rule's count.
+    // An axis that draws only its line (the x axis line at y = 0,
+    // `_zeroLinePatch`) has no ticks to count.
     const compiled = (id, name) => {
         const out = [];
         (function walk(g) {
-            (g.axes || []).forEach(a => { if (a.scale === name) out.push(a.tickCount); });
+            (g.axes || []).forEach(a => { if (a.scale === name && !(a.labels === false && a.ticks === false && a.grid === false)) out.push(a.tickCount); });
             (g.marks || []).forEach(m => { if (m.type === 'group') walk(m); });
         })((AoV._results[id] || {}).vgSpec || {});
         return out;

@@ -315,7 +315,9 @@
                     check(m.plot === 200 && m.plotH === 200, tag('aspectcap', w) + ': plot ' + m.plot + 'x' + m.plotH);
                     m = await draw('dataaspect', renderer, w);
                     fits(tag('dataaspect', w), m);
-                    check(Math.abs(m.plotH - m.plot / 2) <= 1, tag('dataaspect', w) + ': plot ' + m.plot + 'x' + m.plotH);
+                    // y draws 0–5 with its 5% air at the top (0–5.25, the
+                    // y range rule), x its 0–10: one unit as long on both.
+                    check(Math.abs(m.plotH - m.plot * 5.25 / 10) <= 1, tag('dataaspect', w) + ': plot ' + m.plot + 'x' + m.plotH);
                     m = await draw('fixedaspect', renderer, w);
                     check(m.plot === 240 && m.plotH === 120, tag('fixedaspect', w) + ': plot ' + m.plot + 'x' + m.plotH);
                 }
