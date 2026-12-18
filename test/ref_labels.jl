@@ -124,3 +124,174 @@ end
         end
     end
 end
+
+# `visual(VLines; text_position=:inside)` (and VSpan) stands the labels inside
+# the plot area: a y title drawn level above the plot (the caesium pictures'
+# frame) can then never meet them (snag `in-portfolio-s-c-b28f2fc6`, decision
+# `12r59n2`, option 1). `:above` stays the default.
+@testitem "reference labels inside the plot: lowering" tags=[:reflabels] begin
+    using AlgebraOfVega
+    import AlgebraOfGraphics
+    line = data((; t=collect(1.0:10), y=sin.(1:10))) * mapping(:t, :y) * visual(Lines)
+    refs = (; t=[3.0, 3.2, 7.0], name=["Issue", "Update", "Deadline"])
+    span = (; a=[5.0], b=[6.0], name=["Window"])
+    vl = to_vegalite(line + data(refs) * mapping(:t; text=:name) * visual(VLines; color=:gray, text_position=:inside) +
+        data(span) * mapping(:a, :b; text=:name) * visual(VSpan; alpha=0.1, text_position="inside"))
+    ls = vl["layer"]
+    @test [AlgebraOfVega._mark_type(l["mark"]) for l in ls] == ["line", "rule", "text", "rect", "text"]
+    for k in (3, 5)
+        m, t = ls[k]["mark"], ls[k]["transform"]
+        # The baseline 12 px below the top edge, rows stepping 14 px down; 4 px
+        # right of the line, or left of it once the runtime says so.
+        @test m["baseline"] == "alphabetic"
+        @test m["align"] == Dict("expr" => "aov_ref_left[datum.__aov_ref_key] === true ? 'right' : 'left'")
+        @test m["dx"] == Dict("expr" => "aov_ref_left[datum.__aov_ref_key] === true ? -4 : 4")
+        @test only(x["calculate"] for x in t if get(x, "as", "") == "__aov_ref_y") ==
+            "12 + 14 * max(0, isValid(aov_ref_rows[datum.__aov_ref_key]) ? aov_ref_rows[datum.__aov_ref_key] : 0)"
+        @test any(x -> get(x, "as", "") == "__aov_ref_inside", t)
+        @test "aov-passive" in m["style"] && m["clip"] === false
+    end
+    @test ls[3]["mark"]["color"] == "gray"
+    @test Set(p["name"] for p in vl["params"]) ⊇ Set(["aov_ref_rows", "aov_ref_left"])
+    # The placement tag is consumed: no unit carries it into the spec.
+    @test !occursin("_aov_ref_position", repr(vl))
+    # `:above`, as a Symbol or a String, is the default: the same spec, and no
+    # `aov_ref_left` parameter.
+    default = to_vegalite(line + data(refs) * mapping(:t; text=:name) * visual(VLines))
+    @test to_vegalite(line + data(refs) * mapping(:t; text=:name) * visual(VLines; text_position=:above)) == default
+    @test to_vegalite(line + data(refs) * mapping(:t; text=:name) * visual(VLines; text_position="above")) == default
+    @test !any(p -> p["name"] == "aov_ref_left", default["params"])
+    @test default["layer"][3]["mark"]["baseline"] == "bottom"
+    # A figure of one inside reference layer becomes two layers.
+    one = to_vegalite(data(refs) * mapping(:t; text=:name) * visual(VLines; text_position=:inside))
+    @test length(one["layer"]) == 2 && one["layer"][2]["mark"]["baseline"] == "alphabetic"
+    @test !occursin("_aov_ref_position", repr(one))
+    # Without a `text` mapping there is nothing to place.
+    plain = to_vegalite(line + data(refs) * mapping(:t) * visual(VLines; text_position=:inside))
+    @test length(plain["layer"]) == 2 && !occursin("_aov_ref_position", repr(plain))
+    # A misspelt placement is refused rather than leaving the label above.
+    for bad in (:below, "Inside", 1, true)
+        @test_throws ArgumentError to_vegalite(data(refs) * mapping(:t; text=:name) * visual(VLines; text_position=bad))
+    end
+    # sdraw drops the setting with the label text Makie cannot draw, and still
+    # refuses a value vdraw refuses.
+    l = data(refs) * mapping(:t; text=:name) * visual(VLines; color=:gray, text_position=:inside)
+    s = @test_logs (:warn, r"Makie draws no labels") AlgebraOfVega._without_ref_text(l)
+    @test !haskey(s.named, :text)
+    @test !haskey(AlgebraOfVega.extract_visual(s).attributes, :text_position)
+    @test AlgebraOfVega.extract_visual(s).attributes[:color] == :gray
+    u = AlgebraOfVega._without_ref_text(data(refs) * mapping(:t) * visual(VLines; text_position=:inside))
+    @test !haskey(AlgebraOfVega.extract_visual(u).attributes, :text_position)
+    @test_throws ArgumentError AlgebraOfVega._without_ref_text(data(refs) * mapping(:t) * visual(VLines; text_position=:below))
+end
+
+@testitem "reference labels inside the plot in the browser: clear of a level y title" tags=[:reflabels, :browser] begin
+    using AlgebraOfVega, JSON
+    import AlgebraOfGraphics
+    html(x) = sprint(show, MIME"text/html"(), x)
+    chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
+    if isempty(chrome)
+        @test_skip "headless Chrome is not installed"
+    else
+        # The caesium pictures' frame (Portfolio `CS_PICTURE_PLOT`): the key above
+        # the plot and the y title level between it and the plot, starting where
+        # the tick labels start.
+        frame = config(config=(; legend=(; orient="top", offset=30), view=(; stroke=nothing),
+            axisX=(; grid=false, titleAnchor="end"),
+            axisY=(; titleAngle=0, titleAnchor="end", titleAlign="left", titleBaseline="bottom", titleY=-9)))
+        x, y = "Log activity (log Bq/kg)", "Density per log-activity unit"
+        curve = data((; t=collect(0.0:0.25:10), d=exp.(-((0.0:0.25:10) .- 5) .^ 2 ./ 4))) *
+            mapping(:t => x, :d => y) * visual(Lines; label="Underlying values")
+        limit(at) = data((; lower=[at])) * mapping(:lower => x; text=direct("Detection limit")) *
+            visual(VLines; color=:ink, linestyle=:dot, text_position=:inside)
+        fig(layers) = layers * frame * config(width=600, height=162, scales=scales(X=(; nice=false), Y=(; zero=true)))
+        crowd = data((; t=[2.0, 2.2, 2.4], name=["Issued", "Updated", "Revised"])) * mapping(:t => x; text=:name) *
+            visual(VLines; color=:ink, text_position=:inside)
+        ids = ["left", "mid", "right", "crowd"]
+        page = [vdraw(fig(curve + limit(0.0)); id="left"), vdraw(fig(curve + limit(5.0)); id="mid"),
+            vdraw(fig(curve + limit(10.0)); id="right"), vdraw(fig(curve + crowd); id="crowd")]
+        driver = """
+        (async function () {
+            const out = {errors: []};
+            window.addEventListener('error', e => out.errors.push(String(e.message)));
+            const pause = () => new Promise(r => setTimeout(r, 20));
+            const ids = $(JSON.json(ids));
+            for (const id of ids) {
+                for (let i = 0; i < 300 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await pause();
+            }
+            for (let i = 0; i < 25; i++) await pause();
+            // Bounds in the view's coordinates: each group offsets its items.
+            const read = id => {
+                const view = AoV.views[id], got = {labels: [], width: view.width(), height: view.height()};
+                (function walk(it, ox, oy) {
+                    const b = it.bounds, box = b && {x1: b.x1 + ox, x2: b.x2 + ox, y1: b.y1 + oy, y2: b.y2 + oy};
+                    if (it.mark && it.mark.marktype === 'text' && it.datum && it.datum.__aov_ref_key !== undefined && it.opacity !== 0)
+                        got.labels.push(Object.assign({key: it.datum.__aov_ref_key, x: it.x + ox, y: it.y + oy, lineX: it.x}, box));
+                    if (it.mark && it.mark.role === 'axis-title' && it.text === $(JSON.json(y))) got.ytitle = box;
+                    const g = it.mark && it.mark.marktype === 'group';
+                    (it.items || []).forEach(c => walk(c, g ? ox + (it.x || 0) : ox, g ? oy + (it.y || 0) : oy));
+                })(view.scenegraph().root, 0, 0);
+                got.rows = view.signal('aov_ref_rows');
+                got.left = view.signal('aov_ref_left');
+                return got;
+            };
+            // A driver that throws still reports, with the reason, rather than
+            // leaving the test to say only that no result came back.
+            try { ids.forEach(id => out[id] = read(id)); }
+            catch (err) { out.errors.push('driver: ' + String(err && err.stack || err)); }
+            const pre = document.createElement('pre'); pre.id = 'aov-ref-inside';
+            pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+        })();
+        """
+        mktempdir(prefix="kb-aov-ref-inside-") do dir
+            head = join(html(n) for n in vega_head(; source=:inline))
+            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
+                "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
+            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,1200
+                --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
+                stderr=joinpath(dir, "chrome.log")), String)
+            m = match(r"<pre id=\"aov-ref-inside\">([^<]*)</pre>", output)
+            @test !isnothing(m)
+            if !isnothing(m)
+                r = JSON.parse(replace(m[1], "&quot;" => "\"", "&amp;" => "&"))
+                @info "inside reference labels" r
+                @test isempty(r["errors"])
+            end
+            if !isnothing(m) && isempty(r["errors"])
+                overlap(a, b) = a["x1"] < b["x2"] && b["x1"] < a["x2"] && a["y1"] < b["y2"] && b["y1"] < a["y2"]
+                for id in ("left", "mid", "right")
+                    f = r[id]
+                    l = only(f["labels"])
+                    # The y title stands level above the plot, and the label never meets it.
+                    @test f["ytitle"]["y2"] <= l["y1"]
+                    @test !overlap(l, f["ytitle"])
+                end
+                # The label's baseline stands 12 px below the plot's top edge, whose
+                # y the y title's bottom (`titleY = -9`) is 9 px above.
+                top = r["left"]["ytitle"]["y2"] + 9
+                for id in ("left", "mid", "right")
+                    @test r[id]["labels"][1]["y"] ≈ top + 12 atol = 1
+                end
+                # At the left edge and mid-plot the label starts 4 px right of its line.
+                for id in ("left", "mid")
+                    l = only(r[id]["labels"])
+                    @test l["x1"] ≈ l["x"] + 4 atol = 1.5
+                    @test isempty(r[id]["left"])
+                end
+                # On the right edge it stands left of its line, inside the plot.
+                l = only(r["right"]["labels"])
+                @test l["x2"] ≈ l["x"] - 4 atol = 1.5
+                @test l["x1"] > r["right"]["ytitle"]["x2"]
+                @test r["right"]["left"] == Dict(l["key"] => true)
+                # Close labels take rows stepping down into the plot, never overprinting.
+                cs = r["crowd"]["labels"]
+                @test length(cs) == 3
+                @test !any(overlap(cs[i], cs[j]) for i in eachindex(cs) for j in i+1:length(cs))
+                @test sort(collect(values(r["crowd"]["rows"]))) == [0, 1, 2]
+                @test sort([c["y"] for c in cs]) ≈ top .+ [12, 26, 40] atol = 1
+                @test all(c -> c["y1"] > r["crowd"]["ytitle"]["y2"], cs)
+            end
+        end
+    end
+end

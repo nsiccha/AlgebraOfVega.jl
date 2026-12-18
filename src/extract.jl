@@ -498,6 +498,11 @@ function visual_attrs_to_mark_props(vis::Visual)
         elseif k === :label
             # Not a mark property: the layer's legend entry and readout name
             # (`_apply_layer_labels!`, `_apply_label_legends!`).
+        elseif k === :text_position && vis.plottype <: _RefPositioned
+            # Not a mark property: where the layer's `text` labels stand
+            # (`_apply_layer_text_position!`, src/ref_labels.jl). A value other
+            # than `:above` or `:inside` is refused here.
+            _ref_text_position(v)
         elseif !ismissing(errorbar_props)
             isnothing(errorbar_props) ? push!(ignored, k) : merge!(p, errorbar_props)
         elseif k === :opacity || k === :alpha

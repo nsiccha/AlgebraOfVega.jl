@@ -602,15 +602,27 @@ _per_group_extent(t) = t
 
 # A reference line's or period's `text` mapping names it in the browser
 # (src/ref_labels.jl); Makie's `vlines`/`vspan`/`hlines`/`hspan` have no text,
-# so the static figure leaves the labels out.
+# so the static figure leaves the labels out. Their placement,
+# `visual(VLines/VSpan; text_position=…)`, goes with them: Makie would refuse it
+# as an unknown attribute. It is still checked, so a value `vdraw` refuses is
+# refused here too.
 function _without_ref_text(l::Layer)
     vis = extract_visual(l)
-    (isnothing(vis) || !(vis.plottype <: Union{VLines,VSpan,HLines,HSpan}) || !haskey(l.named, :text)) && return l
+    isnothing(vis) && return l
+    t = l.transformation
+    if vis.plottype <: _RefPositioned && haskey(vis.attributes, :text_position)
+        _ref_text_position(vis.attributes[:text_position])
+        t = _map_visuals(_without_text_position, t)
+    end
+    (!(vis.plottype <: Union{VLines,VSpan,HLines,HSpan}) || !haskey(l.named, :text)) &&
+        return t === l.transformation ? l : Layer(t, l.data, l.positional, l.named)
     @warn "sdraw: Makie draws no labels on $(_plotsym(vis.plottype)); the `text` mapping of this reference layer is left out (vdraw and vsave label it)." maxlog=1
     named = [k => v for (k, v) in pairs(l.named) if k !== :text]
     m = AlgebraOfVega.mapping(l.positional...; named...)
-    Layer(l.transformation, l.data, m.positional, m.named)
+    Layer(t, l.data, m.positional, m.named)
 end
+_without_text_position(v::Visual) = haskey(v.attributes, :text_position) ?
+    Visual(v.plottype, NamedArguments(Dict(k => x for (k, x) in pairs(v.attributes) if k !== :text_position)), v.target) : v
 
 function _to_aog_drawable(layers::Layers)
     converted = map(_convert_single_layer, layers.layers)
