@@ -40,8 +40,8 @@ failing at run time with a `MethodError`.
   through it. Where the range stays above zero, nothing changes. Each facet
   row draws its own line where the rows share their y scale (rows with their
   own, `linkyaxes = :none`, keep the line at the bottom), and the line
-  follows new rows, a resize and a zoom. `config(axis = (; xaxisposition = :bottom))` keeps the line at the
-  bottom; `:top` is drawn by `sdraw` only, and the browser says so. Any other
+  follows new rows and a resize. `config(axis = (; xaxisposition = :bottom))`
+  keeps the line at the bottom; `:top` is drawn by `sdraw` only, and the browser says so. Any other
   value of either key is refused with an `ArgumentError`.
 - Both apply in the browser, in `vsave` files and on a bare `to_html(spec)`
   page. `to_vegalite` output is unchanged except for `_aov.yAir` and
