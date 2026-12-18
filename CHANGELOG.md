@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.173
+
+- **A plot in a captioned figure (`with_plot_caption`) keeps below its lowest
+  text only the room that text's letters need,** instead of Vega's 5 px. The
+  runtime measures how far the page font's letters (descenders such as g, p,
+  y and brackets) reach below the box Vega lays text out in, for every font
+  and text size the plot uses, and keeps that much plus 1 px for edge
+  smoothing: 2 px with a common sans-serif, 1 px with Lato, 3 px with DejaVu
+  Serif. So a captioned plot ends 2 to 4 px higher, as far from the next
+  heading as the hand-made pictures such figures replace, and nothing is cut.
+  The space above the plot and at its sides stays 5 px. A plot that states
+  its own `config(padding = …)` keeps it; a browser that cannot measure text
+  keeps 5 px. The image a dark page downloads has the shown plot's size.
+  Uncaptioned plots, `vsave` files and report images are unchanged.
+
 ## 0.2.172
 
 - **`visual(VLines; text_position = :inside)`, and the same on `VSpan`, puts
