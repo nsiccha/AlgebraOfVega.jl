@@ -15,6 +15,38 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.174
+
+- **A number y axis shows its data's range plus 5% at each end that is not at
+  zero, no longer rounded out to round numbers,** as the hand-made explainer
+  pictures and Makie (`sdraw`) draw it. The range is the rows' extent, with
+  zero where the scale includes it (bars, and `scales(Y = (; zero = true))`),
+  and an end at zero stays there, so bars and densities still stand on the
+  frame. Ticks
+  are then picked on that range, so a chart of −0.095 to 0.089 at 162 px
+  reads −0.1 and 0.0, where it read −0.10, −0.05, …, 0.10 on a range rounded
+  out to ±0.1. Expect every figure's y range to change slightly: the top
+  and bottom ticks no longer sit on the frame edge, and a tall plot can get
+  fewer ticks (a 400 px plot of 0–100 reads 0, 20, …, 100). Points at the
+  data's ends now stand inside the frame. `config(axis = (; yautolimitmargin
+  = (lo, hi)))`, Makie's key, sets the two shares; `(0, 0)` draws the exact
+  extent. An authored `scales(Y = (; nice = …))`, `domain` or `limits` keeps
+  the range as before, and so do log, time, binned and category scales, raw
+  Vega specs and framed plots (`frame`), whose frames share one range.
+- **The x axis line stands at y = 0 where the y range holds zero above its
+  bottom edge,** as in the pictures; the tick marks and labels stay at the
+  bottom. Charts of deviations, residuals and effects get their baseline at
+  zero without an `HLines`; a scatter crossing zero gets a solid line
+  through it. Where the range stays above zero, nothing changes. Each facet
+  row draws its own line where the rows share their y scale (rows with their
+  own, `linkyaxes = :none`, keep the line at the bottom), and the line
+  follows new rows and a resize. `config(axis = (; xaxisposition = :bottom))`
+  keeps the line at the bottom; `:top` is drawn by `sdraw` only, and the browser says so. Any other
+  value of either key is refused with an `ArgumentError`.
+- Both apply in the browser, in `vsave` files and on a bare `to_html(spec)`
+  page. `to_vegalite` output is unchanged except for `_aov.yAir` and
+  `_aov.zeroLine`, which record the two settings when a figure sets them.
+
 ## 0.2.173
 
 - **A plot in a captioned figure (`with_plot_caption`) keeps below its lowest
@@ -29,6 +61,7 @@ failing at run time with a `MethodError`.
   its own `config(padding = …)` keeps it; a browser that cannot measure text
   keeps 5 px. The image a dark page downloads has the shown plot's size.
   Uncaptioned plots, `vsave` files and report images are unchanged.
+
 
 ## 0.2.172
 

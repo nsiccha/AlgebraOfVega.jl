@@ -58,8 +58,11 @@
         check(got.w >= 870 && got.w <= 902, label + ': canvas width ' + got.w + ' in a 900 px column');
         const tall = fixture.bars[p.id];
         if (tall) {
-            const full = got.bars.filter(b => b >= got.plot - 1 && b > 0).length;
-            check(full === tall, label + ': ' + full + ' bars at the full plot height, not ' + tall);
+            // The tallest bar reaches the top of the rows' range, below the
+            // 5% of it the y range rule adds above (a range from 0 to 1.05
+            // of the bar).
+            const full = got.bars.filter(b => Math.abs(b - got.plot / 1.05) <= 1).length;
+            check(full === tall, label + ': ' + full + ' bars reach the top of the rows\' range, not ' + tall);
         }
         return got;
     }

@@ -3432,6 +3432,10 @@ function _apply_axis_sugar!(spec, nt::NamedTuple)
     end
     aspect = _axis_aspect(get(nt, :aspect, nothing))
     isnothing(aspect) || (get!(Dict{String,Any}, spec, "_aov")["aspect"] = aspect)
+    air = _axis_y_air(get(nt, :yautolimitmargin, nothing))
+    isnothing(air) || (get!(Dict{String,Any}, spec, "_aov")["yAir"] = air)
+    _axis_x_position(get(nt, :xaxisposition, nothing)) === :bottom &&
+        (get!(Dict{String,Any}, spec, "_aov")["zeroLine"] = false)
     _apply_tick_label_rotations!(spec, nt)
     _apply_axis_labels!(spec, nt)
     spec
@@ -3454,7 +3458,7 @@ end
 # `Axis` (`sdraw` does too, src/static_prep.jl); any other one is dropped here, and
 # says so once instead of being ignored without a word.
 const _AXIS_KEYS_LOWERED = (:limits, :clamp, :aspect, :xticklabelrotation, :yticklabelrotation,
-    first.(_AXIS_LABEL_KEYS)...)
+    :yautolimitmargin, :xaxisposition, first.(_AXIS_LABEL_KEYS)...)
 function _warn_unlowered_axis_keys(nt::NamedTuple)
     for k in keys(nt)
         k in _AXIS_KEYS_LOWERED && continue
@@ -3508,6 +3512,34 @@ end
 _axis_aspect(a) = throw(ArgumentError(
     "AlgebraOfVega: `config(axis=(; aspect=…))` takes a positive number (width over height), " *
     "`AxisAspect(r)` or `DataAspect()` (the last two from Makie), as AlgebraOfGraphics does; got $(repr(a))."))
+
+# Makie's `yautolimitmargin`: the share of the y data's span added below and
+# above it. The Vega path adds it at each end of a y range that is not at zero
+# (src/y_range.jl, `_singularDomainPatch` in vendor/aov-runtime.js); `(0, 0)`
+# draws the data's extent itself. Recorded in `_aov.yAir`.
+_axis_y_air(::Nothing) = nothing
+function _axis_y_air(m::Union{Tuple,AbstractVector})
+    length(m) == 2 && all(v -> v isa Real && !(v isa Bool) && isfinite(v) && v >= 0, m) || _axis_y_air_error(m)
+    Any[Float64(m[1]), Float64(m[2])]
+end
+_axis_y_air(m) = _axis_y_air_error(m)
+_axis_y_air_error(m) = throw(ArgumentError(
+    "AlgebraOfVega: `config(axis=(; yautolimitmargin=…))` takes two shares of the y data's span, " *
+    "added below and above it, as Makie does: two finite numbers that are not negative, such as `(0.05, 0.05)`; got $(repr(m))."))
+
+# Makie's `xaxisposition`. The Vega path draws the x axis line at y = 0 where
+# the y range holds zero (src/y_range.jl); `:bottom` keeps it at the bottom
+# (`_aov.zeroLine`). `:top` is Makie's only (`sdraw`).
+_axis_x_position(::Nothing) = nothing
+function _axis_x_position(p::Symbol)
+    p === :top && @warn "AlgebraOfVega: `config(axis=(; xaxisposition=:top))` is not lowered to Vega-Lite; the interactive plot and `vsave` keep the x axis at the bottom (`sdraw` hands it to Makie's `Axis`)." _id=(:axis, :xaxisposition) maxlog=1
+    p in (:bottom, :top) || _axis_x_position_error(p)
+    p
+end
+_axis_x_position(p) = _axis_x_position_error(p)
+_axis_x_position_error(p) = throw(ArgumentError(
+    "AlgebraOfVega: `config(axis=(; xaxisposition=…))` takes `:bottom` (the x axis line at the bottom, not at y = 0) " *
+    "or `:top` (Makie's, for `sdraw`), as Makie does; got $(repr(p))."))
 
 # Sugar for VL resolve: independent_scales=true, =:x, =(:x,:y)
 _independent_axes(val::Bool) = val === true ? ["x", "y"] : String[]

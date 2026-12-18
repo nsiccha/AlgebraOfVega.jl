@@ -102,9 +102,11 @@ end
                 write(input, AlgebraOfVega._vl_json(vl))
                 run(`$(AlgebraOfVega._vsave_command(joinpath(dir, "$name.svg")).compile) --input $input --output $output`)
                 vg = JSON.parse(read(output, String))
-                # With the tick rule the bare page and `vsave` run after it.
-                (; name, vl, vg, julia=AlgebraOfVega._tick_rule_patch!(AlgebraOfVega._singular_domain_patch!(deepcopy(vg))),
-                   opts=AlgebraOfVega._standalone_embed_opts(vl))
+                # With the y air, and the tick rule and x axis line the bare
+                # page and `vsave` run after it (src/y_range.jl).
+                julia = AlgebraOfVega._tick_rule_patch!(AlgebraOfVega._singular_domain_patch!(deepcopy(vg), AlgebraOfVega._y_air(vl)))
+                AlgebraOfVega._zero_line_on(vl) && AlgebraOfVega._zero_line_patch!(julia)
+                (; name, vl, vg, julia, opts=AlgebraOfVega._standalone_embed_opts(vl))
             end
             write(joinpath(dir, "fixtures.json"), JSON.json(fixtures))
             script, vendor = joinpath(@__DIR__, "singular_domain_static.js"), joinpath(@__DIR__, "..", "vendor")

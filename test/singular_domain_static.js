@@ -16,8 +16,10 @@ const canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' 
 const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 const results = [];
 for (const {name, vl, vg, julia, opts} of JSON.parse(fs.readFileSync(process.argv[3]))) {
-    // The bare page runs the tick rule after it (src/tick_rule.jl), as the runtime does.
-    const runtime = ctx.AoV._tickRulePatch(ctx.AoV._singularDomainPatch(structuredClone(vg)));
+    // The bare page runs the tick rule after it (src/tick_rule.jl), and the
+    // figure's y air and x axis line (src/y_range.jl), as the runtime does.
+    let runtime = ctx.AoV._tickRulePatch(ctx.AoV._singularDomainPatch(structuredClone(vg), ctx.AoV._yAir(vl)));
+    if (ctx.AoV._zeroLineOn(vl)) runtime = ctx.AoV._zeroLinePatch(runtime);
     const embed = vm.runInContext('(' + opts + ')', ctx);
     const twin = embed.patch ? embed.patch(structuredClone(vg)) : null;
     const widened = JSON.stringify(runtime).includes('_aov_natural');

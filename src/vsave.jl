@@ -98,13 +98,16 @@ end
 function _vsave_render(vl, path::AbstractString, cmd::NamedTuple)
     mktempdir() do dir
         input, vega = joinpath(dir, "figure.vl.json"), joinpath(dir, "figure.vg.json")
-        write(input, _vl_json(_vsave_broadcast(_vsave_inline_data(_vsave_aspect(_without_tick_caps(_without_ribbon_view(vl)))))))
+        write(input, _vl_json(_vsave_broadcast(_vsave_inline_data(_vsave_aspect(_with_kept_nice(_without_tick_caps(_without_ribbon_view(vl))))))))
         run_step(c, from, to) = (err = IOBuffer();
             success(pipeline(`$c --input $from --output $to`; stdout=devnull, stderr=err)) ||
                 error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err))))
         run_step(cmd.compile, input, vega)
-        # A fresh parse, so the patch writes only into rows of its own.
-        write(vega, JSON.json(_tick_rule_patch!(_singular_domain_patch!(JSON.parse(read(vega, String))))))
+        # A fresh parse, so the patch writes only into rows of its own. The
+        # runtime's order (`_withLiveRows`, vendor/aov-runtime.js).
+        vg = _tick_rule_patch!(_singular_domain_patch!(JSON.parse(read(vega, String)), _y_air(vl)))
+        _zero_line_on(vl) && _zero_line_patch!(vg)
+        write(vega, JSON.json(vg))
         run_step(cmd.render, vega, path)
     end
     path
