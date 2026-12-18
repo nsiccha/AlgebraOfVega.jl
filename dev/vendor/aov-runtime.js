@@ -3239,8 +3239,14 @@ window.AoV = window.AoV || {
             if (self._embedTok[id] !== tok) return Promise.resolve();
             // Host theme, read now: a theme change re-runs this embed.
             var built = build(budget, plan, null), s = built.spec, embedOpts = built.opts;
-            // The same drawing in other colours, for the image download.
-            var again = function(look) { return build(budget, plan, look); };
+            // The same drawing in other colours, for the image download,
+            // with the shown drawing's padding (a light page's image is the
+            // shown view's own).
+            var again = function(look) {
+                var drawing = build(budget, plan, look);
+                self._captionedPadding(el, drawing.spec, drawing.opts);
+                return drawing;
+            };
             var fonts = self._fontsPending((s.config && s.config.font) || (embedOpts.config && embedOpts.config.font));
             // Per-panel axis titles (src/panel_labels.jl): the tooltip names
             // each panel's title, through a handler vega-embed installs
@@ -3257,6 +3263,8 @@ window.AoV = window.AoV || {
         var render = function(s, embedOpts, again) {
             // Superseded while its font loaded.
             if (self._embedTok[id] !== tok) return Promise.resolve();
+            // Measured in the loaded font.
+            self._captionedPadding(el, s, embedOpts);
             // Replace (not leak) the previous view
             self._finalizeView(id);
             // Only the latest embed registers its view; one that resolves after
@@ -3833,6 +3841,94 @@ window.AoV = window.AoV || {
         }
         if (this._uaFont === undefined) this._uaFont = computed('fontFamily', 'initial');
         return cs.fontFamily && cs.fontFamily !== this._uaFont ? cs.fontFamily : null;
+    },
+    // A plot in a captioned figure (`with_plot_caption`) keeps below its
+    // drawing's lowest text only the room that text's letters need. Vega
+    // leaves 5 px of padding inside the drawing on every side; below a
+    // captioned plot the figure's own spacing follows (its margin, its data
+    // preview, its frame controls), and the 5 px left the plot 3 px further
+    // from the next heading than the hand-made pictures it replaces (snag
+    // captioned-chart-f437c1ac, decision 0eyygsl). The bottom padding is how
+    // far the page font's letters reach below Vega's text box (_textOverhang),
+    // over every font and text size the plot uses, plus 1 px for edge
+    // smoothing: 2 px for 12 px titles in a common sans-serif. The top and
+    // the sides keep Vega's 5 px: the heading above already stands as far
+    // from the plot as in the pictures. A spec, its config or the embed
+    // config that states `padding` keeps it, and a browser that cannot
+    // measure text keeps Vega's 5 px. Uncaptioned plots, `vsave` files and
+    // report images are drawn as before.
+    _CAPTION_PAD: 5,
+    _captionedPadding: function(el, spec, opts) {
+        if (!el || typeof el.closest !== 'function' || !el.closest('figure.captioned')) return;
+        var cfg = spec.config, own = opts && opts.config;
+        if (spec.padding !== undefined || (cfg && cfg.padding !== undefined) || (own && own.padding !== undefined)) return;
+        // Vega-Lite's default text sizes, for text the spec does not size.
+        var sizes = {10: true, 11: true, 12: true, 13: true}, fonts = {};
+        this._textStyles(spec, sizes, fonts);
+        if (own) this._textStyles(own, sizes, fonts);
+        // The plot's font, as _fontsPending reads it, else Vega's.
+        var font = (cfg && typeof cfg.font === 'string' && cfg.font) || (own && typeof own.font === 'string' && own.font) || 'sans-serif';
+        fonts[font] = true;
+        var need = 0, self = this;
+        var measured = Object.keys(fonts).every(function(f) {
+            return Object.keys(sizes).every(function(h) {
+                var over = self._textOverhang(f, +h);
+                if (over === null) return false;
+                need = Math.max(need, over);
+                return true;
+            });
+        });
+        if (!measured) return;
+        var pad = this._CAPTION_PAD;
+        spec.padding = {top: pad, left: pad, right: pad, bottom: need + 1};
+    },
+    // The text sizes and fonts a spec states, anywhere but in its data and
+    // AoV's records (`_aov`, `_aovSummary`): every `…fontSize` and every
+    // `font`, `labelFont`, `titleFont` and `subtitleFont` (a number or a
+    // string, or a Vega `{value: …}`), in its config, its marks, its guides
+    // and its encodings.
+    _textStyles: function(node, sizes, fonts) {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+            for (var i = 0; i < node.length; i++) this._textStyles(node[i], sizes, fonts);
+            return;
+        }
+        for (var k in node) {
+            if (!Object.prototype.hasOwnProperty.call(node, k) || k === 'data' || k === 'datasets' ||
+                    k === '_aov' || k === '_aovSummary') continue;
+            var v = node[k], val = v && typeof v === 'object' && !Array.isArray(v) ? v.value : v;
+            if (/fontsize$/i.test(k)) {
+                if (typeof val === 'number' && val > 0 && isFinite(val)) sizes[val] = true;
+            } else if (/^(font|labelFont|titleFont|subtitleFont)$/.test(k)) {
+                if (typeof val === 'string' && val) fonts[val] = true;
+            } else this._textStyles(v, sizes, fonts);
+        }
+    },
+    // How many whole pixels the lowest letters of `h` px text in `font`
+    // (regular or bold) reach below Vega's box for that text, 0 when the box
+    // holds them; null when this browser cannot measure text. Vega's box for
+    // a line of text ends h − round(0.8·h) below its baseline
+    // (vega-scenegraph's text bounds); its letters end where the font's
+    // descenders and brackets do.
+    _OVERHANG_TEXT: 'gjpqy()[]{}|',
+    _textOverhang: function(font, h) {
+        var ctx = this._measureCtx;
+        if (ctx === undefined) {
+            var canvas = typeof document !== 'undefined' && document.createElement('canvas');
+            ctx = this._measureCtx = (canvas && canvas.getContext && canvas.getContext('2d')) || null;
+        }
+        if (!ctx) return null;
+        var box = h - Math.round(0.8 * h), over = 0, weights = ['', 'bold '];
+        for (var i = 0; i < weights.length; i++) {
+            var weight = weights[i];
+            // An invalid font leaves ctx.font as it was: sans-serif.
+            ctx.font = weight + h + 'px sans-serif';
+            ctx.font = weight + h + 'px ' + font;
+            var below = ctx.measureText(this._OVERHANG_TEXT).actualBoundingBoxDescent;
+            if (typeof below !== 'number' || !isFinite(below)) return null;
+            over = Math.max(over, Math.ceil(below - box));
+        }
+        return over;
     },
     // `a, rgb(1, 2, 3), b` → ['a', 'rgb(1, 2, 3)', 'b']: commas inside
     // parentheses belong to their colour.
