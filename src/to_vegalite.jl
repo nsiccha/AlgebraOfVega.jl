@@ -839,28 +839,34 @@ end
 # width), the mark's own symbol for a point. Each label gets a legend of its own,
 # the channel resolved independently on the layers above it, which also places
 # these legends after the mapped scales' ones. In a faceted figure that would
-# repeat the legend in every panel, so there the labels of a channel share one
-# legend, its symbols drawn like the first label's mark (Vega-Lite drops a
-# legend's per-entry `encode`), each with its own dash or opacity. Above or below
+# repeat the legend in every panel, so there each label gets a channel of its own
+# (`_facet_label_groups`), whose shared legend Vega-Lite draws once. Above or below
 # the plot these legends stand side by side, so their rows are made equally tall
 # (`_even_label_entries!`). A text layer has no entry. A channel a
 # mapping already uses (a `linestyle` or `opacity` mapping) is left to it, with a
-# warning. The units are tagged by `_apply_layer_labels!`; the runtime's readout
-# names their series by the tag.
+# warning where no other can carry the entry. The units are tagged by
+# `_apply_layer_labels!`; the runtime's readout names their series by the tag.
 _apply_label_legends!(spec) = spec
 function _apply_label_legends!(spec::Dict)
     labelled = Tuple{Dict,String,Vector{Dict},Bool}[]
     _collect_labelled!(labelled, spec, nothing, Dict[], false)
     isempty(labelled) && return spec
-    used = Set{String}()
-    _each_unit_rows(spec) do u, _
-        enc = get(u, "encoding", nothing)
-        enc isa Dict || return
-        for ch in ("strokeDash", "opacity")
-            e = get(enc, ch, nothing)
-            e isa Dict && (haskey(e, "field") || haskey(e, "scale") && !haskey(u, "_aov_label")) && push!(used, ch)
+    # The channels a mapping scales, on the marks (`_each_unit_rows`) or at any level
+    # (`_each_encoded`), where a constant's `datum` counts too: its scale would be shared.
+    function scaled(each; constants=false)
+        used = Set{String}()
+        each(spec) do u, _
+            enc = get(u, "encoding", nothing)
+            enc isa Dict || return
+            for ch in ("strokeDash", "opacity", "strokeWidth", "size", "shape", "stroke", "fill")
+                e = get(enc, ch, nothing)
+                e isa Dict && (haskey(e, "field") || constants && haskey(e, "datum") ||
+                    haskey(e, "scale") && !haskey(u, "_aov_label")) && push!(used, ch)
+            end
         end
+        used
     end
+    used, taken = scaled(_each_unit_rows), scaled(_each_encoded; constants=true)
     carriers = Dict{String,Tuple{Int,Dict,Vector{Dict},Bool}}()
     order = String[]
     for (u, label, above, faceted) in labelled
@@ -871,21 +877,19 @@ function _apply_label_legends!(spec::Dict)
         (isnothing(cur) || rank < cur[1]) && (carriers[label] = (rank, u, above, faceted))
     end
     entries = Tuple{Dict{String,Any},Any}[]
-    for ch in ("strokeDash", "opacity"), faceted in (false, true)
-        group = [l for l in order if (carriers[l][1] == 2) == (ch == "opacity") && carriers[l][4] == faceted]
+    for ch in ("strokeDash", "opacity")
+        group = [l for l in order if (carriers[l][1] == 2) == (ch == "opacity") && !carriers[l][4]]
         isempty(group) && continue
         if ch in used
             @warn "AlgebraOfVega: `visual(...; label=…)` gives $(join(repr.(group), ", ")) no legend entry: a mapping already uses the `$ch` channel the entry would use." _id=(:aov_label_channel, ch) maxlog=1
             continue
         end
-        marks = [get(carriers[l][2], "mark", nothing) for l in group]
-        for (i, l) in enumerate(group)
+        for l in group
             u = carriers[l][2]
-            # Faceted: one shared legend (domain every label), drawn like the first mark.
-            enc = faceted ? _label_encoding(l, ch, marks[1], group, marks) : _label_encoding(l, ch, marks[i], [l], marks[i:i])
+            mark = get(u, "mark", nothing)
+            enc = _label_encoding(l, ch, mark, [l], [_label_value(u, ch)])
             get!(u, "encoding", Dict{String,Any}())[ch] = enc
-            push!(entries, (enc["legend"], faceted ? marks[1] : marks[i]))
-            faceted && continue
+            push!(entries, (enc["legend"], mark))
             for node in carriers[l][3]
                 resolve = get!(node, "resolve", Dict{String,Any}())
                 get!(resolve, "scale", Dict{String,Any}())[ch] = "independent"
@@ -893,8 +897,134 @@ function _apply_label_legends!(spec::Dict)
             end
         end
     end
+    units = Pair{String,Dict}[l => carriers[l][2] for l in order if carriers[l][4]]
+    isempty(units) && return (_even_label_entries!(entries); spec)
+    groups, left = _facet_label_groups(units, taken, something(_as_dict(get(spec, "config", nothing)), Dict{String,Any}()))
+    for (ch, group) in groups
+        # The entries of one legend look alike but for what the channel scales; a
+        # dash needs the longest one's room.
+        marks = [get(u, "mark", nothing) for (_, u) in group]
+        lead = marks[argmax([sum(something(_stroke_dash(_mark_dict(m)), 0)) for m in marks])]
+        values = [_label_value(u, ch) for (_, u) in group]
+        for (l, u) in group
+            enc = _label_encoding(l, ch, lead, first.(group), values)
+            own = get!(u, "encoding", Dict{String,Any}())
+            # A sparse grid's padding rows are hidden by a condition (`_suppress_pad_marks!`),
+            # which also makes Vega-Lite forget the mark's opacity on the symbol.
+            old = _as_dict(get(own, ch, nothing))
+            isnothing(old) || !haskey(old, "condition") || (enc["condition"] = old["condition"])
+            ch != "opacity" && haskey(own, "opacity") && (enc["legend"]["symbolOpacity"] = _label_value(u, "opacity"))
+            own[ch] = enc
+            push!(entries, (enc["legend"], lead))
+        end
+    end
+    isempty(left) || @warn "AlgebraOfVega: `visual(...; label=…)` gives $(join(repr.(left), ", ")) no legend entry: this faceted figure has more label styles than Vega-Lite has channels to draw them with. Map the colour instead (`mapping(...; color=direct($(repr(first(left)))))`), which takes any number." _id=:aov_label_facet maxlog=1
     _even_label_entries!(entries)
     spec
+end
+# The channels that can carry the entry of a label's unit, best first: each gives a
+# legend, and a scale that returns the mark's own value redraws nothing.
+function _label_channels(unit)
+    t = _mark_type(get(unit, "mark", nothing))
+    rank = _label_rank(t)
+    rank == 0 ? ("strokeDash", "stroke", "strokeWidth", "opacity") :
+    rank == 2 ? ("opacity", "fill", "strokeWidth") :
+        ("strokeDash", t == "point" && get(_mark_dict(unit["mark"]), "filled", false) !== true ? "stroke" : "fill",
+            "shape", "strokeWidth", "opacity", "size")
+end
+const _PAINT_CHANNELS = ("stroke", "fill")
+# A mark's own value of a label channel, Vega-Lite's default where it sets none.
+function _label_value(unit, ch)
+    mark = get(unit, "mark", nothing)
+    m, t = _mark_dict(mark), _mark_type(mark)
+    ch == "strokeDash" && return (d = get(m, "strokeDash", nothing); d isa AbstractVector ? d : [1, 0])
+    ch == "strokeWidth" && return get(m, ch, t in ("line", "point", "circle", "square") ? 2 : 1)
+    ch == "size" && return get(m, ch, 30)
+    ch == "shape" && return get(m, ch, "circle")
+    ch in _PAINT_CHANNELS && return get(m, "color", nothing)
+    enc = something(_as_dict(get(unit, "encoding", nothing)), Dict{String,Any}())
+    something(_unit_opacity(unit, Dict(k => v for (k, v) in enc if k != "opacity")), 1)
+end
+# Whether `ch` can carry the entry of a faceted label's `unit`: the mark takes it, its
+# value is a plain one the spec states (not the figure's `config`), and the unit encodes
+# nothing on it but the condition that hides a sparse grid's padding.
+function _carries_label(unit, ch, config)
+    ch in _label_channels(unit) || return false
+    mark = get(unit, "mark", nothing)
+    m, t = _mark_dict(mark), _mark_type(mark)
+    enc = something(_as_dict(get(unit, "encoding", nothing)), Dict{String,Any}())
+    if ch in _PAINT_CHANNELS
+        # One fixed paint, and no mapped one. (Vega-Lite fills a trail.)
+        return t != "trail" && get(m, "color", nothing) isa AbstractString &&
+            !any(k -> haskey(m, k), _PAINT_CHANNELS) && !any(k -> haskey(enc, k), ("color", _PAINT_CHANNELS...))
+    end
+    t in ("circle", "square", "tick") && ch in ("size", "shape") && return false
+    t in ("circle", "square", "trail") && ch == "strokeDash" && return false
+    haskey(m, ch) || any(k -> haskey(something(_as_dict(get(config, k, nothing)), Dict()), ch), ("mark", t)) && return false
+    ch == "strokeWidth" && !(_label_value(unit, ch) isa Real && _label_value(unit, ch) > 0) && return false
+    old = get(enc, ch, nothing)
+    isnothing(old) || old isa AbstractDict && all(==("condition"), keys(old))
+end
+# What a label's symbol shows besides `ch`'s own value: the mark's paint, stroke, size
+# and shape, and any colour its unit maps.
+function _label_look(unit, ch)
+    m = _mark_dict(get(unit, "mark", nothing))
+    enc = something(_as_dict(get(unit, "encoding", nothing)), Dict{String,Any}())
+    own = ch in _PAINT_CHANNELS ? "color" : ch
+    (_mark_type(get(unit, "mark", nothing)),
+        [get(m, k, nothing) for k in ("color", "fill", "stroke", "filled", "style", "opacity", "fillOpacity",
+            "strokeOpacity", "strokeWidth", "strokeDash", "size", "shape") if k != own],
+        [get(enc, k, nothing) for k in ("color", "fill", "stroke")])
+end
+# The largest group of labels that look alike but for `ch`, in label order.
+function _alike_labels(units, ch)
+    groups = Vector{eltype(units)}[]
+    for p in units
+        look = _label_look(p[2], ch)
+        i = findfirst(g -> isequal(_label_look(g[1][2], ch), look), groups)
+        isnothing(i) ? push!(groups, [p]) : push!(groups[i], p)
+    end
+    isempty(groups) ? eltype(units)[] : argmax(length, groups)
+end
+# The legend of each faceted label, as `(channel, its labels => units)`, and the labels
+# left without one. Vega-Lite draws a shared legend's symbols from one mark, so two
+# labels share a channel only if they look alike but for what it scales (lines that
+# differ in their dash); any other label takes a free channel. Where the channels run
+# out, the labels that differ only in their fixed colour share a `stroke` or `fill`
+# legend, which stands beside a mapped `color`.
+function _facet_label_groups(units, taken, config)
+    groups, left = _allot_label_channels(units, taken, config)
+    shared, rest = empty(groups), units
+    for ch in _PAINT_CHANNELS
+        (isempty(left) || ch in taken) && continue
+        alike = _alike_labels(filter(p -> _carries_label(p[2], ch, config), rest), ch)
+        length(alike) > 1 || continue
+        others = filter(p -> !(p in alike), rest)
+        groups2, left2 = _allot_label_channels(others, union(taken, (ch,), first.(shared)), config)
+        length(left2) < length(left) || continue
+        push!(shared, (ch, alike))
+        groups, left, rest = groups2, left2, others
+    end
+    append!(groups, shared), left
+end
+# A free channel for each label, shared by those that look alike but for it: first the
+# labels that can share one, then the marks with the fewest to choose from.
+function _allot_label_channels(units, taken, config)
+    groups = Tuple{String,typeof(units)}[]
+    free(p, ch) = !(ch in taken) && all(g -> g[1] != ch, groups) && _carries_label(p[2], ch, config)
+    for ch in ("opacity", "strokeDash", "size")
+        alike = _alike_labels(filter(p -> free(p, ch), units), ch)
+        length(alike) > 1 || continue
+        push!(groups, (ch, alike))
+        units = filter(p -> !(p in alike), units)
+    end
+    left = String[]
+    for p in sort(units; by=p -> length(_label_channels(p[2])), alg=MergeSort)
+        chs = _label_channels(p[2])
+        i = findfirst(ch -> free(p, ch), chs)
+        isnothing(i) ? push!(left, p[1]) : push!(groups, (chs[i], [p]))
+    end
+    groups, left
 end
 # The label entries of a figure, `(legend, mark)` each, drawn as one row of
 # entries: the line symbols as long as the longest, as AoG's patches are equally
@@ -916,26 +1046,26 @@ _label_rank(t) = t in ("line", "rule", "trail") ? 0 : t in ("point", "circle", "
     t in ("area", "rect", "bar", "arc") ? 2 : nothing
 _mark_dict(mark) = mark isa AbstractDict ? mark : Dict{String,Any}()
 # The `datum` encoding of `label` on channel `ch`: a scale over `labels` giving
-# each its mark's own value, and a legend whose symbols look like `mark`.
-function _label_encoding(label, ch, mark, labels, marks)
+# each its mark's own value (`values`), and a legend whose symbols look like `mark`.
+function _label_encoding(label, ch, mark, labels, values)
     m = _mark_dict(mark)
     t = _mark_type(mark)
     legend = Dict{String,Any}("title" => nothing)
-    if ch == "opacity"
+    if _label_rank(t) == 2
         legend["symbolType"] = "square"
-        op(x) = (o = get(_mark_dict(x), "opacity", 1); o isa Real ? o : 1)
-        return Dict{String,Any}("datum" => label, "type" => "ordinal", "legend" => legend,
-            "scale" => Dict{String,Any}("type" => "ordinal", "domain" => labels, "range" => op.(marks)))
-    end
-    if t in _STROKE_MARKS
+    elseif t in _STROKE_MARKS
         _stroke_symbol!(legend, m)
+        # Vega-Lite gives a symbol its mark's paint but not its dash.
+        d = ch == "strokeDash" ? nothing : _stroke_dash(m)
+        isnothing(d) || (legend["symbolDash"] = d)
     else
         sz = get(m, "size", nothing)
         sz isa Real && (legend["symbolSize"] = sz)
     end
-    dash(x) = (d = get(_mark_dict(x), "strokeDash", nothing); d isa AbstractVector ? d : [1, 0])
-    Dict{String,Any}("datum" => label, "type" => "nominal", "legend" => legend,
-        "scale" => Dict{String,Any}("domain" => labels, "range" => dash.(marks)))
+    scale = Dict{String,Any}("domain" => labels, "range" => values)
+    nominal = ch in ("strokeDash", "shape", _PAINT_CHANNELS...)
+    nominal || (scale["type"] = "ordinal")
+    Dict{String,Any}("datum" => label, "type" => nominal ? "nominal" : "ordinal", "legend" => legend, "scale" => scale)
 end
 const _STROKE_MARKS = ("line", "rule", "trail")
 # Legend keys that draw a symbol like the stroke mark `m`: its width, and room
