@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.175
+
+- **In a faceted figure each `visual(...; label=…)` entry is drawn like its
+  own layer,** as without facets: a blue line and orange points read as a blue
+  stroke and an orange dot. The labels shared one legend before, drawn like
+  the first label's mark, so every entry was a blue stroke. Each label now has
+  a legend of its own, drawn once for the figure, in layer order. Labels that
+  look alike but for their dash, opacity or point size still share one, and so
+  do fixed colours where a figure has more labels than Vega-Lite has channels
+  to draw them with. Only labels that differ in more than that then get no
+  entry, with a warning that names them. A label beside a `linestyle` or
+  `opacity` mapping now gets its entry. Unfaceted figures are unchanged.
+
 ## 0.2.174
 
 - **A number y axis shows its data's range plus 5% at each end that is not at
