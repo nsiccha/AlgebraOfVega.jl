@@ -17,7 +17,7 @@ the existing view in place (one `vegaEmbed`, one drawing element, pixel-identica
 to compiling at the corrected width) while compiled layout remedies (such as
 moving a side legend above a narrow frame) still re-embed.
 """
-@testitem "fresh embed applies pure-width fit correction in place" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "fresh embed applies pure-width fit correction in place" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -126,10 +126,10 @@ moving a side legend above a narrow frame) still re-embed.
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=120000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-fresh-inplace-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

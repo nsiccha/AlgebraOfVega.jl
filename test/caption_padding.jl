@@ -11,7 +11,7 @@ and the sides stay 5 px, an authored `config(padding = …)` stays as written, a
 a theme change keeps the padding, and the image a dark page downloads (a second drawing,
 `_lightImageURL`) has the shown drawing's height.
 """
-@testitem "a captioned plot keeps only the room its letters need below" tags=[:caption, :browser] begin
+@testitem "a captioned plot keeps only the room its letters need below" setup=[AoVChrome] tags=[:caption, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -46,10 +46,10 @@ a theme change keeps the padding, and the image a dark page downloads (a second 
             cut = first(findlast("</body>", page))
             path = joinpath(dir, "padding.html")
             write(path, page[1:prevind(page, cut)] * "<script>" * driver * "</script>" * page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2400
                 --virtual-time-budget=30000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-caption-padding-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

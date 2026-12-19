@@ -9,7 +9,7 @@ using TestItemRunner
 # The open tooltip takes no touch: where it covers another mark, a finger on
 # it presses that mark (snag touch-tooltip-ta-73201237: a long press there hit
 # the tooltip's `td`, closed it, and sent no `aov:click`).
-@testitem "touch input in the browser: a tap opens the tooltip and hovers, a long press clicks" tags=[:regression, :browser, :interactivity] begin
+@testitem "touch input in the browser: a tap opens the tooltip and hovers, a long press clicks" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -47,10 +47,10 @@ using TestItemRunner
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'><div style='height:200px'></div>" * join(html(p) for p in page) *
                 "<div style='height:2400px'></div><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-touch-input-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

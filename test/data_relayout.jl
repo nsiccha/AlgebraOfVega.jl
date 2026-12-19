@@ -15,7 +15,7 @@ for rows whose labels are wider than the first paint's. A data change now runs
 the view with `resize()`, and a plot the runtime sizes to its container is
 corrected once more when that relayout widens it past its column.
 """
-@testitem "plots whose data changes are laid out again" tags=[:incremental, :browser, :regression] begin
+@testitem "plots whose data changes are laid out again" setup=[AoVChrome] tags=[:incremental, :browser, :regression] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     script(x) = match(r"^<script>(.*)</script>$"s, html(x)).captures[1]
@@ -68,10 +68,10 @@ corrected once more when that relayout widens it past its column.
                 "<script>window.AOV_EMBEDS={};const embed=vegaEmbed;vegaEmbed=(el,spec,opts)=>{" *
                 "const k=String(el).slice(1);AOV_EMBEDS[k]=(AOV_EMBEDS[k]||0)+1;return embed(el,spec,opts);};</script>" *
                 page * "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,3000
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "test.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-data-relayout-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

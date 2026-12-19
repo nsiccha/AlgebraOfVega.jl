@@ -19,7 +19,7 @@ deduplicated reference lines, changed listed ticks, two fixed-domain scales),
 light image export isolation, caller row immutability under `format.parse` and
 raw-Vega source transforms, and `_swapPlans` disposal.
 """
-@testitem "embed and same-structure swaps skip full-row JSON cloning and swap-time Vega-Lite compile" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "embed and same-structure swaps skip full-row JSON cloning and swap-time Vega-Lite compile" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -157,10 +157,10 @@ raw-Vega source transforms, and `_swapPlans` disposal.
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=120000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-swap-clone-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

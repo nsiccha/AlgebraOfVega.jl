@@ -12,7 +12,7 @@ every plot on the page, including ones its app draws outside its own wrappers.
 Plots follow a font the page sets by default (decision `0cyx8fb`); a page on
 the browser's default font keeps Vega's sans-serif (`host_theme.js`).
 """
-@testitem "host look follows page CSS" setup=[AoVBrowserServer] tags=[:theme, :browser] begin
+@testitem "host look follows page CSS" setup=[AoVChrome, AoVBrowserServer] tags=[:theme, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON, Base64
     import Makie
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -81,10 +81,10 @@ the browser's default font keeps Vega's sans-serif (`host_theme.js`).
                 write(joinpath(dir, "$source.html"), "<!doctype html><meta charset='utf-8'>" * style * head * body)
             end
             function run_page(url, source)
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile-$source")) --window-size=1200,3000
                     --virtual-time-budget=20000 --dump-dom $url`,
-                    stderr=joinpath(dir, "chrome-$source.log")), String)
+                    joinpath(dir, "chrome-$source.log"))
                 result = match(r"<pre id=\"aov-host-look-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 isnothing(result) && return

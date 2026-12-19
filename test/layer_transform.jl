@@ -209,7 +209,7 @@ end
     @test !isnothing(sdraw!(fig[1, 1], points() * config(transform=drop("datum.x > 1")) + line()))
 end
 
-@testitem "per-layer and whole-figure transforms draw the right rows in the browser" tags=[:regression, :browser, :config] begin
+@testitem "per-layer and whole-figure transforms draw the right rows in the browser" setup=[AoVChrome] tags=[:regression, :browser, :config] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     import Makie   # the Makie package: these tests draw into a Makie.Figure
@@ -254,10 +254,10 @@ end
             driver = read(joinpath(@__DIR__, "layer_transform.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-layer-transform-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

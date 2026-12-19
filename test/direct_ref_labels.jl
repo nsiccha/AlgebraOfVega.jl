@@ -39,7 +39,7 @@ using TestItemRunner
     end
 end
 
-@testitem "constant reference labels follow bound rows and standalone downloads" setup=[AoVBoundFixtures] tags=[:reflabels, :browser] begin
+@testitem "constant reference labels follow bound rows and standalone downloads" setup=[AoVChrome, AoVBoundFixtures] tags=[:reflabels, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -62,10 +62,10 @@ end
                 mkpath(ENV["AOV_REF_LABEL_ARTIFACTS"])
                 write(joinpath(ENV["AOV_REF_LABEL_ARTIFACTS"], "page.html"), html)
             end
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,800
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"direct-label-result\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)

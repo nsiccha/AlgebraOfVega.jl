@@ -10,7 +10,7 @@ using TestItemRunner
 # for a category axis, and texts still wider than their categories raise the
 # plot's readable minimum until each fits, the frame scrolling by what does not
 # (design decision `1uuwtcu`). Figures whose texts fit are drawn as before.
-@testitem "category labels and cell texts that overlap turn upright or widen the plot; upright labels that fit turn level" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "category labels and cell texts that overlap turn upright or widen the plot; upright labels that fit turn level" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     tenths = ["$(10k - 10)–$(10k)%" for k in 1:10]
     sets = ["Days the fit saw", "Days the fit did not see"]
     rows = (; tenth=repeat(tenths, 2), share=[mod(7k, 13) + 4.0 for k in 1:20], set=repeat(sets, inner=10))

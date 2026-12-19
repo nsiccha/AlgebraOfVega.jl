@@ -14,7 +14,7 @@ waits for its own script tags, and when one fails to load it says so in the
 plot's container and the console, naming `vega_head()`. The swaps use
 HTMXObjects' vendored htmx and AoV's vendored Vega, so the item needs no network.
 """
-@testitem "a swapped spec fragment draws once its own Vega scripts load" setup=[AoVBrowserServer] tags=[:standalone, :browser, :regression] begin
+@testitem "a swapped spec fragment draws once its own Vega scripts load" setup=[AoVChrome, AoVBrowserServer] tags=[:standalone, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -57,10 +57,10 @@ HTMXObjects' vendored htmx and AoV's vendored Vega, so the item needs no network
                 to_html(points; id="swap-parsed", source=:vendor, base="/vendor")))
             with_page_server(dir) do root
                 for (name, min_checks) in (("swap", 12), ("parsed", 3))
-                    output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                    output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                         --user-data-dir=$(joinpath(dir, "profile-$name")) --window-size=1200,1400
                         --virtual-time-budget=30000 --dump-dom $(root * "/$name.html")`,
-                        stderr=joinpath(dir, "chrome-$name.log")), String)
+                        joinpath(dir, "chrome-$name.log"))
                     result = match(r"<pre id=\"aov-swap-results\">([^<]+)</pre>", output)
                     @test !isnothing(result)
                     isnothing(result) && continue

@@ -98,7 +98,7 @@ using TestItemRunner
     @test !haskey(get(stack["vconcat"][1]["encoding"]["y"], "axis", Dict()), "tickCount")
 end
 
-@testitem "listed tick values are all drawn, whatever the tick count" tags=[:defaults, :browser] begin
+@testitem "listed tick values are all drawn, whatever the tick count" setup=[AoVChrome] tags=[:defaults, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -159,10 +159,10 @@ end
             """
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:1400px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1500,2400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-listed-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
@@ -188,7 +188,7 @@ end
     end
 end
 
-@testitem "a container-sized plot spaces its x ticks by its width, not one per 40 px" tags=[:defaults, :browser] begin
+@testitem "a container-sized plot spaces its x ticks by its width, not one per 40 px" setup=[AoVChrome] tags=[:defaults, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -222,10 +222,10 @@ end
             """
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:1400px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1500,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-look-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

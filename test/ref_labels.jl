@@ -50,7 +50,7 @@ using TestItemRunner
     @test length(plain["layer"]) == 2 && !haskey(plain, "params") || !any(p -> p["name"] == "aov_ref_rows", plain["params"])
 end
 
-@testitem "reference labels in the browser: rows, never overprinting" tags=[:reflabels, :browser] begin
+@testitem "reference labels in the browser: rows, never overprinting" setup=[AoVChrome] tags=[:reflabels, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -100,10 +100,10 @@ end
             head = join(html(n) for n in vega_head(; source=:inline))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,800
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"aov-ref-labels\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)
@@ -185,7 +185,7 @@ end
     @test_throws ArgumentError AlgebraOfVega._without_ref_text(data(refs) * mapping(:t) * visual(VLines; text_position=:below))
 end
 
-@testitem "reference labels inside the plot in the browser: clear of a level y title" tags=[:reflabels, :browser] begin
+@testitem "reference labels inside the plot in the browser: clear of a level y title" setup=[AoVChrome] tags=[:reflabels, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -247,10 +247,10 @@ end
             head = join(html(n) for n in vega_head(; source=:inline))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,1200
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"aov-ref-inside\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)

@@ -3,7 +3,7 @@ using TestItemRunner
 # A fitted single view used to clip guides inside its fit-x canvas, so the
 # runtime measured no overflow. A right legend could also consume the entire
 # plot area. Exercise the padded bounds, not only the drawing element's width.
-@testitem "single views keep complete guides and a readable plot area" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "single views keep complete guides and a readable plot area" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     title = "Effective observations per thousand evaluations, slowest component"
     groups = ["Original coordinates", "Each component independently", "Shared coordinates"]
     labels = ["First group with a long descriptive label", "Second group with a long descriptive label", "Third group"]

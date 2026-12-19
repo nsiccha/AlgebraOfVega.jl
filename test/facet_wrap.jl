@@ -126,7 +126,7 @@ end
 
 # The runtime half: an auto-wrapped facet takes as many panels per row as fit its
 # container; an authored count is never re-wrapped.
-@testitem "auto-wrapped layout= facets fill the plot's width in the browser" setup=[AoVFitWidthBrowser] tags=[:regression, :browser, :facet] begin
+@testitem "auto-wrapped layout= facets fill the plot's width in the browser" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser, :facet] begin
     regions = ["Region " * lpad(g, 2, '0') for g in 1:17]
     rows17 = [(; region, year, q50=g + 0.1 * (year - 2000), lo=g - 1.0, hi=g + 1.0)
               for (g, region) in enumerate(regions) for year in 2000:2004]

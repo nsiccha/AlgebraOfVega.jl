@@ -95,7 +95,7 @@ end
     @test !occursin("delete e.consume", to_html(to_vegalite(regions; interactive=false)))
 end
 
-@testitem "map zoom in the browser: wheel, drag, pinch, reset, re-embed, clip, facets" setup=[AoVMapZoomFixtures] tags=[:regression, :browser, :geoshape, :interactivity] begin
+@testitem "map zoom in the browser: wheel, drag, pinch, reset, re-embed, clip, facets" setup=[AoVChrome, AoVMapZoomFixtures] tags=[:regression, :browser, :geoshape, :interactivity] begin
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -117,10 +117,10 @@ end
             driver = read(joinpath(@__DIR__, "map_zoom.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:900px'>" * join(page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-map-zoom-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

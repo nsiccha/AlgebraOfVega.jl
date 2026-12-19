@@ -30,7 +30,7 @@ the interval dodge step is a view signal, `test/axis_values_swap.jl`). The item 
 of the polling inner, `select` of `.treebar-terminal-content`), with the
 vendored htmx 2.
 """
-@testitem "a figure swapped in under the same plot id keeps its switch, its view and its fit" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "a figure swapped in under the same plot id keeps its switch, its view and its fit" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -83,10 +83,10 @@ vendored htmx 2.
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=60000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-ahead-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

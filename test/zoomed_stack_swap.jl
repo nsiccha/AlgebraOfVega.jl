@@ -38,7 +38,7 @@ already. Each stage checks that the view and element are kept with no embed,
 that the zoom stays, that the correction ran in the expected direction, and
 that the figure fits its column with every axis text inside the drawing.
 """
-@testitem "a zoomed runtime-sized composition keeps its view and zoom across a rows swap" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "a zoomed runtime-sized composition keeps its view and zoom across a rows swap" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -122,10 +122,10 @@ that the figure fits its column with every axis text inside the drawing.
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=120000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-zoomed-stack-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

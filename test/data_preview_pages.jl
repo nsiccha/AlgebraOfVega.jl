@@ -4,7 +4,7 @@ using TestItemRunner
 # "Show data" on a 120,802-row map built every row and took the tab from
 # 0.4 to 7.1 GiB and 20 s (snag large-captioned-ce633d40, design decision
 # 2026-11-17T00-15-59-118-05b00qc, option 1).
-@testitem "a long data preview shows a page at a time, sorts and reaches every row" tags=[:regression, :browser, :caption, :texts] begin
+@testitem "a long data preview shows a page at a time, sorts and reaches every row" setup=[AoVChrome] tags=[:regression, :browser, :caption, :texts] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -50,10 +50,10 @@ using TestItemRunner
             driver = read(joinpath(@__DIR__, "data_preview_pages.js"), String)
             cut = first(findlast("</body>", page))
             write(joinpath(dir, "page.html"), page[1:prevind(page, cut)] * "<script>" * driver * "</script>" * page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
                 --virtual-time-budget=60000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-data-pages-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

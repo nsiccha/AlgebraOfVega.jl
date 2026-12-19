@@ -139,7 +139,7 @@ end
     @test all(n -> occursin(r"^[A-Za-z_$][A-Za-z0-9_$]*$", n), names)
 end
 
-@testitem "literal fields draw, remap, select and read out in Vega" setup=[AoVLiteralFields] tags=[:browser, :regression, :translation] begin
+@testitem "literal fields draw, remap, select and read out in Vega" setup=[AoVChrome, AoVLiteralFields] tags=[:browser, :regression, :translation] begin
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -151,10 +151,10 @@ end
             driver = read(joinpath(@__DIR__, "literal_fields.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body><script>window.literalCases=" * cases * ";</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,900
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             if haskey(ENV, "AOV_LITERAL_ARTIFACTS")
                 dest = ENV["AOV_LITERAL_ARTIFACTS"]
                 mkpath(dest)

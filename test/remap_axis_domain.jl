@@ -1,6 +1,6 @@
 using TestItemRunner
 
-@testitem "axis remaps release and restore authored domains" tags=[:auto_remap, :browser, :regression] begin
+@testitem "axis remaps release and restore authored domains" setup=[AoVChrome] tags=[:auto_remap, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -32,10 +32,10 @@ using TestItemRunner
             path = joinpath(dir, "test.html")
             write(path, "<!doctype html><meta charset='utf-8'>" * head *
                 join(html(p) for p in plots) * "<script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1100
                 --virtual-time-budget=20000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-remap-domain-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

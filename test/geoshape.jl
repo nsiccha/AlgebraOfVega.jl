@@ -195,7 +195,7 @@ end
     @test occursin("vsave", sprint(showerror, err))
 end
 
-@testitem "geoshape in the browser: each facet panel draws its own year" tags=[:regression, :browser, :geoshape, :facet] begin
+@testitem "geoshape in the browser: each facet panel draws its own year" setup=[AoVChrome] tags=[:regression, :browser, :geoshape, :facet] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -226,10 +226,10 @@ end
             driver = read(joinpath(@__DIR__, "geoshape.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-geoshape-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
@@ -247,7 +247,7 @@ end
 # RFC 7946 geometry from a URL is fetched by the browser, where AoV's runtime
 # rewinds it before Vega reads it (snag `a-choropleth-of-89e8fdc1`). A file://
 # page cannot fetch, so the page and its GeoJSON files are served over HTTP.
-@testitem "geoshape in the browser: any winding draws each district in place, inline and from a URL" setup=[AoVBrowserServer] tags=[:regression, :browser, :geoshape] begin
+@testitem "geoshape in the browser: any winding draws each district in place, inline and from a URL" setup=[AoVChrome, AoVBrowserServer] tags=[:regression, :browser, :geoshape] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -296,10 +296,10 @@ end
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-geoshape-winding-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)
@@ -472,7 +472,7 @@ end
     @test occursin("projection = {type: \"mercator\", center: [10,54]}", m)
 end
 
-@testitem "geoshape map in the browser: points stand inside their districts" tags=[:regression, :browser, :geoshape, :facet] begin
+@testitem "geoshape map in the browser: points stand inside their districts" setup=[AoVChrome] tags=[:regression, :browser, :geoshape, :facet] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -505,10 +505,10 @@ end
             driver = read(joinpath(@__DIR__, "geoshape_points.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-geoshape-points-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

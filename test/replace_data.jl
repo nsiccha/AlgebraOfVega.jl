@@ -18,7 +18,7 @@ dataset at all (`Unrecognized data set: source_0`). The group layers are now
 tagged `_lr_group` (an empty render emits `_lr_proto` template layers), and a
 data change that brings a new group re-embeds once with that group's layers.
 """
-@testitem "keyed replacement and removal keep other groups mounted" tags=[:incremental, :browser, :regression] begin
+@testitem "keyed replacement and removal keep other groups mounted" setup=[AoVChrome] tags=[:incremental, :browser, :regression] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     script(x) = match(r"^<script>(.*)</script>$"s, html(x)).captures[1]
@@ -134,10 +134,10 @@ data change that brings a new group re-embeds once with that group's layers.
                 "embed(el,spec,Object.assign({},opts,{renderer:el==='#rk-pinned'?'canvas':'svg'}));</script>" *
                 join(html(p) for p in page) *
                 "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1100
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "test.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-replace-data-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

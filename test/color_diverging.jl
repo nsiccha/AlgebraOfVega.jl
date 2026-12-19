@@ -113,7 +113,7 @@ end
     @test AlgebraOfVega._static_check_scales(scales(Color=(; colorrange=(-1, 1)))) isa AlgebraOfVega.Scales
 end
 
-@testitem "diverging colours in the browser" setup=[AoVDivergingFixtures, AoVBrowserServer] tags=[:regression, :browser, :theme] begin
+@testitem "diverging colours in the browser" setup=[AoVChrome, AoVDivergingFixtures, AoVBrowserServer] tags=[:regression, :browser, :theme] begin
     using HTMX, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     mid0 = scales(Color=(; mid=0))
@@ -149,10 +149,10 @@ end
                 write(joinpath(dir, "$source.html"), "<!doctype html><meta charset='utf-8'>" * style * head * body)
             end
             function run_page(url, source)
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile-$source")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $url`,
-                    stderr=joinpath(dir, "chrome-$source.log")), String)
+                    joinpath(dir, "chrome-$source.log"))
                 result = match(r"<pre id=\"aov-diverging-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 isnothing(result) && return

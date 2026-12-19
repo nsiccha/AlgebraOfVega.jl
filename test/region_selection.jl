@@ -40,7 +40,7 @@ end
     end
 end
 
-@testitem "region selection and literal transforms agree in Chrome and vl-convert" setup=[AoVRegionSelection] tags=[:browser, :regression, :interactivity] begin
+@testitem "region selection and literal transforms agree in Chrome and vl-convert" setup=[AoVChrome, AoVRegionSelection] tags=[:browser, :regression, :interactivity] begin
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -77,9 +77,9 @@ end
             driver = joinpath(@__DIR__, "region_selection.mjs")
             log = joinpath(dir, "chrome.log")
             cmd = `$node $driver $chrome $page $(joinpath(dir, "profile"))`
-            ok = success(pipeline(cmd; stdout=stdout, stderr=log))
-            ok || println(read(log, String))
-            @test ok
+            report = chrome_output(cmd, log)
+            println(report)
+            @test occursin("Lasso selected only", report)
         end
     end
 end

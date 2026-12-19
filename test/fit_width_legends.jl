@@ -7,7 +7,7 @@ using TestItemRunner
 # the frame (snag `zaehlstellenbaye-e4d1f251`: ZaehlstellenBayes' "Gruppen im
 # Netz" map, seven groups, a 405 px column). The legend now wraps its entries
 # into as many columns as fit, and the plot keeps the column's width.
-@testitem "a top or bottom legend wider than its column wraps instead of shrinking the plot" setup=[AoVFitWidthBrowser] tags=[:regression, :browser, :geoshape] begin
+@testitem "a top or bottom legend wider than its column wraps instead of shrinking the plot" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser, :geoshape] begin
     district(x0, y0) = Dict{String,Any}("type" => "Polygon", "coordinates" =>
         [[[x0, y0], [x0, y0 + 1], [x0 + 1, y0 + 1], [x0 + 1, y0], [x0, y0]]])
     ags = [string(i; pad=5) for i in 1:12]

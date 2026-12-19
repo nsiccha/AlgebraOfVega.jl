@@ -30,7 +30,7 @@ view at the `update_spec`, and the reader's drawing, which the fresh embed
 reset to the starting one); with the tick lists in signals but the dodge step
 still written out, 2 of 84 (the other ladder's view and element).
 """
-@testitem "a same-id swap or update_spec whose listed axis tick values follow the rows is kept in place" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "a same-id swap or update_spec whose listed axis tick values follow the rows is kept in place" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON, Dates
     import HTMX
 
@@ -108,10 +108,10 @@ still written out, 2 of 84 (the other ladder's view and element).
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=90000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-axis-values-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

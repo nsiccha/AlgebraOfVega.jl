@@ -8,7 +8,7 @@ using TestItemRunner
 # { max-width: 100% }` left a 478 px figure squeezed into a 455 px box). The
 # figure is Portfolio's card 11a chart, drawn twice side by side: in a column
 # under that rule and in a plain one. Both must be drawn alike.
-@testitem "a page rule that limits canvas or svg boxes does not squeeze or unfit a figure" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "a page rule that limits canvas or svg boxes does not squeeze or unfit a figure" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     D, M, S = "How far the examiner truly is from average", "Method", "Examiners flagged (%)"
     spans = ["None", "< 0.1", "0.1–0.2", "0.2–0.3", "0.3–0.5", "≥ 0.5"]
     methods = ["Joint model", "Paper, strict cutoff"]

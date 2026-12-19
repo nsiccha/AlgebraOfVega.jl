@@ -16,7 +16,7 @@ figure with a second layer kept a 130 px plot area, since layered, faceted and
 stacked figures, `vsave` and `plot_size` all read the height as the plot
 area's. A single view now fits its padded figure by adjusting only its width.
 """
-@testitem "a low figure keeps its plot area whatever its y title" tags=[:browser, :regression] begin
+@testitem "a low figure keeps its plot area whatever its y title" setup=[AoVChrome] tags=[:browser, :regression] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     script(x) = match(r"^<script>(.*)</script>$"s, html(x)).captures[1]
@@ -66,10 +66,10 @@ area's. A single view now fits its padded figure by adjusting only its width.
                 "<script>window.AOV_EMBEDS={};const embed=vegaEmbed;vegaEmbed=(el,spec,opts)=>{" *
                 "const k=String(el).slice(1);AOV_EMBEDS[k]=(AOV_EMBEDS[k]||0)+1;return embed(el,spec,opts);};</script>" *
                 page * "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1300,2400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "test.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-low-figure-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

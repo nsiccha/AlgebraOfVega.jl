@@ -13,7 +13,7 @@ counts the rows formatted, compares each corrected figure with one drawn at its
 final width, and checks the cases where nothing may be kept: a change queued on
 the view, a text or a row computed from the width.
 """
-@testitem "in-place width correction keeps row texts" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "in-place width correction keeps row texts" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
 
     outputs = ["Concentration (ng/mL)", "Effect (%)", "Marker (U/L)"]
@@ -75,10 +75,10 @@ the view, a text or a row computed from the width.
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=120000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-width-texts-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

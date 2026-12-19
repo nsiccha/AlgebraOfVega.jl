@@ -57,7 +57,7 @@ using TestItemRunner
     @test_throws ArgumentError ppc_histogram(obs, [[NaN]]; bins=0:3)
 end
 
-@testitem "Predictive histogram steps and hover in vdraw and standalone HTML" tags=[:browser, :tidybayes] begin
+@testitem "Predictive histogram steps and hover in vdraw and standalone HTML" setup=[AoVChrome] tags=[:browser, :tidybayes] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -92,10 +92,10 @@ end
                 page = joinpath(dir, "$name.html")
                 write(page, "<!doctype html><meta charset='utf-8'><body>", body,
                     "<script>", driver, "</script></body>")
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=980,1400
                     --virtual-time-budget=30000 --dump-dom $("file://" * page)`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"ppc-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

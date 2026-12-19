@@ -333,7 +333,7 @@ shapes the pane got wrong before: rows in hash order, a summary whose layer is n
 the first (the pane listed the other layer's rows raw) and a sparse grid (its pad
 rows read as estimates for a combination without data).
 """
-@testitem "plot_summary_table matches the browser's summary pane" setup=[AoVSummaryTableFixtures, AoVBrowserServer] tags=[:summary, :browser, :tidybayes] begin
+@testitem "plot_summary_table matches the browser's summary pane" setup=[AoVChrome, AoVSummaryTableFixtures, AoVBrowserServer] tags=[:summary, :browser, :tidybayes] begin
     using HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
 
@@ -386,10 +386,10 @@ rows read as estimates for a combination without data).
                 "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>" *
                 page[cut:end])
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                     --virtual-time-budget=60000 --dump-dom $(root * "/summary.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-summary-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

@@ -138,7 +138,7 @@ end
     @test !haskey(to_vegalite(nocolour)["encoding"], "color")
 end
 
-@testitem "colour clipping in the browser" setup=[AoVColorClipFixtures] tags=[:regression, :browser, :geoshape] begin
+@testitem "colour clipping in the browser" setup=[AoVChrome, AoVColorClipFixtures] tags=[:regression, :browser, :geoshape] begin
     using HTMX, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
 
@@ -159,10 +159,10 @@ end
             driver = read(joinpath(@__DIR__, "color_scale_clip.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-color-clip-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

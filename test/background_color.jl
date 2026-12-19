@@ -80,7 +80,7 @@ end
     end
 end
 
-@testitem "background paint follows browser surfaces and downloads" tags=[:theme, :browser, :regression] begin
+@testitem "background paint follows browser surfaces and downloads" setup=[AoVChrome] tags=[:theme, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     using HTMX: h
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
@@ -111,9 +111,9 @@ end
             body = "<button id='theme-toggle' onclick=\"document.documentElement.dataset.theme='dark';AoV.refreshTheme()\">Dark theme</button>" * join(html(p) for p in page)
             file = joinpath(dir, "background.html")
             write(file, "<!doctype html><meta charset='utf-8'>" * css * head * "<body>" * body * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(tmp, "profile")) --window-size=1200,1400
-                --virtual-time-budget=30000 --dump-dom $("file://" * file)`, stderr=joinpath(dir, "chrome.log")), String)
+                --virtual-time-budget=30000 --dump-dom $("file://" * file)`, joinpath(dir, "chrome.log"))
             write(joinpath(dir, "result.html"), output)
             result = match(r"<pre id=\"background-results\">([^<]*)</pre>", output)
             @test !isnothing(result)

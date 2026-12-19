@@ -222,7 +222,7 @@ end
     @test length(to_vegalite(data(rows) * mapping(:x, :y) * visual(Lines))["data"]["values"]) == 4
 end
 
-@testitem "a static semantic page redraws a bound plot in the browser, offline" setup=[AoVBoundFixtures, AoVBrowserServer] tags=[:browser, :semantic] begin
+@testitem "a static semantic page redraws a bound plot in the browser, offline" setup=[AoVChrome, AoVBoundFixtures, AoVBrowserServer] tags=[:browser, :semantic] begin
     using AlgebraOfVega, HTMXObjects, JSON
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -250,10 +250,10 @@ end
             write(index, page[1:prevind(page, first(at))] * "<pre id=\"aov-bound-results\"></pre><script>" *
                 driver * "</script>" * page[first(at):end])
             output = with_page_server(site) do base
-                read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                     --virtual-time-budget=60000 --dump-dom $(base * "/index.html")`,
-                    stderr = joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
             end
             if haskey(ENV, "AOV_PICKER_EVIDENCE")
                 mkpath(ENV["AOV_PICKER_EVIDENCE"])

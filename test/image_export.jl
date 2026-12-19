@@ -1,4 +1,4 @@
-@testitem "image downloads are 2x and light on a dark page" tags=[:theme, :browser, :regression] begin
+@testitem "image downloads are 2x and light on a dark page" setup=[AoVChrome] tags=[:theme, :browser, :regression] begin
     # A downloaded image is for use outside the page: a PNG has 2 pixels per
     # drawn pixel, and a plot on a dark page is drawn in its light look
     # (`AoV.plotImageURL`, `_lightImageURL` in vendor/aov-runtime.js), from
@@ -81,9 +81,9 @@
             file = joinpath(dir, "image_export.html")
             write(file, "<!doctype html><html data-theme='dark'><meta charset='utf-8'>" * css * err_hook * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body></html>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(tmp, "profile")) --window-size=1200,1400
-                --virtual-time-budget=30000 --dump-dom $("file://" * file)`, stderr=joinpath(dir, "chrome.log")), String)
+                --virtual-time-budget=30000 --dump-dom $("file://" * file)`, joinpath(dir, "chrome.log"))
             write(joinpath(dir, "result.html"), output)
             result = match(r"<pre id=\"image-export-results\">([^<]*)</pre>", output)
             @test !isnothing(result)

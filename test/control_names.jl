@@ -103,7 +103,7 @@ frame player and a CSV entry per dataset, from the figure's `data-aov-name`. A
 plot without a caption keeps its controls' words. Its copy of the naming rule
 agrees with Julia's on `NAME_CASES`.
 """
-@testitem "control names in the browser" setup=[AoVControlNameFixtures] tags=[:caption, :a11y, :browser] begin
+@testitem "control names in the browser" setup=[AoVChrome, AoVControlNameFixtures] tags=[:caption, :a11y, :browser] begin
     using JSON
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -146,10 +146,10 @@ agrees with Julia's on `NAME_CASES`.
             write(path, page[1:prevind(page, cut)] *
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script>" * page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=30000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-control-names-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -8,7 +8,7 @@ using TestItemRunner
 # as fit, never more than it had, and a wider frame tries its own columns
 # again. A figure that fits is drawn as before; a grid with rows keeps its
 # grid (design decision `011uy8g`).
-@testitem "a row of facet panels too wide for its frame reflows before it scrolls" setup=[AoVFitWidthBrowser] tags=[:regression, :browser, :facet] begin
+@testitem "a row of facet panels too wide for its frame reflows before it scrolls" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser, :facet] begin
     days = Float64.(0:8)
     curve(levels; groups=[""]) = (; t=repeat(days, length(levels) * length(groups)),
         c=[(exp(-0.3t) + 0.1g) * i for i in eachindex(levels) for g in eachindex(groups) for t in days],

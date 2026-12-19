@@ -71,7 +71,7 @@ end
     @test zooms(to_vegalite(rule + pts)) == [("point", "grid", ["x", "y"])]
 end
 
-@testitem "a figure with a composite layer zooms in the browser with an empty console" setup=[AoVCompositeZoomFixtures] tags=[:regression, :browser, :interactive] begin
+@testitem "a figure with a composite layer zooms in the browser with an empty console" setup=[AoVChrome, AoVCompositeZoomFixtures] tags=[:regression, :browser, :interactive] begin
     using HTMX, HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -91,10 +91,10 @@ end
             driver = read(joinpath(@__DIR__, "composite_zoom.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head * "<body>" *
                 page * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1200
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-composite-zoom-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

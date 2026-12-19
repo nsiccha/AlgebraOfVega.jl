@@ -8,7 +8,7 @@ using TestItemRunner
 # replaces the view and drops them. A drag is no click: a pan that starts on a
 # mark moves it with the pointer, so it ended on the mark again and drilled a
 # map down into the region it started on (snag `a-pan-drag-that-624d0e39`).
-@testitem "mark clicks in the browser: one aov:click per data-mark click, on every view" tags=[:regression, :browser, :interactivity] begin
+@testitem "mark clicks in the browser: one aov:click per data-mark click, on every view" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -52,10 +52,10 @@ using TestItemRunner
             driver = read(joinpath(@__DIR__, "mark_click.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-mark-click-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

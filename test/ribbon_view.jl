@@ -449,7 +449,7 @@ end
     @test occursin("\"ribbonView\"", js) && occursin("\"alt\"", js)
 end
 
-@testitem "the Ribbons | Intervals switch" setup=[AoVRibbonViewFixtures] tags=[:ribbon, :browser, :auto_remap] begin
+@testitem "the Ribbons | Intervals switch" setup=[AoVChrome, AoVRibbonViewFixtures] tags=[:ribbon, :browser, :auto_remap] begin
     using HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -506,10 +506,10 @@ end
                 "embed(el,spec,Object.assign({},opts,{renderer:'svg'}));</script>" *
                 join(html(p) for p in page) *
                 "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "test.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-ribbon-view-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
@@ -529,7 +529,7 @@ end
 # AA's 4.5:1 for its 0.85em text; Pico's azure outline fell to 4.23:1, and on a
 # dark page with no stylesheet the button's black text sat on near-black. Now
 # both buttons keep 4.5:1, at rest and focused, in light and dark.
-@testitem "the Ribbons | Intervals switch keeps AA text contrast" setup=[AoVRibbonViewFixtures] tags=[:ribbon, :browser, :regression] begin
+@testitem "the Ribbons | Intervals switch keeps AA text contrast" setup=[AoVChrome, AoVRibbonViewFixtures] tags=[:ribbon, :browser, :regression] begin
     using HTMXObjects, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -550,10 +550,10 @@ end
                 write(joinpath(dir, file), "<!doctype html><meta charset='utf-8'>" * theme * head *
                     "<body><main class='container'>" * body * "</main><script>window.AOV_CONTRAST_PAGE='" *
                     name * "';</script><script>" * driver * "</script></body>")
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile-" * name)) --window-size=1200,1400
                     --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, file))`,
-                    stderr=joinpath(dir, name * ".log")), String)
+                    joinpath(dir, name * ".log"))
                 result = match(r"<pre id=\"aov-ribbon-contrast-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

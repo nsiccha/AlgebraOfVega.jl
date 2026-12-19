@@ -181,7 +181,7 @@ end
     end
 end
 
-@testitem "Per-row Y scales in the browser: one figure, its switch, readout, tooltips and picker" setup=[AoVPerRowYFixtures] tags=[:regression, :browser, :auto_remap] begin
+@testitem "Per-row Y scales in the browser: one figure, its switch, readout, tooltips and picker" setup=[AoVChrome, AoVPerRowYFixtures] tags=[:regression, :browser, :auto_remap] begin
     using HTMX, HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -210,10 +210,10 @@ end
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head * "<body>" * page *
                 "<script>window.AOV_PANELS = " * JSON.json(PANELS) * "; window.AOV_LOG = " * JSON.json(collect(keys(LOG))) *
                 ";</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-per-row-y-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

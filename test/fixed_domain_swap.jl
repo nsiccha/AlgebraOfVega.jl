@@ -30,7 +30,7 @@ whose x domain the figure states, read in the Intervals drawing, which widens
 that domain by half its dodge step, is kept across another ladder too, its x
 scale where an embed of the new ladder at the same width puts it.
 """
-@testitem "a same-id swap or update_spec whose fixed scale domain follows the rows is kept in place" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "a same-id swap or update_spec whose fixed scale domain follows the rows is kept in place" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -118,10 +118,10 @@ scale where an embed of the new ladder at the same width puts it.
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=90000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-fixed-domain-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

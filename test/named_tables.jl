@@ -263,7 +263,7 @@ end
     end
 end
 
-@testitem "data(table; name) in the browser: a page fills each table by its name" setup=[AoVNamedTablesFixtures, AoVBrowserServer] tags=[:named_tables, :browser] begin
+@testitem "data(table; name) in the browser: a page fills each table by its name" setup=[AoVChrome, AoVNamedTablesFixtures, AoVBrowserServer] tags=[:named_tables, :browser] begin
     sized = config(width=300, height=120)
     plain_figure = data(losses()) * mapping(:step, :loss) * visual(Lines) * sized
     mixed_figure = (data(losses()) * mapping(:step, :loss) * visual(Lines) +
@@ -308,10 +308,10 @@ end
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                     --virtual-time-budget=20000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-named-tables-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

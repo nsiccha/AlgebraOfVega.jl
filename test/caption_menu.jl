@@ -94,7 +94,7 @@ when its button sits at the left edge, and works in the saved HTML page.
 Keyboard, mouse and touch go through the browser's own popover handling, so
 they were checked with real input over CDP (decision on `0bjkegs`).
 """
-@testitem "the download menu in the browser" setup=[AoVCaptionMenuFixtures] tags=[:caption, :browser] begin
+@testitem "the download menu in the browser" setup=[AoVChrome, AoVCaptionMenuFixtures] tags=[:caption, :browser] begin
     using JSON
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -127,10 +127,10 @@ they were checked with real input over CDP (decision on `0bjkegs`).
             cut = first(findlast("</body>", page))
             path = joinpath(dir, "menu.html")
             write(path, page[1:prevind(page, cut)] * "<script>" * driver * "</script>" * page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
                 --virtual-time-budget=20000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-caption-menu-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

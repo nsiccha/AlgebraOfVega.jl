@@ -3,7 +3,7 @@ using TestItemRunner
 # A cached answer embeds the complete figure at once. Long facet headers
 # stop shrinking with their cells, so subtracting the first overshoot once
 # leaves the right-hand legend outside the frame (cached-faceted-f-e9db22f5).
-@testitem "facet titles do not leave a corrected plot wider than its frame" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "facet titles do not leave a corrected plot wider than its frame" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     using HTMXObjects
     quantities = ["AUC over the final window (ng/mL·h)", "Maximum (ng/mL)",
         "Time of maximum (h)", "Minimum over the final window (ng/mL)",

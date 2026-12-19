@@ -77,7 +77,7 @@ using TestItemRunner
     @test tfmt(to_vegalite(authored)) == ["%H"]
 end
 
-@testitem "the estimate row's text in the browser" tags=[:tooltips, :browser] begin
+@testitem "the estimate row's text in the browser" setup=[AoVChrome] tags=[:tooltips, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -143,10 +143,10 @@ end
             """
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,1200
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-tooltip-estimates\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

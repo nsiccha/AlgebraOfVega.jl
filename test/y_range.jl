@@ -178,7 +178,7 @@ end
 # The runtime in a page (test/y_range.js): the pictures' ranges, ticks and
 # lines; a line that follows a new height and new rows; a facet's rows; and the
 # figures that keep Vega's range or the bottom line.
-@testitem "y axes take the pictures' range and x axis line in the browser" setup=[AoVYRangeCases, AoVFitWidthBrowser] tags=[:defaults, :browser] begin
+@testitem "y axes take the pictures' range and x axis line in the browser" setup=[AoVChrome, AoVYRangeCases, AoVFitWidthBrowser] tags=[:defaults, :browser] begin
     # New rows of the same figure, all above zero.
     after = picture(2.3, 7.9)
     update = AlgebraOfVega._vl_json(AlgebraOfVega._wire_spec(AlgebraOfVega._embed_spec(after)))

@@ -4,7 +4,7 @@ using TestItemRunner
 # at the bottom of the column's header cell, on the cells' scale and aligned with
 # their plot area, so the in-row charts can be read off (decision 0qrccve, prong
 # `cell-axis`). Before, the cells compared rows but showed no values at all.
-@testitem "cell charts: the shared x axis in the column header" tags=[:cells, :browser] begin
+@testitem "cell charts: the shared x axis in the column header" setup=[AoVChrome] tags=[:cells, :browser] begin
     using AlgebraOfVega, HTMXObjects, HTMX, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -61,10 +61,10 @@ using TestItemRunner
             head = join(html(n) for n in vega_head(; source=:inline))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,900
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"aov-cell-axis\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)

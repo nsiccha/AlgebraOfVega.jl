@@ -5,7 +5,7 @@ using TestItemRunner
 # background: on a dark page a white frame around dark cells, with a white band
 # wherever a key wrapped onto a second line, and a dark page without Pico got a
 # white box.
-@testitem "tooltips in the browser: one surface in the page's colours" tags=[:regression, :browser, :interactivity] begin
+@testitem "tooltips in the browser: one surface in the page's colours" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -51,10 +51,10 @@ using TestItemRunner
                 file = "$name.html"
                 write(joinpath(dir, file), "<!doctype html><meta charset='utf-8'>" * style * head *
                     "<body><main>" * body * "</main><script>window.AOV_TOOLTIP_PAGE='$name';</script><script>" * driver * "</script></body>")
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile-" * name)) --window-size=1200,3000
                     --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, file))`,
-                    stderr=joinpath(dir, file * ".log")), String)
+                    joinpath(dir, file * ".log"))
                 result = match(r"<pre id=\"aov-tooltip-theme-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 isnothing(result) && continue

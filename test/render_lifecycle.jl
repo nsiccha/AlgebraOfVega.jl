@@ -1,6 +1,6 @@
 using TestItemRunner
 
-@testitem "renders serialize, dispose and report failures in the browser" tags=[:browser, :regression] begin
+@testitem "renders serialize, dispose and report failures in the browser" setup=[AoVChrome] tags=[:browser, :regression] begin
     using AlgebraOfVega, JSON
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -13,10 +13,10 @@ using TestItemRunner
             path = joinpath(dir, "test.html")
             write(path, "<!doctype html><meta charset='utf-8'>" * head *
                 "<body><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
                 --virtual-time-budget=30000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-render-lifecycle-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -219,7 +219,7 @@ end
     end
 end
 
-@testitem "geobox in the browser: cells in place, from every source, with hover, click, zoom, CSV, facets and frames" setup=[AoVBrowserServer, AoVGeoboxFixtures] tags=[:regression, :browser, :geoshape, :facet] begin
+@testitem "geobox in the browser: cells in place, from every source, with hover, click, zoom, CSV, facets and frames" setup=[AoVChrome, AoVBrowserServer, AoVGeoboxFixtures] tags=[:regression, :browser, :geoshape, :facet] begin
     using HTMXObjects, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     seamed = data(vals) * mapping(:cell; color=:v => "Wert", strokecolor=:v => "Wert") * geobox(boxes) *
@@ -254,10 +254,10 @@ end
                 "<body style='width:900px'>" * join(html(vdraw(spec; id)) for (id, spec) in plots) *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                     --virtual-time-budget=30000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-geobox-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

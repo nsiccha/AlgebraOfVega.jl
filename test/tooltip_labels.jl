@@ -128,7 +128,7 @@ end
     @test tips(seamless) == [("AGS", nothing), ("eff", "Effect")]
 end
 
-@testitem "A hovered heatmap cell's tooltip names its rows by the mapping labels in the browser" setup=[AoVTooltipLabelFixtures] tags=[:regression, :browser] begin
+@testitem "A hovered heatmap cell's tooltip names its rows by the mapping labels in the browser" setup=[AoVChrome, AoVTooltipLabelFixtures] tags=[:regression, :browser] begin
     using HTMX
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -149,10 +149,10 @@ end
             plots = join(html(vdraw(figures[id]; id)) for id in sort!(collect(keys(figures))))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
                 "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-tooltip-labels-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

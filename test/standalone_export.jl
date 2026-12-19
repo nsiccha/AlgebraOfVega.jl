@@ -20,7 +20,7 @@ vega-embed and a data label all spelled those tags inside their `<script>`, so
 the injected `</script>` cut the element short and no plot rendered. Only the
 document's own tags may spell them now.
 """
-@testitem "standalone html export from inline and vendored pages" setup=[AoVBrowserServer] tags=[:standalone, :browser, :regression, :caption] begin
+@testitem "standalone html export from inline and vendored pages" setup=[AoVChrome, AoVBrowserServer] tags=[:standalone, :browser, :regression, :caption] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
 
@@ -64,10 +64,10 @@ document's own tags may spell them now.
             with_page_server(dir) do root
                 for (source, runtime, by_url, _) in cases
                     name = "$source-$runtime"
-                    output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                    output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                         --user-data-dir=$(joinpath(dir, "profile-$name")) --window-size=1200,1400
                         --virtual-time-budget=20000 --dump-dom $(root * "/$name.html")`,
-                        stderr=joinpath(dir, "chrome-$name.log")), String)
+                        joinpath(dir, "chrome-$name.log"))
                     result = match(r"<pre id=\"aov-export-results\">([^<]*)</pre>", output)
                     @test !isnothing(result)
                     isnothing(result) && continue
