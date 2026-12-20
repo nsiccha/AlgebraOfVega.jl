@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.176
+
+- **`flatten` on a column whose name contains a dot, bracket, quote or
+  backslash draws the flattened values.** For lists in a column `a.b`, write
+  `config(transform=[Dict("flatten" => ["a\\.b"])])` and map `Symbol("a.b")`.
+  Vega-Lite named the result by its escaped spelling before, so the chart read
+  the unflattened lists. For `vsave`, install the matching
+  [vl-convert build `aov-legend-233307bc0b84`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-233307bc0b84);
+  older builds report the same version but lack the repair.
+- **Breaking:** flattening one element of a list without `as`, such as
+  `Dict("flatten" => ["list[0]"])`, names the result `list.0`, as `regression`
+  does. It was `list[0]`, so a chart that maps `Symbol("list[0]")` finds
+  no values now. Name the result instead:
+  `Dict("flatten" => ["list[0]"], "as" => ["item"])`, and map `:item`.
+
 ## 0.2.175
 
 - **In a faceted figure each `visual(...; label=…)` entry is drawn like its

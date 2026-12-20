@@ -11,6 +11,14 @@ using TestItemRunner
             repeat(["A", "A", "B", "B"], 3), repeat(["P1", "P2"], 6), y .- 0.2, y .+ 0.3))
         (; x=names[1], y=names[2], g=names[3], p=names[4], lo=names[5], hi=names[6], rows)
     end
+    # Lists in the y column, drawn one mark per element. The caller writes the
+    # transform, so its field is a Vega-Lite path and a literal name is escaped.
+    function flattened_points(c)
+        rows = merge(c.rows, NamedTuple{(c.y,)}(([[v, v + 0.1] for v in c.rows[c.y]],)))
+        data(rows) * mapping(c.x, c.y; color=c.g) * visual(Scatter) *
+            config(transform=[Dict("flatten" => [AlgebraOfVega._vl_field(c.y)])],
+                encoding=Dict("y" => Dict("type" => "quantitative")))
+    end
     function literal_cases()
         definitions = [
             "scatter" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g) * visual(Scatter)),
@@ -36,6 +44,7 @@ using TestItemRunner
                 data(NamedTuple{(c.y,)}(([2.0],))) * mapping(c.y) * visual(HLines)),
             "selected" => (c -> data(c.rows) * mapping(c.x, c.y) * visual(Scatter) * config(select=c.g)),
             "frame" => (c -> data(c.rows) * mapping(c.x, c.y) * visual(Scatter) * config(frame=c.g)),
+            "flatten" => flattened_points,
             "bars" => (c -> data(c.rows) * mapping(c.x, c.y) * visual(BarPlot)),
             "heatmap" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.g) * visual(Heatmap)),
             "color-clips" => (c -> data(c.rows) * mapping(c.x, c.y; color=c.y) * visual(Scatter) *

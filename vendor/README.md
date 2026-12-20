@@ -8,16 +8,16 @@ subresource-integrity hashes; the three modes render identical output.
 | File              | Package    | Version | sha256                                                           |
 |-------------------|------------|---------|------------------------------------------------------------------|
 | vega.min.js       | vega       | 6.4.0   | 8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f |
-| vega-lite.min.js  | vega-lite  | 6.5.0   | b15525d9b77b089fdb17ee48ae8c67f83eb4f3645db5da0fda1fb126b5b9e4f5 |
+| vega-lite.min.js  | vega-lite  | 6.5.0   | 530462eed69ada260f88543231669e8d61ea03fa31253069bdbf95a0d9d3ef67 |
 | vega-embed.min.js | vega-embed | 7.4.0   | ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de |
 
 Vega and Vega-Embed provenance: `https://cdn.jsdelivr.net/npm/<pkg>@<version>/build/<file>`,
 byte-identical to their bare npm URLs at these versions (verified 2026-12-02).
 
 Vega-Lite comes from `nsiccha/vega-lite`, source commit
-`124fcc0198caadab6d9368084007ae1d2ec132e4`
+`96cacea8f2937d40b018c5b8b570fe5458f90764`
 (upstream main `3b5f5d4c3f084420d8abbbfc7a8dd5bdbf7b1adc`, version 6.5.0).
-The distribution commit is `c71888e73af0168c12e35d96e12051e15dbf6652`.
+The distribution commit is `b4f801603a16b522856a0f1fd14ff521b33a37ad`.
 Its `build/vega-lite.min.js` is served by the commit-pinned jsDelivr GitHub URL
 in `src/js_runtime.jl`. Reproduce with Node 26.14.0 / npm 11.21.3:
 `npm ci --no-audit --no-fund --ignore-scripts`, then `npm run build`.
@@ -26,8 +26,8 @@ This build supports [region selections](https://github.com/vega/vega-lite/pull/9
 and gives an empty lasso a valid SVG path. It retains
 continuous fill/stroke legends, keeps a disabled channel from hiding another
 channel's guide, merges identical explicit continuous paint scales, preserves
-escaped literal field names, default regression/loess output keys, and quoted
-tooltip/ARIA labels, and keeps conditional colour rules (`config.scale.invalid`
+escaped literal field names, default regression/loess/flatten output keys, and
+quoted tooltip/ARIA labels, and keeps conditional colour rules (`config.scale.invalid`
 and value conditions on field-encoded `color`/`fill`/`stroke`) out of unrelated
 symbol legends. The exact source and distribution commits above identify the
 matching compiler used by the static converter below.
@@ -53,25 +53,25 @@ Update recipe (bump the trio):
 ## Static export compiler
 
 `vsave` selects Vega-Lite 6.5.0 in the maintained
-[vl-convert release `aov-legend-27202c641a2c`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-27202c641a2c).
-Its source commit is `27202c641a2c9cc104da619594be7c826c341a37`, based on
+[vl-convert release `aov-legend-233307bc0b84`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-233307bc0b84).
+Its source commit is `233307bc0b8474cf1e34d24abc3ad8f5910af387`, based on
 upstream `aceea6d5d46b9aeacf3ee824ae2d53a6fd9f9e56` (2.0.0-rc7).
 The embedded compiler is built from the same Vega-Lite source commit
-`124fcc0198caadab6d9368084007ae1d2ec132e4` as the browser bundle above.
+`96cacea8f2937d40b018c5b8b570fe5458f90764` as the browser bundle above.
 The fork's `vl-convert-vendor/LEGEND-PATCH.md` records the build procedure.
 
-The [native build run](https://github.com/nsiccha/vl-convert/actions/runs/49088193549)
+The [native build run](https://github.com/nsiccha/vl-convert/actions/runs/50563997131)
 tested and packaged the three archives. Each archive contains
 `bin/aov-build.json` with source/compiler commits, platform, Rust version and
 the executable's SHA-256. The published archives were checked against
-[`SHA256SUMS`](https://github.com/nsiccha/vl-convert/releases/download/aov-legend-27202c641a2c/SHA256SUMS)
-and their metadata and executable hashes verified on 2026-12-13.
+[`SHA256SUMS`](https://github.com/nsiccha/vl-convert/releases/download/aov-legend-233307bc0b84/SHA256SUMS)
+and their metadata and executable hashes verified on 2026-12-20.
 
 | Archive | SHA-256 |
 | --- | --- |
-| `vl-convert_linux-64.zip` | `331733a1b4c9b15c15e137f4d78f33f9f825da56132c737bb27731aa5dfe0775` |
-| `vl-convert_osx-arm64.zip` | `066a6eb4a8e037479a30f61ff1a99b31d93119ab7030d1918fad06a29ad1f490` |
-| `vl-convert_win-64.zip` | `14be568c8c566b10ee8d776f679819ccba8f560c4f7eebd30c1c2e156e154bce` |
+| `vl-convert_linux-64.zip` | `3d227106bbbbce211ad847b414cc93ef0efea13ccdb6af676f53387bf46a4c9e` |
+| `vl-convert_osx-arm64.zip` | `12ec68aac3618a17a90b19db2489966a678017ca404b1fd837b1ea37e87a74ca` |
+| `vl-convert_win-64.zip` | `7a5b7d4d9ed61208cffcb7d564513b73b24f18e81afcab909b002da44df796b6` |
 
 `.github/workflows/test.yml` pins these URLs and checksums for AoV's test matrix.
 When replacing this release, verify its compiler matches the browser repair,

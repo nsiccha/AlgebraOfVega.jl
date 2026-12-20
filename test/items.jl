@@ -3968,7 +3968,7 @@ free of `</script`, so `source=:inline` output stays well-formed HTML.
     @test isdir(dir)
     locked = [
         "vega.min.js" => "8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f",
-        "vega-lite.min.js" => "b15525d9b77b089fdb17ee48ae8c67f83eb4f3645db5da0fda1fb126b5b9e4f5",
+        "vega-lite.min.js" => "530462eed69ada260f88543231669e8d61ea03fa31253069bdbf95a0d9d3ef67",
         "vega-embed.min.js" => "ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de",
     ]
     for (i, (file, sha)) in enumerate(locked)
