@@ -184,46 +184,18 @@ end
 @testitem "Per-row Y scales in the browser: one figure, its switch, readout, tooltips and picker" setup=[AoVChrome, AoVPerRowYFixtures] tags=[:regression, :browser, :auto_remap] begin
     using HTMX, HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
-    html(x) = sprint(show, MIME"text/html"(), x)
-    chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
-    if isempty(chrome)
-        @test_skip "headless Chrome is not installed"
-    else
-        mktempdir(prefix="kb-per-row-y-") do dir
-            rule = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; row=:panel, color=:percentile) * visual(Scatter) +
-                data([(; dose=20.0)]) * mapping(:dose => "Dose (mg)") * visual(VLines; color="#00aa00")) *
-                config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)))
-            picker = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; row=:panel, color=:percentile) * visual(Lines) +
-                data(exposure) * mapping(:dose => "Dose (mg)", :q50; row=:panel, color=:percentile) * visual(Scatter)) *
-                config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)), facet=(; linkyaxes=:none, ylabels=:panel))
-            capture = "<script>window.AOV_ERRORS = []; ['error', 'warn'].forEach(k => { const o = console[k]; " *
-                "console[k] = function () { window.AOV_ERRORS.push(k + ': ' + [...arguments].map(String).join(' ')); " *
-                "return o.apply(console, arguments); }; });</script>"
-            page = "<div style='width:900px'>" *
-                html(with_plot_caption(exposure_figure(), CaptionSpec(; title="Exposure by dose"); plot_id="pr-caption")) *
-                "</div><div style='width:700px'>" * html(vdraw(exposure_figure(); id="pr-bare")) * "</div>" *
-                "<div style='width:700px'>" * html(vdraw(rule; id="pr-rule")) * "</div>" *
-                "<div style='width:700px'>" * html(auto_remap_node("pr-picker", picker;
-                    dims=["percentile" => "Percentile"], fixed=Dict(:row => "panel"), pinned=:detail)) * "</div>"
-            head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "per_row_y_browser.js"), String)
-            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head * "<body>" * page *
-                "<script>window.AOV_PANELS = " * JSON.json(PANELS) * "; window.AOV_LOG = " * JSON.json(collect(keys(LOG))) *
-                ";</script><script>" * driver * "</script></body>")
-            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
-                --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1400
-                --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                joinpath(dir, "chrome.log"))
-            result = match(r"<pre id=\"aov-per-row-y-results\">([^<]*)</pre>", output)
-            @test !isnothing(result)
-            if !isnothing(result)
-                report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
-                    "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 40
-                @test isempty(report["failures"])
-                @info "per-row Y browser checks" checks=report["checks"] samples=JSON.json(get(report, "samples", nothing))
-                isempty(report["failures"]) || println(JSON.json(report["failures"]))
-            end
-        end
-    end
+    include(joinpath(@__DIR__, "browser_checks.jl"))
+    rule = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; row=:panel, color=:percentile) * visual(Scatter) +
+        data([(; dose=20.0)]) * mapping(:dose => "Dose (mg)") * visual(VLines; color="#00aa00")) *
+        config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)))
+    picker = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; row=:panel, color=:percentile) * visual(Lines) +
+        data(exposure) * mapping(:dose => "Dose (mg)", :q50; row=:panel, color=:percentile) * visual(Scatter)) *
+        config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)), facet=(; linkyaxes=:none, ylabels=:panel))
+    page = "<div style='width:900px'>" *
+        html(with_plot_caption(exposure_figure(), CaptionSpec(; title="Exposure by dose"); plot_id="pr-caption")) *
+        "</div><div style='width:700px'>" * html(vdraw(exposure_figure(); id="pr-bare")) * "</div>" *
+        "<div style='width:700px'>" * html(vdraw(rule; id="pr-rule")) * "</div>" *
+        "<div style='width:700px'>" * html(auto_remap_node("pr-picker", picker;
+            dims=["percentile" => "Percentile"], fixed=Dict(:row => "panel"), pinned=:detail)) * "</div>"
+    panel_checks(page, "per_row_y_browser.js", PANELS; min_checks=40, log_panels=collect(keys(LOG)))
 end

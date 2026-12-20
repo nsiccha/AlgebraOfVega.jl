@@ -1260,100 +1260,6 @@ function compute_linear_ci(xs::AbstractVector, ys::AbstractVector;
 end
 
 """
-    linear_to_vl(layer; is_sublayer=false)
-
-Translate AoG's `linear()` to Vega-Lite's `regression` transform + line mark.
-When `interval` is set, computes GLM intervals in Julia and renders as area+y2.
-"""
-function linear_to_vl(layer::Layer; is_sublayer=false)
-    table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "x"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "x"
-    y_field = length(layer.positional) >= 2 ? _field_name(layer.positional[2]) : "y"
-    y_label = length(layer.positional) >= 2 ? _field_label(layer.positional[2]) : "y"
-    color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-    color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    analysis = extract_transformation(layer, LinearAnalysis)
-    interval = _resolved_band_interval(analysis)
-    has_band = !isnothing(interval)
-
-    reg_transform = Dict{String,Any}(
-        "regression" => y_field,
-        "on" => x_field,
-        "method" => "linear",
-    )
-    if !isnothing(color_field)
-        reg_transform["groupby"] = [color_field]
-    end
-
-    x_enc = Dict{String,Any}("field" => x_field, "type" => "quantitative")
-    x_label != x_field && (x_enc["title"] = x_label)
-    y_enc = Dict{String,Any}("field" => y_field, "type" => "quantitative")
-    y_label != y_field && (y_enc["title"] = y_label)
-    encoding = Dict{String,Any}("x" => x_enc, "y" => y_enc)
-    line_mark = Dict{String,Any}("type" => "line")
-    if !isnothing(color_field)
-        color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-        !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-        encoding["color"] = color_enc
-    else
-        line_mark["color"] = "firebrick"
-    end
-
-    line_layer = Dict{String,Any}(
-        "mark" => line_mark,
-        "transform" => [reg_transform],
-        "encoding" => encoding,
-    )
-
-    if has_band && !isnothing(table)
-        xs_all = Tables.getcolumn(table, Symbol(x_field))
-        ys_all = Tables.getcolumn(table, Symbol(y_field))
-        colors = isnothing(color_field) ? nothing : Tables.getcolumn(table, Symbol(color_field))
-        color_keys = isnothing(colors) ? [nothing] : sort(unique(colors))
-
-        ci_rows = _Row[]
-        for ck in color_keys
-            mask = isnothing(colors) ? trues(length(xs_all)) : [c == ck for c in colors]
-            ci = compute_linear_ci(xs_all[mask], ys_all[mask]; interval,
-                level=analysis.level, npoints=analysis.npoints,
-                dropcollinear=analysis.dropcollinear)
-            append!(ci_rows, _keyed_rows(ci, color_field, ck))
-        end
-
-        band_x_enc = Dict{String,Any}("field" => "x", "type" => "quantitative")
-        x_label != x_field && (band_x_enc["title"] = x_label)
-        band_y_enc = Dict{String,Any}("field" => "y_lo", "type" => "quantitative")
-        y_label != y_field && (band_y_enc["title"] = y_label)
-        band_enc = Dict{String,Any}(
-            "x" => band_x_enc,
-            "y" => band_y_enc,
-            "y2" => Dict{String,Any}("field" => "y_hi"),
-        )
-        band_mark = Dict{String,Any}("type" => "area", "opacity" => 0.2, "line" => false)
-        if !isnothing(color_field)
-            color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-            !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-            band_enc["color"] = color_enc
-        end
-        band_layer = Dict{String,Any}(
-            "mark" => band_mark,
-            "encoding" => band_enc,
-            "data" => Dict{String,Any}("values" => ci_rows),
-            _AOV_INTERVAL => true,
-        )
-        spec = Dict{String,Any}("layer" => [band_layer, line_layer])
-    else
-        spec = line_layer
-    end
-
-    if !isnothing(table)
-        spec["data"] = data_to_vl(table)
-    end
-    spec
-end
-
-"""
     compute_smooth_ci(xs, ys; bandwidth=0.75, npoints=100, level=0.95)
 
 Compute a local smoothing confidence band using a moving-window approach.
@@ -1394,96 +1300,80 @@ function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.7
     rows
 end
 
-"""
-    smooth_to_vl(layer; is_sublayer=false)
+_fit_transform(::LinearAnalysis, x, y) =
+    Dict{String,Any}("regression" => y, "on" => x, "method" => "linear")
+_fit_transform(a::SmoothAnalysis, x, y) =
+    Dict{String,Any}("loess" => y, "on" => x, "bandwidth" => a.span)
 
-Translate AoG's `smooth()` to Vega-Lite's `loess` transform + line mark.
-When `interval` is set, computes smooth CI in Julia and renders as area+y2.
-"""
-function smooth_to_vl(layer::Layer; is_sublayer=false)
+_fit_band(a::LinearAnalysis, xs, ys, interval) =
+    compute_linear_ci(xs, ys; interval, level=a.level, npoints=a.npoints,
+                      dropcollinear=a.dropcollinear)
+_fit_band(a::SmoothAnalysis, xs, ys, _) =
+    compute_smooth_ci(xs, ys; bandwidth=a.span, level=a.level)
+
+function _fit_rows(a, table, x, y, color, interval)
+    xs = Tables.getcolumn(table, Symbol(x))
+    ys = Tables.getcolumn(table, Symbol(y))
+    isnothing(color) && return _fit_band(a, xs, ys, interval)
+
+    # Index once, then visit groups in the sorted colour order used for export.
+    # A fit has many observations per colour. Grow the index with the number
+    # of fits instead of reserving a dictionary entry for every observation.
+    groups = _group_indices(_key_columns(table; fields=[color]), length(xs); group_hint=0)
+    rows = _Row[]
+    for (key, idx) in sort!(groups; by=first)
+        band = _fit_band(a, xs[idx], ys[idx], interval)
+        append!(rows, _keyed_rows(band, color, only(key)))
+    end
+    rows
+end
+
+# The line uses the source columns and the band uses computed columns.
+# Both carry the source selector's explicit label and own their encoding dicts.
+function _fit_channel(selector, field; type="quantitative")
+    label = _field_label(selector)
+    vl_enc(field; type, title=label == _field_name(selector) ? nothing : label)
+end
+
+function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; is_sublayer=false)
     table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "x"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "x"
-    y_field = length(layer.positional) >= 2 ? _field_name(layer.positional[2]) : "y"
-    y_label = length(layer.positional) >= 2 ? _field_label(layer.positional[2]) : "y"
-    color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-    color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    analysis = extract_transformation(layer, SmoothAnalysis)
-    bandwidth = !isnothing(analysis) ? analysis.span : 0.75
-    has_band = !isnothing(_resolved_band_interval(analysis))
+    xsel, ysel = get(layer.positional, 1, :x), get(layer.positional, 2, :y)
+    x, y = _field_name(xsel), _field_name(ysel)
+    color = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
 
-    loess_transform = Dict{String,Any}(
-        "loess" => y_field,
-        "on" => x_field,
-        "bandwidth" => bandwidth,
-    )
-    if !isnothing(color_field)
-        loess_transform["groupby"] = [color_field]
+    function encoding(xfield, yfield)
+        enc = Dict{String,Any}("x" => _fit_channel(xsel, xfield), "y" => _fit_channel(ysel, yfield))
+        if !isnothing(color)
+            enc["color"] = _fit_channel(layer.named[:color], color; type="nominal")
+        end
+        enc
     end
 
-    x_enc = Dict{String,Any}("field" => x_field, "type" => "quantitative")
-    x_label != x_field && (x_enc["title"] = x_label)
-    y_enc = Dict{String,Any}("field" => y_field, "type" => "quantitative")
-    y_label != y_field && (y_enc["title"] = y_label)
-    encoding = Dict{String,Any}("x" => x_enc, "y" => y_enc)
-    line_mark = Dict{String,Any}("type" => "line")
-    if !isnothing(color_field)
-        color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-        !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-        encoding["color"] = color_enc
+    transform = _fit_transform(a, x, y)
+    mark = Dict{String,Any}("type" => "line")
+    if isnothing(color)
+        mark["color"] = "firebrick"
     else
-        line_mark["color"] = "firebrick"
+        transform["groupby"] = [color]
     end
+    line = Dict{String,Any}("mark" => mark, "transform" => [transform], "encoding" => encoding(x, y))
+    isnothing(table) && return line
 
-    line_layer = Dict{String,Any}(
-        "mark" => line_mark,
-        "transform" => [loess_transform],
-        "encoding" => encoding,
-    )
-
-    if has_band && !isnothing(table)
-        level = !isnothing(analysis) && hasproperty(analysis, :level) ? analysis.level : 0.95
-        xs_all = Tables.getcolumn(table, Symbol(x_field))
-        ys_all = Tables.getcolumn(table, Symbol(y_field))
-        colors = isnothing(color_field) ? nothing : Tables.getcolumn(table, Symbol(color_field))
-        color_keys = isnothing(colors) ? [nothing] : sort(unique(colors))
-
-        ci_rows = _Row[]
-        for ck in color_keys
-            mask = isnothing(colors) ? trues(length(xs_all)) : [c == ck for c in colors]
-            ci = compute_smooth_ci(xs_all[mask], ys_all[mask]; bandwidth, level)
-            append!(ci_rows, _keyed_rows(ci, color_field, ck))
-        end
-
-        band_x_enc = Dict{String,Any}("field" => "x", "type" => "quantitative")
-        x_label != x_field && (band_x_enc["title"] = x_label)
-        band_y_enc = Dict{String,Any}("field" => "y_lo", "type" => "quantitative")
-        y_label != y_field && (band_y_enc["title"] = y_label)
-        band_enc = Dict{String,Any}(
-            "x" => band_x_enc,
-            "y" => band_y_enc,
-            "y2" => Dict{String,Any}("field" => "y_hi"),
-        )
-        band_mark = Dict{String,Any}("type" => "area", "opacity" => 0.2, "line" => false)
-        if !isnothing(color_field)
-            color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-            !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-            band_enc["color"] = color_enc
-        end
-        band_layer = Dict{String,Any}(
-            "mark" => band_mark,
-            "encoding" => band_enc,
-            "data" => Dict{String,Any}("values" => ci_rows),
+    spec = line
+    interval = _resolved_band_interval(a)
+    if !isnothing(interval)
+        rows = _fit_rows(a, table, x, y, color, interval)
+        enc = encoding("x", "y_lo")
+        enc["y2"] = vl_enc("y_hi")
+        band = Dict{String,Any}(
+            "mark" => vl_mark("area"; opacity=0.2, line=false),
+            "encoding" => enc,
+            "data" => Dict{String,Any}("values" => rows),
             _AOV_INTERVAL => true,
         )
-        spec = Dict{String,Any}("layer" => [band_layer, line_layer])
-    else
-        spec = line_layer
+        spec = Dict{String,Any}("layer" => [band, line])
     end
-
-    if !isnothing(table)
-        spec["data"] = data_to_vl(table)
-    end
+    spec["data"] = data_to_vl(table)
     spec
 end
 

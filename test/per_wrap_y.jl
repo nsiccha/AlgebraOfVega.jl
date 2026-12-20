@@ -208,47 +208,19 @@ end
 @testitem "Per-wrap Y scales in the browser: one figure that re-wraps, its switch, readout, link, tooltips and picker" setup=[AoVChrome, AoVPerWrapYFixtures] tags=[:regression, :browser, :auto_remap] begin
     using HTMX, HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
-    html(x) = sprint(show, MIME"text/html"(), x)
-    chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
-    if isempty(chrome)
-        @test_skip "headless Chrome is not installed"
-    else
-        mktempdir(prefix="kb-per-wrap-y-") do dir
-            link = config(link=(; group="doses", key=:dose))
-            rule = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; layout=:panel, color=:percentile) * visual(Scatter) +
-                data([(; dose=20.0)]) * mapping(:dose => "Dose (mg)") * visual(VLines; color="#00aa00")) *
-                config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)))
-            picker = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; layout=:panel, color=:percentile) * visual(Lines) +
-                data(exposure) * mapping(:dose => "Dose (mg)", :q50; layout=:panel, color=:percentile) * visual(Scatter)) *
-                config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)), facet=(; linkyaxes=:none, ylabels=:panel))
-            capture = "<script>window.AOV_ERRORS = []; ['error', 'warn'].forEach(k => { const o = console[k]; " *
-                "console[k] = function () { window.AOV_ERRORS.push(k + ': ' + [...arguments].map(String).join(' ')); " *
-                "return o.apply(console, arguments); }; });</script>"
-            page = "<div style='width:1000px'>" *
-                html(with_plot_caption(exposure_figure(extra=link), CaptionSpec(; title="Exposure by dose"); plot_id="pw-caption")) *
-                "</div><div id='pw-bare-box' style='width:700px'>" * html(vdraw(exposure_figure(extra=link); id="pw-bare")) * "</div>" *
-                "<div style='width:700px'>" * html(vdraw(rule; id="pw-rule")) * "</div>" *
-                "<div style='width:900px'>" * html(auto_remap_node("pw-picker", picker;
-                    dims=["percentile" => "Percentile"], pinned=:detail)) * "</div>"
-            head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "per_wrap_y_browser.js"), String)
-            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head * "<body>" * page *
-                "<script>window.AOV_PANELS = " * JSON.json(PANELS) * "; window.AOV_LOG = " * JSON.json(collect(keys(LOG))) *
-                ";</script><script>" * driver * "</script></body>")
-            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
-                --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1400
-                --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                joinpath(dir, "chrome.log"))
-            result = match(r"<pre id=\"aov-per-wrap-y-results\">([^<]*)</pre>", output)
-            @test !isnothing(result)
-            if !isnothing(result)
-                report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
-                    "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 50
-                @test isempty(report["failures"])
-                @info "per-wrap Y browser checks" checks=report["checks"] samples=JSON.json(get(report, "samples", nothing))
-                isempty(report["failures"]) || println(JSON.json(report["failures"]))
-            end
-        end
-    end
+    include(joinpath(@__DIR__, "browser_checks.jl"))
+    link = config(link=(; group="doses", key=:dose))
+    rule = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; layout=:panel, color=:percentile) * visual(Scatter) +
+        data([(; dose=20.0)]) * mapping(:dose => "Dose (mg)") * visual(VLines; color="#00aa00")) *
+        config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)))
+    picker = (data(exposure) * mapping(:dose => "Dose (mg)", :q50; layout=:panel, color=:percentile) * visual(Lines) +
+        data(exposure) * mapping(:dose => "Dose (mg)", :q50; layout=:panel, color=:percentile) * visual(Scatter)) *
+        config(scales=scales(X=(; scale=log10), Y=(; scale=LOG)), facet=(; linkyaxes=:none, ylabels=:panel))
+    page = "<div style='width:1000px'>" *
+        html(with_plot_caption(exposure_figure(extra=link), CaptionSpec(; title="Exposure by dose"); plot_id="pw-caption")) *
+        "</div><div id='pw-bare-box' style='width:700px'>" * html(vdraw(exposure_figure(extra=link); id="pw-bare")) * "</div>" *
+        "<div style='width:700px'>" * html(vdraw(rule; id="pw-rule")) * "</div>" *
+        "<div style='width:900px'>" * html(auto_remap_node("pw-picker", picker;
+            dims=["percentile" => "Percentile"], pinned=:detail)) * "</div>"
+    panel_checks(page, "per_wrap_y_browser.js", PANELS; min_checks=50, log_panels=collect(keys(LOG)))
 end

@@ -5379,11 +5379,17 @@ window.AoV = window.AoV || {
         return ok ? sets : null;
     },
 
-    // Inline row arrays in `spec` (`data.values`, `datasets[name]`) in a
-    // deterministic traversal order. Two specs with the same `_structureKey`
-    // visit the exact same slots in the exact same order.
-    _dataSlots: function(spec) {
-        var slots = [];
+    _primitiveTicks: function(vals) {
+        if (!Array.isArray(vals)) return false;
+        for (var i = 0; i < vals.length; i++) {
+            if (vals[i] !== null && typeof vals[i] === 'object') return false;
+        }
+        return true;
+    },
+    // Visit the parts omitted from _structureKey in a stable order, once per
+    // spec. Keep inline tables by reference and never descend into their rows.
+    _swapInputs: function(spec) {
+        var self = this, slots = [], ticks = [], domains = [];
         (function walk(v) {
             if (!v || typeof v !== 'object') return;
             if (Array.isArray(v)) {
@@ -5394,44 +5400,16 @@ window.AoV = window.AoV || {
             for (var i = 0; i < keys.length; i++) {
                 var k = keys[i], x = v[k];
                 if (k === '_aov' || k === '_aovSummary') continue;
-                if (k === 'data' && x && typeof x === 'object' && !Array.isArray(x)) {
-                    if (Array.isArray(x.values)) slots.push(x.values);
-                    else walk(x);
-                } else if (k === 'datasets' && x && typeof x === 'object' && !Array.isArray(x)) {
-                    var names = Object.keys(x).sort();
-                    for (var j = 0; j < names.length; j++) {
-                        if (Array.isArray(x[names[j]])) slots.push(x[names[j]]);
-                    }
-                } else {
-                    walk(x);
+                if (k === 'data' && x && !Array.isArray(x) && Array.isArray(x.values)) {
+                    slots.push(x.values);
+                    continue;
                 }
-            }
-        })(spec);
-        return slots;
-    },
-    // Extract the two row-derived encoding families that `_structureKey` blanks:
-    // listed axis tick values (`_ticksBlanked`) and fixed two-number scale
-    // domains (`_domainsBlanked`). Walks only the spec shell (skips inline rows).
-    _primitiveTicks: function(vals) {
-        if (!Array.isArray(vals)) return false;
-        for (var i = 0; i < vals.length; i++) {
-            if (vals[i] !== null && typeof vals[i] === 'object') return false;
-        }
-        return true;
-    },
-    _specBlanked: function(spec) {
-        var self = this, ticks = [], domains = [];
-        (function walk(v) {
-            if (!v || typeof v !== 'object') return;
-            if (Array.isArray(v)) {
-                for (var i = 0; i < v.length; i++) walk(v[i]);
-                return;
-            }
-            var keys = Object.keys(v).sort();
-            for (var i = 0; i < keys.length; i++) {
-                var k = keys[i], x = v[k];
-                if (k === '_aov' || k === '_aovSummary' || k === 'datasets') continue;
-                if (k === 'data' && x && typeof x === 'object' && !Array.isArray(x) && Array.isArray(x.values)) continue;
+                if (k === 'datasets' && x && typeof x === 'object' && !Array.isArray(x)) {
+                    Object.keys(x).sort().forEach(function(name) {
+                        if (Array.isArray(x[name])) slots.push(x[name]);
+                    });
+                    continue;
+                }
                 if (k === 'encoding' && x && typeof x === 'object' && !Array.isArray(x)) {
                     var chs = Object.keys(x).sort();
                     for (var j = 0; j < chs.length; j++) {
@@ -5454,7 +5432,7 @@ window.AoV = window.AoV || {
                 walk(x);
             }
         })(spec);
-        return {ticks: ticks, domains: domains};
+        return {slots: slots, ticks: ticks, domains: domains};
     },
     // Reduce a compiled legend scale's domain emptiness test (`_legendDomainEmpty`)
     // to the inline root dataset names that must all be empty for the legend
@@ -5487,6 +5465,36 @@ window.AoV = window.AoV || {
         }
         return false;
     },
+    // Vega-Lite can coalesce equal inline tables. Use its own comparison,
+    // independent of row count and object key order. Only index by content
+    // when several sources have the requested length. A hash can narrow the
+    // search but never proves equality: ties (e.g. distinct named sources)
+    // and collisions leave the mapping to the compiler.
+    _mergedSlots: function(slots, primary, missing) {
+        var byLength = new Map(), merged = [];
+        primary.forEach(function(i) {
+            var n = slots[i].length;
+            if (!byLength.has(n)) byLength.set(n, []);
+            byLength.get(n).push(i);
+        });
+        for (var i of missing) {
+            var rows = slots[i], candidates = byLength.get(rows.length);
+            if (!candidates) return null;
+            if (Array.isArray(candidates) && candidates.length > 1) {
+                var index = new Map();
+                candidates.forEach(function(j) {
+                    var key = vegaLite.hash(slots[j]);
+                    index.set(key, index.has(key) ? null : j);
+                });
+                byLength.set(rows.length, index);
+                candidates = index;
+            }
+            var j = Array.isArray(candidates) ? candidates[0] : candidates.get(vegaLite.hash(rows));
+            if (j == null || !vegaLite.deepEqual(rows, slots[j])) return null;
+            merged.push({slot: i, primary: j});
+        }
+        return merged;
+    },
     // Capture the embed-time mapping from `curSpec`'s inline data slots to the
     // compiled Vega datasets, plus legend-emptiness checks and any lone bound
     // continuous-domain signal, so `_swapData` can swap rows without calling
@@ -5497,32 +5505,20 @@ window.AoV = window.AoV || {
         if (!curSpec || !vg) return null;
         if (self._framed(curSpec)) return null;
         if (typeof (self._embedOpts[id] || {}).patch === 'function') return null;
-        var slots = self._dataSlots(curSpec);
+        var blanked = self._swapInputs(curSpec), slots = blanked.slots;
         var vgSources = (vg.data || []).filter(function(d) { return Array.isArray(d.values); });
-        var slotForSource = new Array(vgSources.length);
-        var sourceForSlot = new Array(slots.length);
-        for (var i = 0; i < vgSources.length; i++) {
-            var idx = slots.indexOf(vgSources[i].values);
-            if (idx === -1 || sourceForSlot[idx] !== undefined) return null;
-            slotForSource[i] = idx;
-            sourceForSlot[idx] = i;
-        }
-        // Any remaining slot was deduplicated by Vega-Lite against an earlier
-        // equal slot. Record small deduplicated slots (e.g. 1-row reference lines
-        // or empty placeholders) and re-verify equality on each swap; bail out
-        // for large deduplicated tables.
-        var merged = [];
-        for (var i = 0; i < slots.length; i++) {
-            if (sourceForSlot[i] !== undefined) continue;
-            if (slots[i].length > 16) return null;
-            var key = JSON.stringify(slots[i]), primary = -1;
-            for (var j = 0; j < i; j++) {
-                if (sourceForSlot[j] === undefined || slots[j].length !== slots[i].length) continue;
-                if (JSON.stringify(slots[j]) === key) { primary = j; break; }
-            }
-            if (primary === -1) return null;
-            merged.push({slot: i, primary: primary});
-        }
+        var slotForSource = new Array(vgSources.length), byRows = new Map(), missing = [];
+        vgSources.forEach(function(d, i) { byRows.set(d.values, i); });
+        if (byRows.size !== vgSources.length) return null;
+        slots.forEach(function(rows, i) {
+            if (byRows.has(rows)) {
+                slotForSource[byRows.get(rows)] = i;
+                byRows.delete(rows);
+            } else missing.push(i);
+        });
+        if (byRows.size) return null;
+        var merged = missing.length ? self._mergedSlots(slots, slotForSource, missing) : [];
+        if (!merged) return null;
         var sources = vgSources.map(function(d, i) {
             return {name: d.name, format: d.format || null, slot: slotForSource[i]};
         });
@@ -5537,7 +5533,6 @@ window.AoV = window.AoV || {
                 if (dep !== false) legendChecks.push(dep);
             });
         });
-        var blanked = self._specBlanked(curSpec);
         var singleTicks = null;
         var tickLists = self._axisTicks(vg), tickScales = Object.keys(tickLists);
         if (tickScales.length === 1 && tickLists[tickScales[0]].ticks) {
@@ -5586,11 +5581,11 @@ window.AoV = window.AoV || {
     _planSwap: function(id, view, spec, plan) {
         var self = this, cur = self._cur[id];
         if (!cur || !cur.spec) return null;
-        var slots = self._dataSlots(spec);
+        var now = self._swapInputs(spec), slots = now.slots;
         if (slots.length !== plan.slotCount) return null;
         for (var i = 0; i < plan.merged.length; i++) {
             var m = plan.merged[i], a = slots[m.slot], b = slots[m.primary];
-            if (a.length > 16 || a.length !== b.length || JSON.stringify(a) !== JSON.stringify(b)) return null;
+            if (!vegaLite.deepEqual(a, b)) return null;
         }
         if (plan.legendChecks.length) {
             var emptyByName = {};
@@ -5605,7 +5600,7 @@ window.AoV = window.AoV || {
                 }
             }
         }
-        var now = self._specBlanked(spec), prev = self._specBlanked(cur.spec);
+        var prev = self._swapInputs(cur.spec);
         var signals = [];
         if (JSON.stringify(now.ticks) !== JSON.stringify(prev.ticks)) {
             if (!plan.singleTicks || !now.ticks.length) return null;
