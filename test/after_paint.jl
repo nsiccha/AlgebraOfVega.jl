@@ -82,7 +82,12 @@ using TestItemRunner
                         joinpath(dir, "chrome-$name.log"))
                     result = match(r"<pre id=\"aov-after-paint-results\">([^<]+)</pre>", output)
                     @test !isnothing(result)
-                    isnothing(result) && continue
+                    if isnothing(result)
+                        # Seen once (19 Dec 2026, page "after-inline"), not reproduced. An
+                        # after-paint page names the runtime 5 times once its scripts ran, else 3.
+                        @info "Chrome printed no after-paint report" name bytes=sizeof(output) runtime_named=count(runtime, output) chrome_log=Text(read(joinpath(dir, "chrome-$name.log"), String))
+                        continue
+                    end
                     report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                         "&gt;" => ">", "&amp;" => "&"))
                     @test (name, report["checks"]) == (name, 19)
