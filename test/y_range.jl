@@ -45,6 +45,14 @@ using TestItemRunner
     ]
     # An authored `nice` keeps Vega's rounded range: −0.1 to 0.1.
     authored = picture(-0.0947, 0.0887; y=(; zero=true, nice=true))
+    # The same extent in a hand-written spec with a Dict{String,Bool} scale.
+    unit = Dict{String,Any}("mark" => "point", "height" => 162,
+        "encoding" => Dict("y" => Dict{String,Any}("field" => "v", "type" => "quantitative",
+            "scale" => Dict("nice" => true))))
+    points = Dict("values" => [Dict("v" => v, "group" => "A") for v in (-0.0947, 0.0887)])
+    typed = merge(unit, Dict("data" => points))
+    facet = Dict("column" => Dict("field" => "group", "type" => "nominal"))
+    nested = Dict("data" => points, "hconcat" => [Dict("facet" => facet, "spec" => unit)])
     # Each row of a facet draws its own line at zero.
     facet_rows = picture(-0.09, 0.08; height=100, m=mapping(:x, :y; row=:g))
     # The rule's range of `extent` (lo, hi) with `air`.
@@ -102,6 +110,29 @@ end
     @test AlgebraOfVega._y_air(Dict("\$schema" => "https://vega.github.io/schema/vega/v6.json")) === nothing
     @test AlgebraOfVega._y_air(Dict("_aov" => Dict("frame" => Dict("field" => "t")))) === nothing
     @test occursin("\"nice\":10", to_html(authored; id="yr-bare"))
+    @test occursin("\"nice\":10", to_html(typed; id="yr-typed"))
+    @test occursin("\"nice\":10", to_html(nested; id="yr-nested"))
+    @test typed["encoding"]["y"]["scale"]["nice"] === true
+end
+
+@testitem "marking a y scale preserves typed parents and shared inputs" tags=[:regression] begin
+    using AlgebraOfVega
+    # Every enclosing Dict and the layer vector infer their value types.
+    function layer(scale)
+        channel = Dict("scale" => scale)
+        Dict("encoding" => Dict("x" => channel, "y" => channel))
+    end
+    layers = [layer(Dict("nice" => true, "zero" => false)),
+              layer(Dict("nice" => false)), layer(Dict("zero" => false))]
+    spec = Dict("spec" => Dict("layer" => layers))
+    original = deepcopy(spec)
+    kept = AlgebraOfVega._with_kept_nice(spec)["spec"]["layer"]
+    enc = first(kept)["encoding"]
+    @test enc["y"]["scale"]["nice"] === 10
+    @test enc["y"]["scale"]["zero"] === false
+    @test enc["x"] === first(layers)["encoding"]["x"]
+    @test kept[2] === layers[2] && kept[3] === layers[3]
+    @test spec == original
 end
 
 # Compare the Julia port and the standalone functions in isolation with the
@@ -109,7 +140,8 @@ end
 @testitem "vsave and a bare page draw the pictures' y range and axis line as the runtime does" setup=[AoVYRangeCases] tags=[:defaults, :static, :vsave] begin
     using JSON
     lower(f) = AlgebraOfVega._with_rows_inline(() -> to_vegalite(f; interactive=false))
-    figures = vcat([name => first(c) for (name, c) in cases], ["authored" => authored, "rows" => facet_rows])
+    figures = vcat([name => first(c) for (name, c) in cases],
+        ["authored" => authored, "typed" => typed, "rows" => facet_rows])
     node = Sys.which("node")
     has_cli = haskey(ENV, "AOV_VL_CONVERT") || !isnothing(Sys.which("vl-convert"))
     if isnothing(node) || !has_cli
@@ -151,6 +183,7 @@ end
             end
             @test near(results["authored"]["domain"], [-0.1, 0.1])
             @test near(results["authored"]["ticks"], [-0.1, -0.05, 0.0, 0.05, 0.1])
+            @test near(results["typed"]["domain"], results["authored"]["domain"])
             # A line in each row at its zero, none under the last.
             r = results["rows"]
             @test length(r["lines"]) == 2 && length(r["cells"]) == 2
@@ -160,8 +193,11 @@ end
             # The file: `cs-lab-year`'s y axis reads −0.1 and 0.0, not ±0.05
             # or 0.1, and its x axis line stands at 0, not at the bottom.
             svg = read(vsave(first(cases[1].second), joinpath(dir, "lab-year.svg")), String)
-            texts = [m[1] for m in eachmatch(r"<text[^>]*>([^<]*)</text>", svg)]
-            values = filter(!isnothing, [tryparse(Float64, replace(t, "−" => "-")) for t in texts])
+            function numeric_labels(svg)
+                texts = [m[1] for m in eachmatch(r"<text[^>]*>([^<]*)</text>", svg)]
+                filter(!isnothing, [tryparse(Float64, replace(t, "−" => "-")) for t in texts])
+            end
+            values = numeric_labels(svg)
             @test -0.1 in values && 0.0 in values && !(0.05 in values) && !(0.1 in values)
             # Vega's SVG draws each x axis line across the plot (`x2="660"`)
             # inside its axis group at the bottom: the axis's own line there
@@ -172,6 +208,12 @@ end
             @test any(((y, o),) -> y == 0 && o == "0", lines)
             @test count(((y, o),) -> o == "1", lines) == 1
             @test only(y for (y, o) in lines if o == "1") ≈ 162 * hi / (hi - lo) - 162 atol=0.01
+            # The hand-written figure has only y ticks. Compare the rendered labels.
+            typed_svg = read(vsave(typed, joinpath(dir, "typed.svg")), String)
+            @test near(sort(numeric_labels(typed_svg)), results["typed"]["ticks"])
+            nested_svg = read(vsave(nested, joinpath(dir, "nested.svg")), String)
+            @test near(sort(numeric_labels(nested_svg)), results["typed"]["ticks"])
+            @test typed["encoding"]["y"]["scale"]["nice"] === true
             for ext in ("png", "pdf")
                 @test isfile(vsave(first(cases[1].second), joinpath(dir, "lab-year.$ext")))
             end
@@ -188,6 +230,7 @@ end
     update = AlgebraOfVega._vl_json(AlgebraOfVega._wire_spec(AlgebraOfVega._embed_spec(after)))
     plots = vcat([("yr-" * name, vdraw(first(c); id="yr-" * name)) for (name, c) in cases],
         [("yr-authored", vdraw(authored; id="yr-authored")), ("yr-rows", vdraw(facet_rows; id="yr-rows")),
+         ("yr-typed", vdraw(typed; id="yr-typed")),
          ("yr-swap", vdraw(picture(-0.0947, 0.0887); id="yr-swap"))])
     expect = Dict("yr-" * name => (; domain=collect(ruled(c[2], c[3])), ticks=c[4], line=string(c[5]))
         for (name, c) in cases)
