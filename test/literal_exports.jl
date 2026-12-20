@@ -46,3 +46,23 @@
         end
     end
 end
+
+@testitem "flattened columns with punctuation in their names export their values" setup=[AoVLiteralFields] tags=[:static, :vsave, :regression] begin
+    # Older vl-convert builds report the same version but lack this repair, so
+    # compare the compiler commit. CI pins the converter and never skips.
+    exe = something(get(ENV, "AOV_VL_CONVERT", nothing), Sys.which("vl-convert"), "")
+    readme = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "README.md"), String)
+    compiler = match(r"source commit\s+`([0-9a-f]{40})`", readme)[1]
+    build = isempty(exe) ? "" : joinpath(dirname(realpath(exe)), "aov-build.json")
+    current = isfile(build) && JSON.parsefile(build)["compiler_source_commit"] == compiler
+    if !current && !haskey(ENV, "CI")
+        @test_skip "vl-convert with Vega-Lite source $compiler is not installed"
+    else
+        mktempdir() do dir
+            marks(literal) = [m[1] for m in eachmatch(r"aria-roledescription=\"(?:point|circle)\"([^>]*)>",
+                read(vsave(flattened_points(literal_context(literal)), joinpath(dir, "flatten-$literal.svg")), String))]
+            @test length(marks(false)) == 24
+            @test marks(true) == marks(false)
+        end
+    end
+end

@@ -53,6 +53,11 @@
             if (c.kind === 'geoshape') {
                 check(dataItems(view.scenegraph().root).some(function(i) { return i.datum.__geometry__ && i.datum.__geometry__.geometry; }), label + ' joined geometry');
             } else check(marks.length > 0 && marks.some(function(m) { return Number.isFinite(m.x) && Number.isFinite(m.y); }), label + ' positioned marks', marks.length);
+            if (c.kind === 'flatten') {
+                // The other marks are the transparent hover cells, one per point.
+                var points = marks.filter(function(m) { return m.type === 'symbol'; }).length;
+                check(points === 24, label + ' one point per list element', points);
+            }
             if (c.kind === 'spelling') {
                 check(dataItems(view.scenegraph().root).some(function(i) { return i.datum[c.name] === 2 && Number.isFinite(i.x); }), label + ' literal value');
             } else if (c.literal) {
