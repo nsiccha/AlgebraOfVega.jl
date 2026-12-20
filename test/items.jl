@@ -3979,6 +3979,19 @@ free of `</script`, so `source=:inline` output stays well-formed HTML.
     end
 end
 
+@testitem "standalone functions share the runtime asset cache" tags=[:standalone, :regression] begin
+    using AlgebraOfVega
+    A = AlgebraOfVega
+    asset = A._vendor_asset("aov-runtime.js")
+    @test asset.patches === A._vendor_asset("aov-runtime.js").patches
+    @test Set(keys(asset.patches)) == Set(["_singularDomainPatch", "_tickRulePatch", "_zeroLinePatch"])
+    @test isempty(A._vendor_asset("vega.min.js").patches)
+    # A missing end marker or a repeated name must not silently change a patch.
+    block = "/* standalone */ f: function(vg) { return vg; } /* end standalone */"
+    @test_throws ErrorException A._standalone_patches("/* standalone */ f: function(vg) {}")
+    @test_throws ErrorException A._standalone_patches(block * ", " * block)
+end
+
 """
 `vega_head` / `to_html` serve the trio from three origins: `:cdn` (default,
 exact-pinned tags with integrity), `:vendor` (same-origin `<base>/<file>`
@@ -3989,7 +4002,7 @@ overrides apply only to `:cdn`; anything else fails explicitly.
 AoV's own runtime and stylesheet are files in `vega_vendor_dir()` too: by
 default they are inlined, byte for byte; `runtime=:linked` (with
 `source=:vendor`) references them by URL instead, so a full page no longer
-repeats ~96 KB of runtime (snag `cacheable-aov-ru-114438c0`). Every vendor
+repeats the runtime (snag `cacheable-aov-ru-114438c0`). Every vendor
 URL carries `?v=<content hash>`, which changes exactly when the file does.
 """
 @testitem "vega script source modes" setup=[AoVTestImports] tags=[:standalone, :regression] begin

@@ -11,7 +11,7 @@ using TestItemRunner
 # ticks: 0, 0.2, …, 1.2 on a 162 px plot of 0–1.15 where the picture shows
 # 0, 0.5, 1. The runtime computes each such axis's count in the view
 # (`_tickRulePatch`, vendor/aov-runtime.js); a `vsave` file and a bare page
-# run copies of it (src/tick_rule.jl).
+# use the Julia port and the same JavaScript function, respectively.
 
 # The four reported charts with the domains and plot sizes of their pictures,
 # and the ticks the pictures draw there.
@@ -61,19 +61,23 @@ end
     @test mine["config"]["axisY"]["tickCount"] == 5 && !haskey(get(mine["_aov"], "tickCap", Dict()), "axisY")
     # The bare page draws without the fallback counts and runs the rule.
     page = to_html(plot * config(width=1200, height=400); id="tr-bare")
-    @test occursin(AlgebraOfVega._TICK_RULE_JS, page) && !occursin("\"tickCount\":7", page)
+    js = AlgebraOfVega._vendor_asset("aov-runtime.js").patches
+    @test occursin(js["_tickRulePatch"], page) && !occursin("\"tickCount\":7", page)
     # A time axis beside a category axis: the patch gives it its 7 back.
     when = (; t=collect(Dates.Date(2025, 1, 1):Dates.Month(1):Dates.Date(2025, 9, 1)), k=repeat(["a", "b", "c"], 3))
     timeline = to_vegalite(data(when) * mapping(:t, :k) * visual(Scatter) * config(width=1200))
     @test AlgebraOfVega._may_take_tick_rule(timeline)
-    @test occursin(AlgebraOfVega._TICK_RULE_JS, AlgebraOfVega._standalone_embed_opts(timeline))
+    opts = AlgebraOfVega._standalone_embed_opts(timeline)
+    @test occursin(js["_tickRulePatch"], opts)
+    @test !occursin(js["_singularDomainPatch"], opts) && !occursin(js["_zeroLinePatch"], opts)
     # Two category axes: nothing to patch.
-    @test !AlgebraOfVega._may_take_tick_rule(to_vegalite(data(when) * mapping(:k, :k) * visual(Scatter)))
+    categories = to_vegalite(data(when) * mapping(:k, :k) * visual(Scatter))
+    @test !AlgebraOfVega._may_take_tick_rule(categories)
+    @test all(p -> !occursin(p, AlgebraOfVega._standalone_embed_opts(categories)), values(js))
 end
 
-# A `vsave` file and a bare `to_html(spec)` page run the rule's copies: the
-# Julia patch of the Vega spec vl-convert compiles, and the bare page's
-# JavaScript twin. All three write the same Vega, the counts dropped before the
+# The Julia port and the standalone function in isolation should both
+# write the same Vega as the runtime. The counts dropped before the
 # compile are the runtime's, and the drawn ticks are the pictures'.
 @testitem "vsave and a bare page space ticks as the runtime does" setup=[AoVTickRuleCases] tags=[:defaults, :static, :vsave] begin
     using JSON
@@ -97,6 +101,7 @@ end
         @test_skip "node or vl-convert is not installed"
     else
         mktempdir() do dir
+            standalone = AlgebraOfVega._vendor_asset("aov-runtime.js").patches["_tickRulePatch"]
             fixtures = map(figures) do (name, f)
                 vl = lower(f)
                 bare = AlgebraOfVega._without_tick_caps(vl)
@@ -104,8 +109,8 @@ end
                 write(input, AlgebraOfVega._vl_json(bare))
                 run(`$(AlgebraOfVega._vsave_command(joinpath(dir, "$name.svg")).compile) --input $input --output $output`)
                 vg = JSON.parse(read(output, String))
-                @test occursin(AlgebraOfVega._TICK_RULE_JS, AlgebraOfVega._standalone_embed_opts(bare))
-                (; name, vl, bare, vg, julia=AlgebraOfVega._tick_rule_patch!(deepcopy(vg)), twin=AlgebraOfVega._TICK_RULE_JS)
+                @test occursin(standalone, AlgebraOfVega._standalone_embed_opts(bare))
+                (; name, vl, bare, vg, julia=AlgebraOfVega._tick_rule_patch!(deepcopy(vg)), standalone)
             end
             write(joinpath(dir, "fixtures.json"), JSON.json(fixtures))
             script, vendor = joinpath(@__DIR__, "tick_rule_static.js"), joinpath(@__DIR__, "..", "vendor")
@@ -114,7 +119,7 @@ end
                 @testset "$name" begin
                     r = results[name]
                     @test r["julia_equal"]
-                    @test r["twin_equal"]
+                    @test r["standalone_equal"]
                     @test r["caps_equal"]
                 end
             end

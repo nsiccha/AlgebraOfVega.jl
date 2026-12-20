@@ -5906,21 +5906,18 @@ window.AoV = window.AoV || {
     // scale and a raw Vega spec (`air` null) keep Vega's range. The
     // fractions are read from one signal, `aov_y_air`.
     // LOCKSTEP: nonsingular_limits (AlgebraOfGraphics src/algebra/layers.jl),
-    // expandlimits (Makie src/makielayout/blocks/axis.jl), and the copies a
-    // `vsave` file and a bare `to_html(spec)` page run, which load no runtime:
-    // `_singular_domain_patch!` and `_singular_domain_js` (src/singular_domain.jl;
-    // test/singular_domain.jl and test/y_range.jl check the three write the same Vega).
-    _SINGULAR_POSITION: ['x', 'x2', 'xc', 'y', 'y2', 'yc'],
-    _SINGULAR_PAINT: ['fill', 'stroke'],
-    _Y_AIR: 'aov_y_air',
+    // expandlimits (Makie src/makielayout/blocks/axis.jl) and the Julia
+    // patch for vsave (src/singular_domain.jl). Bare pages embed the marked
+    // functions directly (src/js_runtime.jl). Keep them self-contained.
     _Y_AIR_DEFAULT: [0.05, 0.05],
-    _singularDomainPatch: function(vg, air) {
-        var self = this, roles = {}, ys = {}, aired = false;
+    /* standalone */ _singularDomainPatch: function(vg, air) {
+        var airSignal = 'aov_y_air', roles = {}, ys = {}, aired = false;
+        var channels = [[['x', 'x2', 'xc', 'y', 'y2', 'yc'], 'position'], [['fill', 'stroke'], 'paint']];
         (function walk(g) {
             (g.marks || []).forEach(function(m) {
                 if (m.type === 'group') walk(m);
                 var u = (m.encode && m.encode.update) || {};
-                [[self._SINGULAR_POSITION, 'position'], [self._SINGULAR_PAINT, 'paint']].forEach(function(r) {
+                channels.forEach(function(r) {
                     r[0].forEach(function(p) {
                         [].concat(u[p] || []).forEach(function(e) {
                             if (e && typeof e.scale === 'string' && !roles[e.scale]) roles[e.scale] = r[1];
@@ -5946,10 +5943,10 @@ window.AoV = window.AoV || {
                     var hi = centred ? '(' + v + ' === 0 ? 1 : ' + v + ' + abs(' + v + '))' : '(' + v + ' === 0 ? 1 : max(' + v + ', 0))';
                     var otherwise = {lo: 'null', hi: 'null'};
                     if (air && role === 'position' && ys[s.name] && s.nice === true && !s.bins && s.domainMid == null) {
-                        var w = 'peek(' + D + ')', span = '(' + w + ' - ' + v + ')', A = self._Y_AIR;
+                        var w = 'peek(' + D + ')', span = '(' + w + ' - ' + v + ')';
                         var spread = 'isFinite(' + v + ') && isFinite(' + w + ') && ' + v + ' < ' + w + ' ? ';
-                        otherwise.lo = spread + '(' + v + ' === 0 ? 0 : ' + v + ' - ' + A + '[0] * ' + span + ') : null';
-                        otherwise.hi = spread + '(' + w + ' === 0 ? 0 : ' + w + ' + ' + A + '[1] * ' + span + ') : null';
+                        otherwise.lo = spread + '(' + v + ' === 0 ? 0 : ' + v + ' - ' + airSignal + '[0] * ' + span + ') : null';
+                        otherwise.hi = spread + '(' + w + ' === 0 ? 0 : ' + w + ' + ' + airSignal + '[1] * ' + span + ') : null';
                         s.nice = false;
                         aired = true;
                     }
@@ -5961,10 +5958,10 @@ window.AoV = window.AoV || {
             }, []);
             (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
         })(vg);
-        if (aired && !(vg.signals || []).some(function(sig) { return sig.name === self._Y_AIR; }))
-            (vg.signals = vg.signals || []).push({name: self._Y_AIR, value: air.slice()});
+        if (aired && !(vg.signals || []).some(function(sig) { return sig.name === airSignal; }))
+            (vg.signals = vg.signals || []).push({name: airSignal, value: air.slice()});
         return vg;
-    },
+    } /* end standalone */,
     // The y air of a spec (see above): its `config(axis=(; yautolimitmargin))`
     // (`_aov.yAir`), or 5% at each end; none for a raw Vega spec, whose
     // scales are its author's, or a framed plot, whose frames share the
@@ -6005,15 +6002,13 @@ window.AoV = window.AoV || {
     // their y scale. An axis without a line (`domain: false`, also through
     // `config`) gives a copy without one. `config(axis=(; xaxisposition=:bottom))`
     // (`_aov.zeroLine` false) keeps the line at the bottom.
-    // LOCKSTEP: `_zero_line_patch!` and `_ZERO_LINE_JS` (src/y_range.jl;
-    // test/y_range.jl checks the three write the same Vega).
-    _ZERO_LINE_Y: ['linear', 'pow', 'sqrt', 'symlog'],
+    // A group that takes its parent's size (a series in Vega-Lite's
+    // `pathgroup`) is part of its parent's plot.
+    // LOCKSTEP: `_zero_line_patch!` (src/y_range.jl).
     _zeroLineOn: function(spec) { return !(spec && spec._aov && spec._aov.zeroLine === false); },
-    _zeroLinePatch: function(vg) {
-        var self = this, top = {}, groups = [];
+    /* standalone */ _zeroLinePatch: function(vg) {
+        var types = ['linear', 'pow', 'sqrt', 'symlog'], top = {}, groups = [];
         (vg.scales || []).forEach(function(s) { top[s.name] = s; });
-        // A group that takes its parent's size (a line mark's series, Vega-Lite's
-        // `pathgroup`) is part of its parent's plot.
         var inner = function(m) {
             var u = (m.encode && m.encode.update) || {};
             return ['width', 'height'].every(function(k) { return u[k] && u[k].field && u[k].field.group === k; });
@@ -6045,9 +6040,7 @@ window.AoV = window.AoV || {
         groups.forEach(function(p) {
             if (p.x.length !== 1 || p.y.length !== 1) return;
             var X = p.x[0], Y = p.y[0], ys = p.scales[Y];
-            if (!ys || self._ZERO_LINE_Y.indexOf(ys.type || 'linear') === -1) return;
-            // Its own bottom axis, or else (a facet cell) the footer's, which
-            // sees the y scale only where the cells share it.
+            if (!ys || types.indexOf(ys.type || 'linear') === -1) return;
             var axes = (p.group.axes || []).filter(function(a) { return main(a, X); });
             if (!axes.length && top[Y] === ys) axes = footers.filter(function(a) { return a.scale === X; });
             if (axes.length !== 1 || axes[0].domain === false) return;
@@ -6066,7 +6059,7 @@ window.AoV = window.AoV || {
             }
         });
         return vg;
-    },
+    } /* end standalone */,
 
     // AoV's automatic pan/zoom (the `grid` selection bound to the scales,
     // `add_auto_interactivity!`) makes Vega-Lite clip every mark of its view
@@ -11010,54 +11003,43 @@ window.AoV = window.AoV || {
     // asks for 7 across and 5 up, or one per 40 px where fewer fit, as every
     // axis did before (the lowering's `_TICK_CAP`, and this runtime's for a
     // container-sized plot).
-    // LOCKSTEP: `_tick_rule_patch!`, `_tick_rule_expr`, `_tick_cap_expr` and
-    // `_TICK_RULE_JS` (src/tick_rule.jl), the copies a `vsave` file and a bare
-    // `to_html(spec)` page run; test/tick_rule.jl checks the three write the
-    // same Vega.
-    _TICK_RULE_DEFAULT: /^ceil\([A-Za-z_$][\w$]*\/40\)$/,
-    _TICK_RULE_TYPES: ['linear', 'pow', 'sqrt'],
-    _TICK_RULE_CAPPED: ['time', 'utc', 'log', 'symlog'],
-    _TICK_CAP: {x: 7, y: 5},
-    _TICK_RULE_ORIENTS: {bottom: true, top: true, left: false, right: false},
-    // The count expression for an axis of scale `scale`: across (x) when
-    // `across`, else up (y); `fallback` is the count it replaces.
-    _tickRuleExpr: function(scale, across, fallback) {
-        var S = JSON.stringify(scale), D = 'domain(' + S + ')', R = 'abs(span(' + D + '))';
-        var L = 'abs(span(range(' + S + ')))';
-        var n = across ? 'max(3, floor(' + L + ' / 90))' : 'max(2, round(' + L + ' / 42))';
-        var r = '(' + R + ' / ' + n + ')', p = 'pow(10, floor(log(' + r + ') / LN10))', m = '(' + r + ' / ' + p + ')';
-        var j = '((' + m + ' > 1.000000001) + (' + m + ' > 2.000000001) + (' + m + ' > 5.000000001))';
-        var lo = 'min(' + D + '[0], peek(' + D + '))', hi = 'max(' + D + '[0], peek(' + D + '))';
-        var step = function(t) { return '(' + p + ' * ' + t + '[' + j + '])'; };
-        var fits = function(s) { return '(floor(' + hi + ' / ' + s + ' + 1e-9) - ceil(' + lo + ' / ' + s + ' - 1e-9) >= 1)'; };
-        var a = step('[1, 2, 5, 10]'), b = step('[0.5, 1, 2, 5]'), c = step('[0.2, 0.5, 1, 2]');
-        return 'isFinite(' + r + ') && ' + r + ' > 0 ? ' + R + ' / (' + fits(a) + ' ? ' + a + ' : ' + fits(b) + ' ? ' + b + ' : ' + c + ') : ' + fallback;
-    },
-    // The count of an axis of scale `scale` that the rule leaves alone.
-    _tickCapExpr: function(scale, across) {
-        return 'min(' + this._TICK_CAP[across ? 'x' : 'y'] + ', ceil(abs(span(range(' + JSON.stringify(scale) + '))) / 40))';
-    },
-    // The compile patch: every axis that takes Vega-Lite's count gets the
-    // rule, or the earlier count where the rule leaves it alone.
-    _tickRulePatch: function(vg) {
-        var self = this;
+    // LOCKSTEP: the Julia patch for vsave (src/tick_rule.jl).
+    /* standalone */ _tickRulePatch: function(vg) {
+        var defaultCount = /^ceil\([A-Za-z_$][\w$]*\/40\)$/;
+        var types = ['linear', 'pow', 'sqrt'], capped = ['time', 'utc', 'log', 'symlog'];
+        var orients = {bottom: true, top: true, left: false, right: false};
+        function tickRuleExpr(scale, across, fallback) {
+            var S = JSON.stringify(scale), D = 'domain(' + S + ')', R = 'abs(span(' + D + '))';
+            var L = 'abs(span(range(' + S + ')))';
+            var n = across ? 'max(3, floor(' + L + ' / 90))' : 'max(2, round(' + L + ' / 42))';
+            var r = '(' + R + ' / ' + n + ')', p = 'pow(10, floor(log(' + r + ') / LN10))', m = '(' + r + ' / ' + p + ')';
+            var j = '((' + m + ' > 1.000000001) + (' + m + ' > 2.000000001) + (' + m + ' > 5.000000001))';
+            var lo = 'min(' + D + '[0], peek(' + D + '))', hi = 'max(' + D + '[0], peek(' + D + '))';
+            var step = function(t) { return '(' + p + ' * ' + t + '[' + j + '])'; };
+            var fits = function(s) { return '(floor(' + hi + ' / ' + s + ' + 1e-9) - ceil(' + lo + ' / ' + s + ' - 1e-9) >= 1)'; };
+            var a = step('[1, 2, 5, 10]'), b = step('[0.5, 1, 2, 5]'), c = step('[0.2, 0.5, 1, 2]');
+            return 'isFinite(' + r + ') && ' + r + ' > 0 ? ' + R + ' / (' + fits(a) + ' ? ' + a + ' : ' + fits(b) + ' ? ' + b + ' : ' + c + ') : ' + fallback;
+        }
+        function tickCapExpr(scale, across) {
+            return 'min(' + (across ? 7 : 5) + ', ceil(abs(span(range(' + JSON.stringify(scale) + '))) / 40))';
+        }
         (function walk(g, scales) {
             scales = Object.assign({}, scales);
             (g.scales || []).forEach(function(s) { if (s && typeof s.name === 'string') scales[s.name] = s; });
             (g.axes || []).forEach(function(a) {
-                var t = a.tickCount, s = scales[a.scale], across = self._TICK_RULE_ORIENTS[a.orient];
+                var t = a.tickCount, s = scales[a.scale], across = orients[a.orient];
                 if (!s || across === undefined || a.values !== undefined) return;
-                var own = t && typeof t.signal === 'string' && self._TICK_RULE_DEFAULT.test(t.signal), type = s.type || 'linear';
-                if (own && self._TICK_RULE_TYPES.indexOf(type) !== -1 && !s.bins) {
-                    a.tickCount = {signal: self._tickRuleExpr(a.scale, across, t.signal)};
+                var own = t && typeof t.signal === 'string' && defaultCount.test(t.signal), type = s.type || 'linear';
+                if (own && types.indexOf(type) !== -1 && !s.bins) {
+                    a.tickCount = {signal: tickRuleExpr(a.scale, across, t.signal)};
                     return;
                 }
-                if ((own || t === undefined) && self._TICK_RULE_CAPPED.indexOf(type) !== -1) a.tickCount = {signal: self._tickCapExpr(a.scale, across)};
+                if ((own || t === undefined) && capped.indexOf(type) !== -1) a.tickCount = {signal: tickCapExpr(a.scale, across)};
             });
             (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m, scales); });
         })(vg, {});
         return vg;
-    },
+    } /* end standalone */,
 
     // The `calculate` expression of a ribbon interval drawing's dodge on
     // the ribbon's own x axis: `field` moved by the step of the row's

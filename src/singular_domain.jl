@@ -2,16 +2,9 @@
 #
 # The browser runtime widens a continuous scale whose rows all hold one value
 # (`_singularDomainPatch`, vendor/aov-runtime.js, which explains the rule).
-# A `vsave` file and a bare `to_html(spec)` page load no runtime, so they take
-# the same patch here: `vsave` compiles the figure to Vega (`vl2vg`), patches
-# the Vega spec with `_singular_domain_patch!` and draws that (`vg2svg`, …);
-# the bare page passes `_singular_domain_js(vl)` to vega-embed as its `patch`.
-# Both write the same scales and signals as the runtime, so the widening still
-# holds a value only while the rows hold one. With `air` (`_y_air`, src/y_range.jl)
-# the patch also gives a y axis the y range of the hand-made pictures.
-# LOCKSTEP: `_singularDomainPatch`, `_SINGULAR_POSITION` and `_SINGULAR_PAINT`
-# (vendor/aov-runtime.js); test/singular_domain.jl and test/y_range.jl check
-# all three write the same Vega.
+# Bare pages embed that function with the figure's y air. `vsave` patches
+# the Vega spec vl-convert compiles in Julia before drawing it. Keep this
+# port in sync with the runtime (test/singular_domain.jl and test/y_range.jl).
 const _SINGULAR_POSITION = ("x", "x2", "xc", "y", "y2", "yc")
 const _SINGULAR_PAINT = ("fill", "stroke")
 
@@ -88,40 +81,3 @@ function _singular_domain_patch!(vg::AbstractDict, air=nothing)
     end
     vg
 end
-
-# The bare page's twin of the runtime patch (see above), a function of the Vega
-# spec and the air; `_singular_domain_js` gives it the figure's.
-const _SINGULAR_DOMAIN_JS = raw"function (vg, air) { " *
-    "var A = '$_Y_AIR'; " *
-    raw"var roles = {}, ys = {}, aired = false, ROLES = [[['x', 'x2', 'xc', 'y', 'y2', 'yc'], 'position'], [['fill', 'stroke'], 'paint']]; " *
-    raw"(function walk(g) { (g.marks || []).forEach(function (m) { " *
-    raw"if (m.type === 'group') walk(m); var u = (m.encode && m.encode.update) || {}; " *
-    raw"ROLES.forEach(function (r) { r[0].forEach(function (p) { [].concat(u[p] || []).forEach(function (e) { " *
-    raw"if (e && typeof e.scale === 'string' && !roles[e.scale]) roles[e.scale] = r[1]; " *
-    raw"if (e && typeof e.scale === 'string' && (p === 'y' || p === 'y2' || p === 'yc')) ys[e.scale] = true; }); }); }); }); })(vg); " *
-    raw"(function walk(g) { if (Array.isArray(g.scales)) g.scales = g.scales.reduce(function (out, s) { " *
-    raw"var role = roles[s.name], d = s.domain; " *
-    raw"if (role && (s.type || 'linear') === 'linear' && d && typeof d === 'object' && !Array.isArray(d) && " *
-    raw"!('signal' in d) && s.domainMin == null && s.domainMax == null) { " *
-    raw"var natural = {name: s.name + '_aov_natural', type: 'linear', domain: JSON.parse(JSON.stringify(d)), range: [0, 1]}; " *
-    raw"if ('zero' in s) natural.zero = s.zero; if (s.domainMid != null) natural.domainMid = s.domainMid; out.push(natural); " *
-    raw"var D = 'domain(' + JSON.stringify(natural.name) + ')', v = D + '[0]'; " *
-    raw"var one = 'isFinite(' + v + ') && ' + v + ' === peek(' + D + ') ? '; " *
-    raw"var centred = role === 'position' || s.domainMid != null; " *
-    raw"var lo = centred ? '(' + v + ' === 0 ? -1 : ' + v + ' - abs(' + v + '))' : 'min(' + v + ', 0)'; " *
-    raw"var hi = centred ? '(' + v + ' === 0 ? 1 : ' + v + ' + abs(' + v + '))' : '(' + v + ' === 0 ? 1 : max(' + v + ', 0))'; " *
-    raw"var otherwise = {lo: 'null', hi: 'null'}; " *
-    raw"if (air && role === 'position' && ys[s.name] && s.nice === true && !s.bins && s.domainMid == null) { " *
-    raw"var w = 'peek(' + D + ')', span = '(' + w + ' - ' + v + ')'; " *
-    raw"var spread = 'isFinite(' + v + ') && isFinite(' + w + ') && ' + v + ' < ' + w + ' ? '; " *
-    raw"otherwise.lo = spread + '(' + v + ' === 0 ? 0 : ' + v + ' - ' + A + '[0] * ' + span + ') : null'; " *
-    raw"otherwise.hi = spread + '(' + w + ' === 0 ? 0 : ' + w + ' + ' + A + '[1] * ' + span + ') : null'; " *
-    raw"s.nice = false; aired = true; } " *
-    raw"s.domainMin = {signal: one + lo + ' : ' + otherwise.lo}; s.domainMax = {signal: one + hi + ' : ' + otherwise.hi}; } " *
-    raw"out.push(s); return out; }, []); " *
-    raw"(g.marks || []).forEach(function (m) { if (m.type === 'group') walk(m); }); })(vg); " *
-    raw"if (aired && !(vg.signals || []).some(function (sig) { return sig.name === A; })) " *
-    raw"(vg.signals = vg.signals || []).push({name: A, value: air.slice()}); return vg; }"
-
-# The bare page's patch for the lowered spec `vl`: the twin with its air.
-_singular_domain_js(vl) = "function (vg) { return ($_SINGULAR_DOMAIN_JS)(vg, $(JSON.json(_y_air(vl)))); }"

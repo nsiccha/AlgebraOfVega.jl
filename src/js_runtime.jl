@@ -44,11 +44,27 @@ directory from `base` when using `vega_head(source=:vendor)`.
 """
 vega_vendor_dir() = normpath(joinpath(pkgdir(AlgebraOfVega), "vendor"))
 
-# path => (mtime, bytes, version, inline). Re-read when the file changes on
-# disk, so an edited runtime is picked up without a restart; the version is a
-# content hash, so a URL carrying it changes exactly when the bytes do; `inline`
-# is the text an inline element carries (`_inline_text`), computed once per read.
-const _VENDOR_CACHE = Dict{String,Tuple{Float64,String,String,String}}()
+# Bare to_html pages need individual functions, without the runtime or a
+# second asset request. The delimiters surround complete, self-contained
+# function expressions, so braces inside strings and nested functions are fine.
+function _standalone_patches(runtime)
+    patches = Dict{String,String}()
+    for block in Iterators.drop(eachsplit(runtime, "/* standalone */"), 1)
+        m = match(r"^\s*(\w+):\s*(function\b.*?\})\s*/\* end standalone \*/"s, block)
+        isnothing(m) && error("Malformed standalone patch in $_AOV_RUNTIME_FILE")
+        name, body = m.captures
+        haskey(patches, name) && error("Duplicate standalone patch $name in $_AOV_RUNTIME_FILE")
+        # Omit indentation but retain newlines (including after JS comments).
+        patches[name] = replace(body, r"(?m)^ +" => "")
+    end
+    patches
+end
+
+# Re-read edited files without a restart. Derive the inline text, versioned
+# URL and standalone functions from the same bytes on each cache miss.
+const _VendorAsset = @NamedTuple{mtime::Float64, text::String, version::String,
+                                inline::String, patches::Dict{String,String}}
+const _VENDOR_CACHE = Dict{String,_VendorAsset}()
 const _VENDOR_CACHE_LOCK = ReentrantLock()
 
 function _vendor_asset(file)
@@ -56,7 +72,7 @@ function _vendor_asset(file)
     mt = mtime(path)
     lock(_VENDOR_CACHE_LOCK) do
         hit = get(_VENDOR_CACHE, path, nothing)
-        !isnothing(hit) && hit[1] == mt && return hit
+        !isnothing(hit) && hit.mtime == mt && return hit
         # Hash the bytes, never the String: `sha256(::String)` hashes its
         # `codeunits`, and SHA copies those into its block buffer one
         # 64-byte block at a time through `copyto!`, whose aliasing check
@@ -66,7 +82,8 @@ function _vendor_asset(file)
         data = read(path)
         version = bytes2hex(sha256(data))[1:16]
         text = String(data)  # takes over `data`'s memory; `data` is not used again
-        _VENDOR_CACHE[path] = (mt, text, version, _inline_text(text))
+        patches = basename(path) == _AOV_RUNTIME_FILE ? _standalone_patches(text) : Dict{String,String}()
+        _VENDOR_CACHE[path] = (; mtime=mt, text, version, inline=_inline_text(text), patches)
     end
 end
 
@@ -74,12 +91,12 @@ end
 # stylesheet never spell a closing tag, so theirs are the file's bytes; the
 # pinned vega-embed build spells `</head>`, `</body>`, `</html>` in template
 # literals, which this rewrites (the vendored-trio testitem pins those sites).
-_vega_vendor_inline(file) = _vendor_asset(file)[4]
+_vega_vendor_inline(file) = _vendor_asset(file).inline
 
 # The same-origin URL of a vendored file, versioned by its content hash so an
 # app can serve `vega_vendor_dir()` with a far-future (`immutable`) cache
 # lifetime: the bytes behind one URL never change.
-_vendor_url(base, file) = "$(rstrip(base, '/'))/$file?v=$(_vendor_asset(file)[3])"
+_vendor_url(base, file) = "$(rstrip(base, '/'))/$file?v=$(_vendor_asset(file).version)"
 
 _cdn_script(url, sri) =
     isnothing(sri) ? h.script(src=url) : h.script(src=url, integrity=sri, crossorigin="anonymous")

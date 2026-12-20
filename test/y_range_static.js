@@ -2,7 +2,7 @@
 // `to_html(spec)` page run (src/y_range.jl, src/singular_domain.jl) against
 // the runtime's (`_singularDomainPatch` with its air, `_tickRulePatch`,
 // `_zeroLinePatch`, vendor/aov-runtime.js): for each figure's Vega spec, the
-// runtime patches, the bare page's JavaScript twins and the Julia port must
+// runtime patches, the bare page's isolated patches and the Julia port must
 // write the same Vega, and the authored `nice` marked before the compile must
 // be the one the runtime marks (`_keptNice`). Then the figure is drawn from
 // the bare page's spec with its embed options, and its y domain, y ticks,
@@ -25,8 +25,8 @@ const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
         // The runtime's order (`_withLiveRows`).
         let runtime = AoV._tickRulePatch(AoV._singularDomainPatch(structuredClone(vg), AoV._yAir(vl)));
         if (AoV._zeroLineOn(vl)) runtime = AoV._zeroLinePatch(runtime);
-        const embed = vm.runInContext('(' + opts + ')', ctx);
-        const twin = embed.patch ? embed.patch(structuredClone(vg)) : null;
+        const embed = vm.runInNewContext('(' + opts + ')');
+        const patched = embed.patch ? embed.patch(structuredClone(vg)) : null;
         // The bare page: vega-embed compiles its spec and runs the patch.
         const view = new ctx.vega.View(ctx.vega.parse(embed.patch(ctx.vegaLite.compile(bare).spec)), {renderer: 'none'});
         await view.runAsync();
@@ -46,7 +46,7 @@ const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
         })(view.scenegraph().root, null, 0);
         let height = null;
         for (const s of ['height', 'child_height']) { try { height = view.signal(s); break; } catch (e) { /* not this one */ } }
-        results.push({name, julia_equal: same(runtime, julia), twin_equal: twin !== null && same(runtime, twin),
+        results.push({name, julia_equal: same(runtime, julia), standalone_equal: patched !== null && same(runtime, patched),
             nice_equal: same(AoV._keptNice(structuredClone(vl)), bare),
             domain: y.domain(), ticks: ticks.sort((p, q) => p - q), y0: y(0), height, lines, cells});
         view.finalize();

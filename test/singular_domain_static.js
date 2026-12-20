@@ -1,7 +1,7 @@
 // The single-value domain patch a `vsave` file and a bare `to_html(spec)` page
 // run (src/singular_domain.jl) against the runtime's (`_singularDomainPatch`):
-// for each figure's Vega spec, the runtime patch, the bare page's JavaScript
-// twin and the Julia port must write the same Vega; then the figure is drawn
+// for each figure's Vega spec, the runtime patch, the bare page's isolated
+// patch and the Julia port must write the same Vega; then the figure is drawn
 // with the bare page's embed options and its scale domains are reported.
 // Usage: node singular_domain_static.js <vendor dir> <fixtures.json>
 const fs = require('fs'), vm = require('vm'), path = require('path');
@@ -20,8 +20,8 @@ for (const {name, vl, vg, julia, opts} of JSON.parse(fs.readFileSync(process.arg
     // figure's y air and x axis line (src/y_range.jl), as the runtime does.
     let runtime = ctx.AoV._tickRulePatch(ctx.AoV._singularDomainPatch(structuredClone(vg), ctx.AoV._yAir(vl)));
     if (ctx.AoV._zeroLineOn(vl)) runtime = ctx.AoV._zeroLinePatch(runtime);
-    const embed = vm.runInContext('(' + opts + ')', ctx);
-    const twin = embed.patch ? embed.patch(structuredClone(vg)) : null;
+    const embed = vm.runInNewContext('(' + opts + ')');
+    const patched = embed.patch ? embed.patch(structuredClone(vg)) : null;
     const widened = JSON.stringify(runtime).includes('_aov_natural');
     // The bare page: vega-embed compiles the figure and runs its patch.
     const patch = embed.patch || (x => x);
@@ -29,6 +29,6 @@ for (const {name, vl, vg, julia, opts} of JSON.parse(fs.readFileSync(process.arg
     const domains = {};
     for (const s of ['x', 'y', 'color', 'fill']) { try { domains[s] = view.scale(s).domain(); } catch (e) {} }
     view.finalize();
-    results.push({name, widened, julia_equal: same(runtime, julia), twin_equal: twin !== null && same(runtime, twin), domains});
+    results.push({name, widened, julia_equal: same(runtime, julia), standalone_equal: patched !== null && same(runtime, patched), domains});
 }
 process.stdout.write(JSON.stringify(results));
