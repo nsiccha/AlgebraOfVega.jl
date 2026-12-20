@@ -60,7 +60,7 @@
     // A step that throws is a failure; the results are written either way.
     try {
         const cases = window.AOV_Y_CASES;
-        const ids = Object.keys(cases).concat(['yr-authored', 'yr-rows', 'yr-swap']);
+        const ids = Object.keys(cases).concat(['yr-authored', 'yr-typed', 'yr-rows', 'yr-swap']);
         for (const id of ids) await ready(id);
 
         // The pictures' ranges, ticks and lines, and the cases around them.
@@ -78,11 +78,13 @@
         });
 
         // An authored `nice` keeps Vega's range.
-        const authored = AoV.views['yr-authored'];
-        if (authored) {
-            const r = inspect(authored);
-            check(near(r.domain, [-0.1, 0.1]), 'yr-authored: y domain ' + JSON.stringify(r.domain));
-            lineAt('yr-authored', r, 'zero');
+        for (const id of ['yr-authored', 'yr-typed']) {
+            const view = AoV.views[id];
+            check(!!view, id + ': not drawn');
+            if (!view) continue;
+            const r = inspect(view);
+            check(near(r.domain, [-0.1, 0.1]), id + ': y domain ' + JSON.stringify(r.domain));
+            if (id === 'yr-authored') lineAt(id, r, 'zero');
         }
 
         // Each facet row draws its line at its zero; none shows under the last.

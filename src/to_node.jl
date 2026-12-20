@@ -60,7 +60,8 @@ function _facet_fields(vl::Dict)
             _push_channel_fields!(fields, get(cd, "facet", nothing), ("row", "column"))
             clayers = _as_dict(get(cd, "spec", nothing))
             if !isnothing(clayers)
-                for l in _as_vec(get(clayers, "layer", nothing))
+                # A facet can contain a single unit instead of a layer list.
+                for l in get(clayers, "layer", ())
                     _push_channel_fields!(fields, get(l, "encoding", nothing), ("row", "column"))
                 end
             end

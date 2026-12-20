@@ -44,15 +44,18 @@ end
 # nodes it changes: the spec may be the caller's.
 _with_kept_nice(vl) = vl
 function _with_kept_nice(node::AbstractDict)
+    # A hand-written scale like Dict("nice" => true) only accepts Bool.
+    # Its parents can also be typed to accept only the original child type.
+    editable(d) = Dict{keytype(d),Any}(d)
     out = node
-    own!() = (out === node && (out = copy(node)); out)
+    own!() = (out === node && (out = editable(node)); out)
     enc = get(node, "encoding", nothing)
     y = enc isa AbstractDict ? get(enc, "y", nothing) : nothing
     sc = y isa AbstractDict ? get(y, "scale", nothing) : nothing
     if sc isa AbstractDict && get(sc, "nice", nothing) === true
-        e = own!()["encoding"] = copy(enc)
-        y = e["y"] = copy(y)
-        sc = y["scale"] = copy(sc)
+        e = own!()["encoding"] = editable(enc)
+        y = e["y"] = editable(y)
+        sc = y["scale"] = editable(sc)
         sc["nice"] = 10
     end
     for key in ("layer", "hconcat", "vconcat", "concat")
