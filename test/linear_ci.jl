@@ -53,9 +53,10 @@ end
     using AlgebraOfVega, GLM
     using .LinearBandFixtures: mapped, observations
 
+    translate(fit) = AlgebraOfVega.layer_to_vl(mapped * fit; is_sublayer=true)
     before = deepcopy(observations)
     for interval in (:confidence, :prediction), dropcollinear in (false, true)
-        spec = AlgebraOfVega.linear_to_vl(mapped * linear(; interval, level=0.9, npoints=7, dropcollinear))
+        spec = translate(linear(; interval, level=0.9, npoints=7, dropcollinear))
         band, line = spec["layer"]
         rows = band["data"]["values"]
         @test length(rows) == 14
@@ -77,7 +78,7 @@ end
         end
     end
     @test observations == before
-    plain = AlgebraOfVega.linear_to_vl(mapped * linear())
+    plain = translate(linear())
     @test plain == Dict("data" => AlgebraOfVega.data_to_vl(observations),
         "mark" => Dict("type" => "line"),
         "transform" => [Dict("regression" => "value", "on" => "time", "method" => "linear", "groupby" => ["group"])],
@@ -86,9 +87,45 @@ end
             "y" => Dict("field" => "value", "type" => "quantitative", "title" => "Response"),
             "color" => Dict("field" => "group", "type" => "nominal", "title" => "Series")))
     # Band-only options must not change the live Vega regression path.
-    @test AlgebraOfVega.linear_to_vl(mapped * linear(interval=nothing, npoints=2, level=0.8, dropcollinear=true)) == plain
-    default_band = AlgebraOfVega.linear_to_vl(mapped * linear(interval=:confidence))
+    @test translate(linear(interval=nothing, npoints=2, level=0.8, dropcollinear=true)) == plain
+    default_band = translate(linear(interval=:confidence))
     @test length(first(default_band["layer"])["data"]["values"]) == 400
+end
+
+@testitem "Fitted bands keep sorted groups, source labels and independent encodings" tags=[:translation, :regression] begin
+    using AlgebraOfVega
+    t = (time=collect(1:24), value=sin.(1:24), group=repeat(["b", "a"], 12))
+    mapped = data(t) * mapping(:time => "Day", :value => "Response"; color=:group => "Site")
+    for (fit, method) in ((linear(interval=:prediction, npoints=9), "regression"),
+                          (smooth(span=0.9), "loess"))
+        spec = AlgebraOfVega.layer_to_vl(mapped * fit)
+        band, line = spec["layer"]
+        transform = only(line["transform"])
+        @test transform["groupby"] == ["group"]
+        @test transform["on"] == "time"
+        @test transform[method] == "value"
+        if method == "loess"
+            @test transform["bandwidth"] == 0.9
+        end
+        for (channel, title) in (("x", "Day"), ("y", "Response"), ("color", "Site"))
+            @test band["encoding"][channel]["title"] == line["encoding"][channel]["title"] == title
+            @test band["encoding"][channel] !== line["encoding"][channel]
+        end
+        rows = band["data"]["values"]
+        @test issorted([r["group"] for r in rows])
+        for group in ("a", "b")
+            mask = t.group .== group
+            single = data((time=t.time[mask], value=t.value[mask])) * mapping(:time, :value) * fit
+            plain, ungrouped = AlgebraOfVega.layer_to_vl(single)["layer"]
+            @test ungrouped["mark"]["color"] == "firebrick"
+            @test !haskey(plain["encoding"], "color")
+            expected = plain["data"]["values"]
+            actual = filter(row -> row["group"] == group, rows)
+            @test !isempty(actual) && length(actual) == length(expected)
+            @test collect(keys(first(actual))) == ["group", "x", "y_hat", "y_lo", "y_hi"]
+            @test all(r[k] == ref[k] for (r, ref) in zip(actual, expected) for k in keys(ref))
+        end
+    end
 end
 
 @testitem "Linear bands render their GLM bounds with the shipped Vega runtime" setup=[LinearBandFixtures] tags=[:translation, :regression] begin

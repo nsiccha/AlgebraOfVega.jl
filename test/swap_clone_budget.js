@@ -187,6 +187,57 @@
     check(origStr(refYs) === origStr([10, 18]),
         'dedup diverging swap: both distinct ref lines drawn (' + origStr(refYs) + ')');
 
+    // The compiler shares equal tables even when their columns were inserted
+    // in a different order. Check a fresh embed and a growing replacement,
+    // then change only the last row of one panel.
+    const shared = (n, offset) => ({
+        vconcat: [false, true].map(reverse => ({
+            data: { values: Array.from({ length: n }, (_, x) => {
+                const y = x + offset;
+                return reverse ? { y, x } : { x, y };
+            }) },
+            mark: 'line',
+            encoding: { x: { field: 'x', type: 'quantitative' }, y: { field: 'y', type: 'quantitative' } }
+        }))
+    });
+    const sharedId = 'shared-tables';
+    const sharedHost = document.createElement('div');
+    sharedHost.id = sharedId;
+    dedupHost.appendChild(sharedHost);
+    await AoV.embed(sharedId, shared(17, 0), { actions: false });
+    const firstShared = await settled(sharedId, 'shared tables');
+    const plan = AoV._swapPlans[sharedId];
+    check(plan && plan.merged.length === 1, 'shared tables: one source for 17 rows with reordered keys');
+    const larger = shared(4096, 20);
+    resetCounts(); recording = true;
+    AoV.updateSpec(sharedId, larger);
+    const grown = await settled(sharedId, 'shared tables grow');
+    recording = false;
+    check(grown.view === firstShared.view && counts.vlCompile === 0,
+        'shared tables: growing the data keeps the view without recompiling');
+    check(maxLen(counts.strLens) < origStr(larger.vconcat[0].data.values).length,
+        'shared tables: equality check does not serialize the table');
+    const updated = grown.view.data('source_0');
+    check(updated.length === 4096 && updated[4095].y === 4115, 'shared tables: new last row reaches Vega');
+    const different = shared(4096, 20);
+    different.vconcat[1].data.values[4095].y++;
+    check(plan && AoV._planSwap(sharedId, grown.view, different, plan) === null,
+        'shared tables: differing last row requires recompilation');
+    AoV.dispose(sharedId);
+
+    // Equal row counts alone cannot identify a source. If names distinguish
+    // equal tables, picking the first match can target the wrong panel.
+    const mixed = shared(32, 0);
+    mixed.vconcat.unshift(shared(32, 10).vconcat[0]);
+    const mixedPlan = AoV._buildSwapPlan(sharedId, mixed, vegaLite.compile(mixed).spec);
+    check(mixedPlan && mixedPlan.merged.length === 1 && mixedPlan.merged[0].primary === 1,
+        'shared tables: distinguish sources of the same size by content');
+    const named = shared(32, 0);
+    named.vconcat.push(shared(32, 0).vconcat[0]);
+    named.vconcat.forEach((unit, i) => { unit.data.name = i ? 'second' : 'first'; });
+    check(AoV._buildSwapPlan(sharedId, named, vegaLite.compile(named).spec) === null,
+        'shared tables: ambiguous equal named datasets leave the mapping to the compiler');
+
     // --- 7. Single listed-tick axis change: fast path with 0 vegaLite.compile ---
     const ticksHost = document.getElementById('ticks-host');
     swap(ticksHost, '<div class="answer">' + FIX.ticks_a + '</div>');

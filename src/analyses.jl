@@ -550,18 +550,18 @@ end
 # group here instead silently drops every row: the interval summaries then
 # produce zero rows and the spec serializes as `data.values: []`, so an
 # ungrouped `pointinterval()` renders a blank plot with no error anywhere.
-function _group_indices(columns::Vector{<:AbstractVector}, nrows::Int)
+function _group_indices(columns::Vector{<:AbstractVector}, nrows::Int; group_hint=min(nrows, 1 << 16))
     isempty(columns) && return Pair{Tuple{}, Vector{Int}}[() => collect(1:nrows)]
-    _group_indices_impl(Tuple(columns))
+    _group_indices_impl(Tuple(columns), group_hint)
 end
 
-function _group_indices_impl(tcols::Tuple)
+function _group_indices_impl(tcols::Tuple, group_hint)
     n = length(first(tcols))
     K = Tuple{map(eltype, tcols)...}
     groups = Dict{K, Vector{Int}}()
     ordered = Pair{K, Vector{Int}}[]
     n == 0 && return ordered
-    sizehint!(groups, min(n, 1 << 16))
+    sizehint!(groups, group_hint)
     # Cache the last seen (key, vector) so contiguous runs of identical keys
     # (common in time-series / draw-indexed data) skip the dict lookup entirely.
     @inbounds begin

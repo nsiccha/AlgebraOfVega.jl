@@ -9,7 +9,6 @@ using TestItemRunner
 # its own.
 @testsnippet AoVPanelLabelFixtures begin
     using AlgebraOfVega, JSON, Tables
-    import Makie
 
     function units(node, out=Dict{String,Any}[])
         node isa Dict || return out
@@ -199,7 +198,7 @@ end
 end
 
 @testitem "sdraw labels each Makie axis with its panel's title" setup=[AoVPanelLabelFixtures] tags=[:static, :regression] begin
-    import AlgebraOfGraphics   # with Makie, loads the static path (AlgebraOfVegaMakieExt)
+    import Makie, AlgebraOfGraphics   # with Makie, loads the static path (AlgebraOfVegaMakieExt)
     plain(labels) = (data(bands) * mapping(:dose => "Dose (mg)", :q50 => "Median"; layout=:panel) * visual(Scatter) +
         data(lines) * mapping(:dose => "Dose (mg)", :q50 => "Median"; group=:line, layout=:panel) * visual(Lines)) *
         config(facet=(; linkyaxes=:none, ylabels=labels))
@@ -217,39 +216,15 @@ end
 
 @testitem "The tooltip, the readout and both drawings name each panel's title in the browser" setup=[AoVChrome, AoVPanelLabelFixtures] tags=[:regression, :browser] begin
     using HTMX
-    html(x) = sprint(show, MIME"text/html"(), x)
-    chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
-    if isempty(chrome)
-        @test_skip "headless Chrome is not installed"
-    else
-        mktempdir(prefix="kb-panel-labels-") do dir
-            obs = (; panel=PANELS, quantity=[QUANTITY[p] for p in PANELS], dose=[10.0, 10.0], obs=[60.0, 40.0])
-            tip = (data(bands) * mapping(:dose => "Dose (mg)", :q50 => "Median"; facet()...) *
-                    lineribbon(bands=[:q2_5 => :q97_5, :q25 => :q75], probs=[0.95, 0.5], intervals=true) +
-                data(obs) * mapping(:dose => "Dose (mg)", :obs => "Observed"; facet()...) * visual(Scatter; color=:ink)) *
-                config(facet=(; linkyaxes=:none, ylabels=:quantity), readout=false, width=260, height=180)
-            figures = Dict(
-                "pl-readout" => dose_figure(:quantity; extra=config(width=260, height=180)),
-                "pl-tip" => tip)
-            head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "panel_labels.js"), String)
-            plots = join(html(vdraw(figures[id]; id)) for id in sort!(collect(keys(figures))))
-            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
-                "<script>window.AOV_PANELS = " * JSON.json(QUANTITY) * ";</script><script>" * driver * "</script></body>")
-            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
-                --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
-                --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                joinpath(dir, "chrome.log"))
-            result = match(r"<pre id=\"aov-panel-labels-results\">([^<]*)</pre>", output)
-            @test !isnothing(result)
-            if !isnothing(result)
-                report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
-                    "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 14
-                @test isempty(report["failures"])
-                @info "panel label browser checks" checks=report["checks"] samples=JSON.json(get(report, "samples", nothing))
-                isempty(report["failures"]) || println(JSON.json(report["failures"]))
-            end
-        end
-    end
+    include(joinpath(@__DIR__, "browser_checks.jl"))
+    obs = (; panel=PANELS, quantity=[QUANTITY[p] for p in PANELS], dose=[10.0, 10.0], obs=[60.0, 40.0])
+    tip = (data(bands) * mapping(:dose => "Dose (mg)", :q50 => "Median"; facet()...) *
+            lineribbon(bands=[:q2_5 => :q97_5, :q25 => :q75], probs=[0.95, 0.5], intervals=true) +
+        data(obs) * mapping(:dose => "Dose (mg)", :obs => "Observed"; facet()...) * visual(Scatter; color=:ink)) *
+        config(facet=(; linkyaxes=:none, ylabels=:quantity), readout=false, width=260, height=180)
+    figures = Dict(
+        "pl-readout" => dose_figure(:quantity; extra=config(width=260, height=180)),
+        "pl-tip" => tip)
+    plots = join(html(vdraw(figures[id]; id)) for id in sort!(collect(keys(figures))))
+    panel_checks(plots, "panel_labels.js", QUANTITY; min_checks=14, height=1000)
 end

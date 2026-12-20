@@ -30,13 +30,11 @@ end
 _layer_to_vl(a::TidybayesAnalysis, layer; kw...) =
     (_refuse_by_url(extract_data(layer), "$(_tidybayes_name(a)) computes the rows it draws in Julia");
      analysis_to_vl(a, layer; kw...))
-_layer_to_vl(a::Union{PrecomputedIntervalAnalysis,PrecomputedRibbonAnalysis}, layer; kw...) =
+_layer_to_vl(a::Union{PrecomputedIntervalAnalysis,PrecomputedRibbonAnalysis,LinearAnalysis,SmoothAnalysis}, layer; kw...) =
     analysis_to_vl(a, layer; kw...)
 _layer_to_vl(::DensityAnalysis, layer; kw...) = density_to_vl(layer; kw...)
 _layer_to_vl(::FrequencyAnalysis, layer; kw...) = frequency_to_vl(layer; kw...)
 _layer_to_vl(::ExpectationAnalysis, layer; kw...) = expectation_to_vl(layer; kw...)
-_layer_to_vl(::LinearAnalysis, layer; kw...) = linear_to_vl(layer; kw...)
-_layer_to_vl(::SmoothAnalysis, layer; kw...) = smooth_to_vl(layer; kw...)
 _layer_to_vl(::HistogramAnalysis, layer; kw...) = histogram_to_vl(layer; kw...)
 _layer_to_vl(::Val{:ecdf}, layer; kw...) = ecdf_to_vl(layer; kw...)
 _layer_to_vl(::GeoShapeAnalysis, layer; kw...) = geoshape_to_vl(layer; kw...)

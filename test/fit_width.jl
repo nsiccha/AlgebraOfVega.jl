@@ -51,42 +51,12 @@ end
     @test !haskey(aov(AlgebraOfVega._embed_spec(layered * config(width=240))), "fitWidth")
 end
 
-# Runs `driver` (a `test/*.js` file) after `body` on an inline-head page in
-# headless Chrome, opened with the URL `query`, and checks the
-# `{checks, failures}` report it writes to `<pre id=result_id>`.
 @testsnippet AoVFitWidthBrowser begin
     using AlgebraOfVega, JSON
-    import AlgebraOfGraphics
-    html(x) = sprint(show, MIME"text/html"(), x)
     rows = (; x=repeat([1.0, 2.0, 3.0], 4), y=collect(1.0:12.0),
         group=repeat(["A", "B"], inner=3, outer=2), panel=repeat(["P", "Q"], inner=6))
     layered = data(rows) * mapping(:x, :y; color=:group) * (visual(Scatter) + visual(Lines))
-    function browser_checks(body, driver, result_id; min_checks, query="")
-        chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
-        if isempty(chrome)
-            @test_skip "headless Chrome is not installed"
-            return
-        end
-        mktempdir(prefix="kb-fit-width-") do dir
-            head = join(html(n) for n in vega_head(; source=:inline))
-            write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
-                "<body>" * body * "<script>" * read(driver, String) * "</script></body>")
-            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
-                --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
-                --virtual-time-budget=15000 --dump-dom $("file://" * joinpath(dir, "page.html") * query)`,
-                joinpath(dir, "chrome.log"))
-            result = match(Regex("<pre id=\"$result_id\">([^<]*)</pre>"), output)
-            @test !isnothing(result)
-            if !isnothing(result)
-                report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
-                    "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= min_checks
-                @test isempty(report["failures"])
-                @info "$(basename(driver)) browser checks" checks=report["checks"]
-                isempty(report["failures"]) || println(JSON.json(report["failures"]))
-            end
-        end
-    end
+    include(joinpath(@__DIR__, "browser_checks.jl"))
 end
 
 @testitem "fixed and responsive widths in the browser" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
