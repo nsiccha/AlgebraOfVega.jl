@@ -1,10 +1,10 @@
 // The tick rule a `vsave` file and a bare `to_html(spec)` page run
 // (src/tick_rule.jl) against the runtime's (`_tickRulePatch`,
 // vendor/aov-runtime.js): for each figure's Vega spec, the runtime patch, the
-// bare page's JavaScript twin and the Julia port must write the same Vega, and
+// bare page's isolated patch and the Julia port must write the same Vega, and
 // the counts dropped before the compile must be those the runtime drops
 // (`_capTicks`). Then the figure is drawn from the bare page's spec with the
-// twin and each labelled axis's tick values are reported, per scale, with
+// standalone patch and each labelled axis's tick values are reported, per scale, with
 // each compiled axis's count that is not the rule's.
 // Usage: node tick_rule_static.js <vendor dir> <fixtures.json>
 const fs = require('fs'), vm = require('vm'), path = require('path');
@@ -27,10 +27,10 @@ const ruledAxes = vg => {
 };
 (async () => {
     const results = [];
-    for (const {name, vl, bare, vg, julia, twin} of JSON.parse(fs.readFileSync(process.argv[3]))) {
+    for (const {name, vl, bare, vg, julia, standalone} of JSON.parse(fs.readFileSync(process.argv[3]))) {
         const runtime = ctx.AoV._tickRulePatch(structuredClone(vg));
-        const patch = vm.runInContext('(' + twin + ')', ctx);
-        const twinned = patch(structuredClone(vg));
+        const patch = vm.runInNewContext('(' + standalone + ')');
+        const patched = patch(structuredClone(vg));
         const capped = ctx.AoV._capTicks(null, structuredClone(vl));
         // Counts of the compiled axes that are not the rule's, per scale.
         const counts = {};
@@ -56,7 +56,7 @@ const ruledAxes = vg => {
             (node.items || []).forEach(m => walk(m, scale));
         })(view.scenegraph().root, null);
         view.finalize();
-        results.push({name, julia_equal: same(runtime, julia), twin_equal: same(runtime, twinned),
+        results.push({name, julia_equal: same(runtime, julia), standalone_equal: same(runtime, patched),
             caps_equal: same(capped.config || {}, bare.config || {}),
             ruled: ruledAxes(runtime), counts, ticks});
     }

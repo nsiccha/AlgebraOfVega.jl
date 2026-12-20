@@ -114,7 +114,7 @@ end
     # The quantitative colour still gets the single-value patch (with the
     # figure's y air, src/y_range.jl), followed by zoom clipping and wheel
     # handling. The outer call runs last.
-    singular = AlgebraOfVega._SINGULAR_DOMAIN_JS
+    singular = AlgebraOfVega._vendor_asset("aov-runtime.js").patches["_singularDomainPatch"]
     clip = AlgebraOfVega._PAN_ZOOM_CLIP_JS
     wheel = AlgebraOfVega._MAP_WHEEL_PATCH_JS
     @test occursin("($wheel)(($clip)((function (vg) { return ($singular)(vg, ", plain)

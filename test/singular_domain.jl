@@ -66,10 +66,8 @@ end
     end
 end
 
-# A `vsave` file and a bare `to_html(spec)` page load no runtime, so they run
-# copies of its patch (src/singular_domain.jl): `vsave` patches the Vega spec
-# vl-convert compiles (`_singular_domain_patch!`) before drawing it, and the
-# bare page hands vega-embed a JavaScript twin (`_SINGULAR_DOMAIN_JS`). Before
+# A `vsave` file and a bare `to_html(spec)` page load no runtime. The file
+# uses the Julia patch and the bare page embeds the runtime function. Before
 # (todo `0ks5qvf`), both drew Vega's [v, v]: an all-zero choropleth in the
 # scheme's middle colour labelled `0.000000`, a lone rule at 1 mid-axis.
 @testitem "vsave and a bare page widen a single-value domain as the runtime does" setup=[AoVSingularDomainFixtures] tags=[:regression, :static, :vsave, :geoshape] begin
@@ -83,7 +81,7 @@ end
         "single-point" => point(3.0, 0.0), "two-points" => data((; x=[1.0, 2.0], y=[1.0, 3.0])) * mapping(:x, :y) * visual(Scatter)]
     lower(f) = AlgebraOfVega._with_rows_inline(() -> to_vegalite(f; interactive=false))
 
-    # Each figure's bare page carries the twin; a figure without a quantitative
+    # Each figure's bare page carries the patch; a figure without a quantitative
     # position or paint does not.
     @test all(f -> occursin("_aov_natural", AlgebraOfVega._standalone_embed_opts(lower(last(f)))), figures)
     nominal = Dict{String,Any}("mark" => "point", "encoding" => Dict{String,Any}(
@@ -116,7 +114,7 @@ end
                     r = results[name]
                     @test r["widened"]
                     @test r["julia_equal"]
-                    @test r["twin_equal"]
+                    @test r["standalone_equal"]
                 end
             end
             # The bare page draws the widened domains (and keeps a domain with two values).

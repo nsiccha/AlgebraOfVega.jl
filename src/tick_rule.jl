@@ -3,16 +3,14 @@
 # The browser runtime gives a continuous number axis ticks at least 90 px
 # apart on x and 42 px apart on y, with the step rounded up to 1, 2 or 5 times
 # a power of ten (`_tickRulePatch`, vendor/aov-runtime.js, which explains the
-# rule; snag `i-compared-the-a-8c101254`, decision `1cvwe8d`). A `vsave` file
-# and a bare `to_html(spec)` page load no runtime, so they take the same patch
-# here: `vsave` compiles the figure to Vega (`vl2vg`), patches the Vega spec
-# with `_tick_rule_patch!` and draws that (`vg2svg`, …); the bare page passes
-# `_TICK_RULE_JS` to vega-embed as its `patch`. Before the compile, both drop
+# rule; snag `i-compared-the-a-8c101254`, decision `1cvwe8d`). A bare page
+# embeds that function. `vsave` patches the compiled Vega spec in Julia with
+# `_tick_rule_patch!` before drawing it. Before the compile, both drop
 # the count the lowering wrote for an authored size (`_without_tick_caps`), as
 # the runtime's `_capTicks` does, so the compiled axes carry Vega-Lite's own
 # count, which the patch replaces; an axis the rule leaves alone gets the
 # count it had before (`_tick_cap_expr`).
-# LOCKSTEP: `_tickRulePatch`, `_tickRuleExpr`, `_tickCapExpr` and `_capTicks`
+# LOCKSTEP: `_tickRulePatch`, `_capTicks`
 # (vendor/aov-runtime.js); test/tick_rule.jl checks all three write the same
 # Vega.
 
@@ -26,7 +24,7 @@ const _TICK_RULE_ORIENTS = Dict("bottom" => true, "top" => true, "left" => false
 
 # The count expression for an axis of scale `scale`: across (x) when `across`,
 # else up (y); `fallback` is the count it replaces. The same text as
-# `_tickRuleExpr`.
+# `tickRuleExpr`.
 function _tick_rule_expr(scale::AbstractString, across::Bool, fallback::AbstractString)
     S = JSON.json(scale)
     D = "domain($S)"
@@ -112,31 +110,5 @@ function _without_tick_caps(vl::AbstractDict)
 end
 
 # Whether a number or time position could take the rule or keep its earlier
-# count, so the bare embed carries `_TICK_RULE_JS`.
+# count, so the bare embed carries `_tickRulePatch`.
 _may_take_tick_rule(vl) = _encodes_type(vl, ("x", "y"), ("quantitative", "temporal"))
-
-# The bare page's twin of the runtime patch (see above).
-const _TICK_RULE_JS = raw"function (vg) { " *
-    raw"var DEFAULT = /^ceil\([A-Za-z_$][\w$]*\/40\)$/, TYPES = ['linear', 'pow', 'sqrt'], CAPPED = ['time', 'utc', 'log', 'symlog'], " *
-    "CAP = {x: $(_TICK_CAP.x), y: $(_TICK_CAP.y)}, " *
-    raw"ORIENTS = {bottom: true, top: true, left: false, right: false}; " *
-    raw"var expr = function (scale, across, fallback) { " *
-    raw"var S = JSON.stringify(scale), D = 'domain(' + S + ')', R = 'abs(span(' + D + '))'; " *
-    raw"var L = 'abs(span(range(' + S + ')))'; " *
-    raw"var n = across ? 'max(3, floor(' + L + ' / 90))' : 'max(2, round(' + L + ' / 42))'; " *
-    raw"var r = '(' + R + ' / ' + n + ')', p = 'pow(10, floor(log(' + r + ') / LN10))', m = '(' + r + ' / ' + p + ')'; " *
-    raw"var j = '((' + m + ' > 1.000000001) + (' + m + ' > 2.000000001) + (' + m + ' > 5.000000001))'; " *
-    raw"var lo = 'min(' + D + '[0], peek(' + D + '))', hi = 'max(' + D + '[0], peek(' + D + '))'; " *
-    raw"var step = function (t) { return '(' + p + ' * ' + t + '[' + j + '])'; }; " *
-    raw"var fits = function (s) { return '(floor(' + hi + ' / ' + s + ' + 1e-9) - ceil(' + lo + ' / ' + s + ' - 1e-9) >= 1)'; }; " *
-    raw"var a = step('[1, 2, 5, 10]'), b = step('[0.5, 1, 2, 5]'), c = step('[0.2, 0.5, 1, 2]'); " *
-    raw"return 'isFinite(' + r + ') && ' + r + ' > 0 ? ' + R + ' / (' + fits(a) + ' ? ' + a + ' : ' + fits(b) + ' ? ' + b + ' : ' + c + ') : ' + fallback; }; " *
-    raw"(function walk(g, scales) { scales = Object.assign({}, scales); " *
-    raw"(g.scales || []).forEach(function (s) { if (s && typeof s.name === 'string') scales[s.name] = s; }); " *
-    raw"(g.axes || []).forEach(function (a) { var t = a.tickCount, s = scales[a.scale], across = ORIENTS[a.orient]; " *
-    raw"if (!s || across === undefined || a.values !== undefined) return; " *
-    raw"var own = t && typeof t.signal === 'string' && DEFAULT.test(t.signal), type = s.type || 'linear'; " *
-    raw"if (own && TYPES.indexOf(type) !== -1 && !s.bins) { a.tickCount = {signal: expr(a.scale, across, t.signal)}; return; } " *
-    raw"if ((own || t === undefined) && CAPPED.indexOf(type) !== -1) " *
-    raw"a.tickCount = {signal: 'min(' + CAP[across ? 'x' : 'y'] + ', ceil(abs(span(range(' + JSON.stringify(a.scale) + '))) / 40))'}; }); " *
-    raw"(g.marks || []).forEach(function (m) { if (m.type === 'group') walk(m, scales); }); })(vg, {}); return vg; }"

@@ -13,7 +13,7 @@ using TestItemRunner
 # line stands at 0 where the range holds zero above its bottom edge. The
 # runtime patches the compiled Vega (`_singularDomainPatch` with its air,
 # `_zeroLinePatch`, vendor/aov-runtime.js); a `vsave` file and a bare page run
-# copies of both (src/y_range.jl).
+# the Julia port and the same JavaScript functions, respectively.
 
 # The four reported charts as Portfolio draws them (`CS_PICTURE_PLOT`: 162 px
 # high, x not rounded out, y from zero), with data of the reported extents, and
@@ -90,18 +90,22 @@ end
     # unless the figure keeps it at the bottom; a raw Vega spec and a framed
     # plot keep Vega's range.
     opts(c) = AlgebraOfVega._standalone_embed_opts(lower(c))
-    @test occursin("(vg, [0.05,0.05])", opts((;))) && occursin(AlgebraOfVega._ZERO_LINE_JS, opts((;)))
+    js = AlgebraOfVega._vendor_asset("aov-runtime.js").patches
+    widen, ticks, line = js["_singularDomainPatch"], js["_tickRulePatch"], js["_zeroLinePatch"]
+    # The outer call runs last. Match the actual composition including default air.
+    @test occursin("($line)(($ticks)((function (vg) { return ($widen)(vg, [0.05,0.05]); })(vg)))", opts((;)))
+    runtime = AlgebraOfVega._vendor_asset("aov-runtime.js").text
+    calls = ["self._singularDomainPatch(", "self._tickRulePatch(", "self._zeroLinePatch("]
+    @test issorted([first(only(findall(call, runtime))) for call in calls])
     @test occursin("(vg, [0.2,0.0])", opts((; yautolimitmargin=(0.2, 0))))
-    @test !occursin(AlgebraOfVega._ZERO_LINE_JS, opts((; xaxisposition=:bottom)))
+    @test !occursin(line, opts((; xaxisposition=:bottom)))
     @test AlgebraOfVega._y_air(Dict("\$schema" => "https://vega.github.io/schema/vega/v6.json")) === nothing
     @test AlgebraOfVega._y_air(Dict("_aov" => Dict("frame" => Dict("field" => "t")))) === nothing
     @test occursin("\"nice\":10", to_html(authored; id="yr-bare"))
 end
 
-# A `vsave` file and a bare `to_html(spec)` page run the patches' copies: the
-# Julia port patches the Vega spec vl-convert compiles, and the bare page hands
-# vega-embed the JavaScript twins (test/y_range_static.js). All three write the
-# same Vega, and the bare page draws the pictures' ranges, ticks and lines.
+# Compare the Julia port and the standalone functions in isolation with the
+# runtime, then check the bare page's actual ranges, ticks and lines.
 @testitem "vsave and a bare page draw the pictures' y range and axis line as the runtime does" setup=[AoVYRangeCases] tags=[:defaults, :static, :vsave] begin
     using JSON
     lower(f) = AlgebraOfVega._with_rows_inline(() -> to_vegalite(f; interactive=false))
@@ -130,7 +134,7 @@ end
                 @testset "$name lockstep" begin
                     r = results[name]
                     @test r["julia_equal"]
-                    @test r["twin_equal"]
+                    @test r["standalone_equal"]
                     @test r["nice_equal"]
                 end
             end

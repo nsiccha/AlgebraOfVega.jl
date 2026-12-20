@@ -167,16 +167,24 @@ function _encodes_type(vl, channels, types)
     false
 end
 # Whether a quantitative position or paint encoding could draw a single-value
-# domain or take the y range, so the bare embed carries `_singular_domain_js`
-# (src/singular_domain.jl).
+# domain or take the y range.
 _may_draw_singular_domain(vl) = _encodes_type(vl, ("x", "y", "x2", "y2", "color", "fill", "stroke"), ("quantitative",))
 function _standalone_embed_opts(vl)
     patches = String[]
     _uses_style(vl, _AOV_PASSIVE) && push!(patches, _PASSIVE_PATCH_JS)
     # The runtime's order (`_withLiveRows`, vendor/aov-runtime.js).
-    _may_draw_singular_domain(vl) && push!(patches, _singular_domain_js(vl))
-    _may_take_tick_rule(vl) && push!(patches, _TICK_RULE_JS)
-    _may_draw_zero_line(vl) && push!(patches, _ZERO_LINE_JS)
+    singular = _may_draw_singular_domain(vl)
+    ticks = _may_take_tick_rule(vl)
+    zero = _may_draw_zero_line(vl)
+    if singular || ticks || zero
+        js = _vendor_asset(_AOV_RUNTIME_FILE).patches
+        if singular
+            widen = js["_singularDomainPatch"]
+            push!(patches, "function (vg) { return ($widen)(vg, $(JSON.json(_y_air(vl)))); }")
+        end
+        ticks && push!(patches, js["_tickRulePatch"])
+        zero && push!(patches, js["_zeroLinePatch"])
+    end
     if _uses_pan_zoom(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)

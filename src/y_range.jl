@@ -4,16 +4,11 @@
 # each end that is not at zero, without rounding it out (`_singularDomainPatch`
 # with its `air`), and draws the x axis line at y = 0 where the y range holds
 # zero above its bottom edge (`_zeroLinePatch`); vendor/aov-runtime.js explains
-# both (snag `caesium-y-range-0d1df633`, decision `06b36cb`). A `vsave` file and
-# a bare `to_html(spec)` page load no runtime, so they take the same patches:
-# `vsave` patches the Vega spec vl-convert compiles (`_singular_domain_patch!`
-# with `_y_air`, then `_zero_line_patch!`), and the bare page hands vega-embed
-# their JavaScript twins (`_singular_domain_js`, `_ZERO_LINE_JS`). The spec they
-# compile has its authored y `nice` marked first (`_with_kept_nice`), as the
-# runtime marks it (`_keptNice`).
-# LOCKSTEP: `_Y_AIR`, `_Y_AIR_DEFAULT`, `_yAir`, `_keptNice`, `_ZERO_LINE_Y`,
-# `_zeroLineOn` and `_zeroLinePatch` (vendor/aov-runtime.js); test/y_range.jl
-# checks the three copies write the same Vega.
+# both (snag `caesium-y-range-0d1df633`, decision `06b36cb`). A bare page
+# embeds those functions. `vsave` runs their Julia equivalents on compiled
+# Vega. Both mark an authored y `nice` before compiling (`_with_kept_nice`).
+# LOCKSTEP: `_yAir`, `_keptNice`, `_singularDomainPatch`, `_zeroLineOn` and
+# `_zeroLinePatch` (vendor/aov-runtime.js). See test/y_range.jl.
 
 # The signal that holds a figure's y air, and the air of a figure that sets
 # none: Makie's `yautolimitmargin` default.
@@ -167,37 +162,6 @@ function _zero_line_patch!(vg::AbstractDict)
     vg
 end
 
-# Whether the bare embed carries `_ZERO_LINE_JS`: a figure with a number y
+# Whether the bare embed carries `_zeroLinePatch`: a figure with a number y
 # position that keeps its line at y = 0.
 _may_draw_zero_line(vl) = _zero_line_on(vl) && _encodes_type(vl, ("y", "y2"), ("quantitative",))
-
-# The bare page's twin of the runtime patch (see above).
-const _ZERO_LINE_JS = raw"function (vg) { " *
-    "var TYPES = [$(join(("'$t'" for t in _ZERO_LINE_Y), ", "))]; " *
-    raw"var top = {}, groups = []; (vg.scales || []).forEach(function (s) { top[s.name] = s; }); " *
-    raw"var inner = function (m) { var u = (m.encode && m.encode.update) || {}; " *
-    raw"return ['width', 'height'].every(function (k) { return u[k] && u[k].field && u[k].field.group === k; }); }; " *
-    raw"(function walk(g, scales) { var own = Object.assign({}, scales); " *
-    raw"(g.scales || []).forEach(function (s) { own[s.name] = s; }); var reads = {x: {}, y: {}}; " *
-    raw"(function read(h) { (h.marks || []).forEach(function (m) { " *
-    raw"if (m.type === 'group') { if (inner(m)) read(m); return; } var u = (m.encode && m.encode.update) || {}; " *
-    raw"[['x', 'x2', 'xc'], ['y', 'y2', 'yc']].forEach(function (ps, i) { ps.forEach(function (p) { " *
-    raw"[].concat(u[p] || []).forEach(function (e) { if (e && typeof e.scale === 'string') reads[i ? 'y' : 'x'][e.scale] = true; }); }); }); }); })(g); " *
-    raw"groups.push({group: g, scales: own, x: Object.keys(reads.x), y: Object.keys(reads.y)}); " *
-    raw"(g.marks || []).forEach(function (m) { if (m.type === 'group' && !inner(m)) walk(m, own); }); })(vg, {}); " *
-    raw"var main = function (a, X) { return a.scale === X && a.orient === 'bottom' && a.grid !== true; }; var footers = []; " *
-    raw"groups.forEach(function (p) { (p.group.axes || []).forEach(function (a) { if (a.orient === 'bottom' && a.grid !== true) footers.push(a); }); }); " *
-    raw"var hidden = []; groups.forEach(function (p) { if (p.x.length !== 1 || p.y.length !== 1) return; " *
-    raw"var X = p.x[0], Y = p.y[0], ys = p.scales[Y]; if (!ys || TYPES.indexOf(ys.type || 'linear') === -1) return; " *
-    raw"var axes = (p.group.axes || []).filter(function (a) { return main(a, X); }); " *
-    raw"if (!axes.length && top[Y] === ys) axes = footers.filter(function (a) { return a.scale === X; }); " *
-    raw"if (axes.length !== 1 || axes[0].domain === false) return; " *
-    raw"var a = axes[0], N = JSON.stringify(Y), R = 'range(' + N + ')', y0 = 'scale(' + N + ', 0)'; " *
-    raw"var hi = 'max(' + R + '[0], peek(' + R + '))', lo = 'min(' + R + '[0], peek(' + R + '))'; " *
-    raw"var at = 'isFinite(' + y0 + ') && ' + y0 + ' >= ' + lo + ' && ' + y0 + ' < ' + hi; " *
-    raw"var line = {scale: X, orient: 'bottom', grid: false, labels: false, ticks: false, aria: false, maxExtent: 0, minExtent: 0, offset: 0, " *
-    raw"encode: {domain: {update: {y: {signal: at + ' ? ' + y0 + ' - ' + hi + ' : 0'}, opacity: {signal: at + ' ? 1 : 0'}}}}}; " *
-    raw"Object.keys(a).forEach(function (k) { if (/^domain/.test(k) || k === 'translate' || k === 'style' || k === 'zindex') line[k] = a[k]; }); " *
-    raw"(p.group.axes = p.group.axes || []).push(line); " *
-    raw"if (hidden.indexOf(a) === -1) { hidden.push(a); var enc = a.encode = Object.assign({}, a.encode), dom = enc.domain = Object.assign({}, enc.domain); " *
-    raw"dom.update = Object.assign({}, dom.update, {opacity: {signal: at + ' ? 0 : 1'}}); } }); return vg; }"
