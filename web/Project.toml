@@ -79,7 +79,7 @@ rev = "c1ec0a1f4b8a6512365a387503537cdea543c48f"
 
 [sources.Glib_jll]
 url = "https://github.com/nsiccha/Glib_jll.jl.git"
-rev = "d0af959084498e49cef3e452cfc2c9bafe87adb9"
+rev = "269ebebfbbbeff3871a3b6beef69a17763c9e224"
 
 [sources.HarfBuzz_jll]
 url = "https://github.com/nsiccha/HarfBuzz_jll.jl.git"
