@@ -146,7 +146,7 @@ end
     @test AoV._cell_category_order(:c => presorted, ["b", "a", missing, "b", "c"]) == ["b", "a", "c"]
 end
 
-@testitem "presorted in the browser: Vega draws the rows' order, also for rows sent later" setup=[AoVPresortedFixtures, AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "presorted in the browser: Vega draws the rows' order, also for rows sent later" setup=[AoVChrome, AoVPresortedFixtures, AoVBrowserServer] tags=[:browser, :regression] begin
     sized = config(width=300, height=150)
     scatter(t) = data(t) * mapping(:q50, :parameter => presorted) * visual(Scatter) * sized
     reversed(t) = map(reverse, t)
@@ -180,10 +180,10 @@ end
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                     --virtual-time-budget=20000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-presorted-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

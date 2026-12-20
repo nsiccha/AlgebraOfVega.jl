@@ -122,7 +122,7 @@ end
 In the browser the runtime writes a German card's preview texts and HTML
 download in German, and an English card's in English, on the same page.
 """
-@testitem "captioned plot texts in the browser" setup=[AoVBrowserServer] tags=[:caption, :texts, :browser] begin
+@testitem "captioned plot texts in the browser" setup=[AoVChrome, AoVBrowserServer] tags=[:caption, :texts, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
 
@@ -152,10 +152,10 @@ download in German, and an English card's in English, on the same page.
                 "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>" *
                 page[cut:end])
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $(root * "/texts.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-texts-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

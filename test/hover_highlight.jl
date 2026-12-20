@@ -55,7 +55,7 @@ using TestItemRunner
     @test err isa ArgumentError && occursin("`id` column", sprint(showerror, err))
 end
 
-@testitem "hover events, keyed highlight and link groups in the browser" tags=[:regression, :browser, :interactivity] begin
+@testitem "hover events, keyed highlight and link groups in the browser" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -122,10 +122,10 @@ end
             driver = read(joinpath(@__DIR__, "hover_highlight.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-hover-highlight-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

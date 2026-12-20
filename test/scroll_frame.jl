@@ -6,7 +6,7 @@ using TestItemRunner
 # Its edges fade where it continues, so a cut plot never looks complete on a
 # screen that draws no scrollbar until the reader scrolls (snag
 # `used-the-control-4dbb92a0`, reporter Portfolio:mobile).
-@testitem "a plot that scrolls in its frame is a named tab stop, and only then" tags=[:regression, :browser, :caption, :texts] begin
+@testitem "a plot that scrolls in its frame is a named tab stop, and only then" setup=[AoVChrome] tags=[:regression, :browser, :caption, :texts] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -62,10 +62,10 @@ using TestItemRunner
             write(joinpath(dir, "page.html"), page[1:prevind(page, cut)] *
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script><script>" * driver * "</script>" *
                 page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1500,1600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-scroll-frame-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

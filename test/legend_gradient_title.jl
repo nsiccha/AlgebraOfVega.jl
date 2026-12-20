@@ -128,7 +128,7 @@ end
     end
 end
 
-@testitem "continuous gradient opacity, untruncated titles, and narrow-frame legend title wrap in Chrome" setup=[AoVLegendGradientTitleFixtures] tags=[:regression, :browser] begin
+@testitem "continuous gradient opacity, untruncated titles, and narrow-frame legend title wrap in Chrome" setup=[AoVChrome, AoVLegendGradientTitleFixtures] tags=[:regression, :browser] begin
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -180,10 +180,10 @@ end
         mktempdir(prefix="kb-legend-gradient-title-") do dir
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * body * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-lgt-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

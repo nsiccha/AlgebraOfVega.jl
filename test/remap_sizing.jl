@@ -1,6 +1,6 @@
 using TestItemRunner
 
-@testitem "remapping preserves cell sizing and streamed rows" tags=[:auto_remap, :browser, :regression] begin
+@testitem "remapping preserves cell sizing and streamed rows" setup=[AoVChrome] tags=[:auto_remap, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -33,10 +33,10 @@ using TestItemRunner
                 "<script>" * driver * "</script>"
             path = joinpath(dir, "test.html")
             write(path, html)
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1100
                 --virtual-time-budget=15000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-remap-sizing-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -12,7 +12,7 @@ using TestItemRunner
     end
 end
 
-@testitem "Nonpositive raw positions cannot poison logarithmic scales across marks" setup=[AoVLogPositions] tags=[:regression, :browser] begin
+@testitem "Nonpositive raw positions cannot poison logarithmic scales across marks" setup=[AoVChrome, AoVLogPositions] tags=[:regression, :browser] begin
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -55,10 +55,10 @@ end
                 head * "<body>" * html(vdraw(live; id="log-live")) *
                 "<script>window.LOG_POSITION_CASES=" * JSON.json(cases) * ";</script><script>" *
                 read(joinpath(@__DIR__,"log_positions.js"),String) * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir,"profile")) --window-size=1200,900
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir,"page.html"))`,
-                stderr=joinpath(dir,"chrome.log")),String)
+                joinpath(dir,"chrome.log"))
             write(joinpath(dir,"output.html"),output)
             result = match(r"<pre id=\"aov-log-positions\">([^<]*)</pre>", output)
             @test !isnothing(result)

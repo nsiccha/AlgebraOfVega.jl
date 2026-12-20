@@ -157,7 +157,7 @@ end
     @test isnothing(vl["encoding"]["stroke"]["legend"])
 end
 
-@testitem "a mapped stroke paints the fill's colours in the browser" setup=[AoVStrokeScaleFixtures] tags=[:regression, :browser, :geoshape] begin
+@testitem "a mapped stroke paints the fill's colours in the browser" setup=[AoVChrome, AoVStrokeScaleFixtures] tags=[:regression, :browser, :geoshape] begin
     using HTMX, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
 
@@ -197,10 +197,10 @@ end
                 "AOV_WARNINGS.push(Array.from(arguments).map(String).join(' '));return w.apply(console,arguments);};})();</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * svg * capture * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-stroke-scale-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

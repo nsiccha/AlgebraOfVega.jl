@@ -25,16 +25,16 @@ using TestItemRunner
     # JSON report a driver wrote into `<pre id=results>`, or `nothing`.
     frame_chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     frame_run_page(dir, file, results) = begin
-        output = read(pipeline(`$frame_chrome --headless=new --no-sandbox --disable-gpu
+        output = chrome_output(`$frame_chrome --headless=new --no-sandbox --disable-gpu
             --user-data-dir=$(joinpath(dir, "profile-" * file)) --window-size=1200,1600
             --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, file))`,
-            stderr=joinpath(dir, file * ".log")), String)
+            joinpath(dir, file * ".log"))
         m = match(Regex("<pre id=\"$results\">([^<]*)</pre>"), output)
         isnothing(m) ? nothing : JSON.parse(replace(m[1], "&quot;" => "\"", "&lt;" => "<", "&gt;" => ">", "&amp;" => "&"))
     end
 end
 
-@testitem "frame lowering: parameter, unit filters and player metadata" setup=[AoVFrameFixtures] tags=[:frame] begin
+@testitem "frame lowering: parameter, unit filters and player metadata" setup=[AoVChrome, AoVFrameFixtures] tags=[:frame] begin
     using AlgebraOfVega, Dates
     import AlgebraOfGraphics
     v = to_vegalite(frame_map())
@@ -94,7 +94,7 @@ end
     end
 end
 
-@testitem "frame refusals name the fix" setup=[AoVFrameFixtures] tags=[:frame] begin
+@testitem "frame refusals name the fix" setup=[AoVChrome, AoVFrameFixtures] tags=[:frame] begin
     using AlgebraOfVega
     import AlgebraOfGraphics
     draws = (; v=randn(20), g=fill("a", 20), t=repeat([1, 2], 10))
@@ -126,7 +126,7 @@ end
     @test_throws ArgumentError AlgebraOfVega._draw_kwargs(scatter.config)
 end
 
-@testitem "frame players in the browser" setup=[AoVFrameFixtures] tags=[:frame, :browser, :regression] begin
+@testitem "frame players in the browser" setup=[AoVChrome, AoVFrameFixtures] tags=[:frame, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON, Dates
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -195,7 +195,7 @@ end
 # text-colour outline, and on a page that styles its own buttons through
 # Pico's button variables (as HTMXObjects' `pico_bridge()` does, ahead of
 # `vega_head` in the shell) it looks like the page's other buttons.
-@testitem "frame controls never take a theme's primary blue" setup=[AoVFrameFixtures] tags=[:frame, :browser, :regression] begin
+@testitem "frame controls never take a theme's primary blue" setup=[AoVChrome, AoVFrameFixtures] tags=[:frame, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)

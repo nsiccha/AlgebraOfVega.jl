@@ -27,6 +27,10 @@ concurrency:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    # A passing job takes up to 30 minutes. Without a limit a hung one runs until
+    # GitHub's own, 6 hours, and the next push's run waits for it. The browser
+    # tests limit each Chrome themselves (test/chrome.jl).
+    timeout-minutes: 60
     # The `pre` cells test an unreleased Julia. They still run, so they still
     # warn early when a prerelease breaks AlgebraOfVega, but a `pre`-only failure
     # does not fail the run. Julia 1.14.0-alpha2 crashes now and then in its own

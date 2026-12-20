@@ -24,7 +24,7 @@ disposes what htmx cleans up, a changed structure and a second figure beside
 the first each embed afresh, as before. Red on base: 19 of 114 checks (the
 kept view, element and drawing at each of the six swaps but the first).
 """
-@testitem "a figure swapped in under the same plot id with the same structure is updated in place" setup=[AoVBrowserServer] tags=[:browser, :regression] begin
+@testitem "a figure swapped in under the same plot id with the same structure is updated in place" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import HTMX
 
@@ -78,10 +78,10 @@ kept view, element and drawing at each of the six swaps but the first).
                 </body></html>
                 """)
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1440,1400
                     --virtual-time-budget=90000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-same-id-results\">([^<]+)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

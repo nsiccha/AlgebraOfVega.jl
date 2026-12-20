@@ -11,7 +11,7 @@ using TestItemRunner
 # previously shrunk plot back to its uncorrected `computed` width (pushing its
 # continuous colour legend off the right edge once shown), or silently missed a
 # new overflow (snag hidden-geoshape-50930aa6).
-@testitem "plots updated while hidden fit their frame once shown" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "plots updated while hidden fit their frame once shown" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     # Three rectangular regions in GeoJSON (clockwise rings), matching
     # OutbreakNow's three-layer typed-empty geoshape choropleth with named
     # tables `context`, `fill`, `selected` and a continuous colour legend.

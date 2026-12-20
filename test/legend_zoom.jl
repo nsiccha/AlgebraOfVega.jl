@@ -72,7 +72,7 @@ end
     end
 end
 
-@testitem "legend selections zoom each panel's axes in the browser" setup=[AoVLegendZoomFixtures] tags=[:regression, :browser, :legend, :auto_remap] begin
+@testitem "legend selections zoom each panel's axes in the browser" setup=[AoVChrome, AoVLegendZoomFixtures] tags=[:regression, :browser, :legend, :auto_remap] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -110,10 +110,10 @@ end
                 "originalEmbed(el,spec,Object.assign({},opts,{renderer:/canvas/.test(String(el))?'canvas':'svg'}));</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * svg *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-zoom-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

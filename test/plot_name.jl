@@ -6,7 +6,7 @@ using TestItemRunner
 # captioned figure gives each of its plots the figure's text alternative (`alt`,
 # or the caption's title and short summary) as that description, unless the
 # spec has its own (snag `live-plots-carry-c4d08c5d`).
-@testitem "a captioned figure names its live plot; a spec's own description wins" tags=[:regression, :browser, :caption] begin
+@testitem "a captioned figure names its live plot; a spec's own description wins" setup=[AoVChrome] tags=[:regression, :browser, :caption] begin
     using AlgebraOfVega, HTMXObjects, JSON
     using HTMX: h
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -83,10 +83,10 @@ using TestItemRunner
             write(joinpath(dir, "page.html"), page[1:prevind(page, cut)] *
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script><script>" * driver * "</script>" *
                 page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-plot-name-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

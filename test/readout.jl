@@ -43,7 +43,7 @@ using TestItemRunner
     @test !haskey(to_vegalite(timed * config(link=(; group="items", key=:k)))["_aov"]["link"], "temporal")
 end
 
-@testitem "readout box, rule and link group in the browser" tags=[:regression, :browser, :interactivity] begin
+@testitem "readout box, rule and link group in the browser" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, Dates, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -237,10 +237,10 @@ end
             driver = read(joinpath(@__DIR__, "readout.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1800
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-readout-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -168,7 +168,7 @@ end
     end
 end
 
-@testitem "by_url in the browser: fetched rows draw as inline ones, framed, and from a saved card's preload" setup=[AoVByURLFixtures, AoVBrowserServer] tags=[:by_url, :browser, :geoshape, :frame] begin
+@testitem "by_url in the browser: fetched rows draw as inline ones, framed, and from a saved card's preload" setup=[AoVChrome, AoVByURLFixtures, AoVBrowserServer] tags=[:by_url, :browser, :geoshape, :frame] begin
     using HTMXObjects
     html(x) = sprint(show, MIME"text/html"(), x)
     frame_sites = merge(map(c -> repeat(c, 2), sites), (; zeit=repeat(["t1", "t2"], inner=4)))
@@ -199,10 +199,10 @@ end
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-by-url-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

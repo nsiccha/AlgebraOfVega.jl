@@ -202,7 +202,7 @@ end
     @test !AlgebraOfVega._has_axis_blocker([data(hours) * mapping(:hour, :fall) * visual(Lines)])
 end
 
-@testitem "Bars are drawn Makie's width in the browser and follow the plot width, new rows and the readout" setup=[AoVBarWidthFixtures] tags=[:regression, :browser] begin
+@testitem "Bars are drawn Makie's width in the browser and follow the plot width, new rows and the readout" setup=[AoVChrome, AoVBarWidthFixtures] tags=[:regression, :browser] begin
     using HTMX, HTMXObjects
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -234,10 +234,10 @@ end
             update_rows = JSON.json([(; hour=h, fall=1.0) for h in 0.0:0.5:9.5])
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
                 "<script>window.AOV_UPDATE_ROWS=" * update_rows * "</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-bar-width-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

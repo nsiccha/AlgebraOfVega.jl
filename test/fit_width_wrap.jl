@@ -2,7 +2,7 @@ using TestItemRunner
 
 # Full facet headings and a legend can set a grid's minimum width even after
 # every plot area has reached 100 px. Automatic columns must then reflow.
-@testitem "wrapped facets fit their full headings and leave missing cells empty" setup=[AoVFitWidthBrowser] tags=[:regression, :browser, :facet] begin
+@testitem "wrapped facets fit their full headings and leave missing cells empty" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser, :facet] begin
     using HTMXObjects
     panels = ["Plasma ARV-102 — AUC over the final window (ng/mL·h)",
         "Plasma ARV-102 — Maximum (ng/mL)",

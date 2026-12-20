@@ -10,7 +10,7 @@ using TestItemRunner
 #   row×col children faceted only by row, so the cross-source broadcast never
 #   replicated the reference rows across columns (0 hlines drawn), and a
 #   row-clear left `facet: {}` beside `spec` (a TypeError, no re-embed).
-@testitem "per-column Y scales render in the browser" tags=[:regression, :browser, :translation, :auto_remap] begin
+@testitem "per-column Y scales render in the browser" setup=[AoVChrome] tags=[:regression, :browser, :translation, :auto_remap] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -50,10 +50,10 @@ using TestItemRunner
             driver = read(joinpath(@__DIR__, "per_column_y_browser.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,900
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-per-column-y-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

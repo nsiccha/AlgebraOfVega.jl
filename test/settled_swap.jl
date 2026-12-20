@@ -21,7 +21,7 @@ The item swaps fragments with htmx's own `htmx.swap`: once with the settle long
 after the embeds (the order the reporter measured), once with htmx's default
 settle delay, and checks each against a freshly loaded page.
 """
-@testitem "a figure htmx swaps in under the same id keeps what its embed gave its element" tags=[:browser, :regression, :geoshape] begin
+@testitem "a figure htmx swaps in under the same id keeps what its embed gave its element" setup=[AoVChrome] tags=[:browser, :regression, :geoshape] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
 
@@ -68,10 +68,10 @@ settle delay, and checks each against a freshly loaded page.
                 <script>$driver</script>
                 </body></html>
                 """)
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=60000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-settle-results\">([^<]+)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -1,7 +1,7 @@
 using TestItemRunner
 
 # A wide data preview scrolls in its own frame without widening the page.
-@testitem "a data table scrolls in its own frame and leaves the page its width" tags=[:regression, :browser, :caption, :texts] begin
+@testitem "a data table scrolls in its own frame and leaves the page its width" setup=[AoVChrome] tags=[:regression, :browser, :caption, :texts] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -61,10 +61,10 @@ using TestItemRunner
             driver = read(joinpath(@__DIR__, "table_frame.js"), String)
             cut = first(findlast("</body>", page))
             write(joinpath(dir, "page.html"), page[1:prevind(page, cut)] * "<script>" * driver * "</script>" * page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-table-frame-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

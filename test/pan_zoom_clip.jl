@@ -67,7 +67,7 @@ end
     @test !occursin("_tuple_fields", to_html(no_zoom; id="bare"))
 end
 
-@testitem "pan/zoom clip in the browser: marks drawn whole until the reader zooms" setup=[AoVPanZoomClipFixtures] tags=[:regression, :browser, :interactivity] begin
+@testitem "pan/zoom clip in the browser: marks drawn whole until the reader zooms" setup=[AoVChrome, AoVPanZoomClipFixtures] tags=[:regression, :browser, :interactivity] begin
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -88,10 +88,10 @@ end
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='margin:0'><div style='width:800px'>" * page * capture * bare *
                 "</div><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-pan-zoom-clip-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

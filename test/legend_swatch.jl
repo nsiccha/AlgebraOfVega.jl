@@ -93,7 +93,7 @@ end
     @test all(u -> !haskey(u, "_aovSwatch"), units(to_vegalite(d * lineribbon(; bands) * visual(; color=:ink))))
 end
 
-@testitem "coloured ribbon swatches in the browser" setup=[AoVLegendSwatchFixtures] tags=[:regression, :browser, :auto_remap] begin
+@testitem "coloured ribbon swatches in the browser" setup=[AoVChrome, AoVLegendSwatchFixtures] tags=[:regression, :browser, :auto_remap] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -118,10 +118,10 @@ end
                 "originalEmbed(el,spec,Object.assign({},opts,{renderer:'svg'}));</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * svg *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-swatch-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -63,7 +63,7 @@ end
     end
 end
 
-@testitem "Relative and horizontal error bars match Makie's segments and preserve source rows" setup=[AoVErrorbarGeometry] tags=[:regression, :browser] begin
+@testitem "Relative and horizontal error bars match Makie's segments and preserve source rows" setup=[AoVChrome, AoVErrorbarGeometry] tags=[:regression, :browser] begin
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -92,10 +92,10 @@ end
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'><link rel='icon' href='data:,'>" *
                 head * "<body>" * join(plots) * "<script>window.ERRORBAR_CASES=" * payload *
                 ";</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1200
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             write(joinpath(dir, "output.html"), output)
             result = match(r"<pre id=\"aov-errorbar-geometry-results\">([^<]*)</pre>", output)
             @test !isnothing(result)

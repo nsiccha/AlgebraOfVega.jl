@@ -8,7 +8,7 @@ using TestItemRunner
 # `kb-aov/v1` chart) showed its legend labels with no symbol at all, light
 # page or dark, while bare vegaEmbed drew them. The driver embeds each case
 # both ways and compares (test/legend_symbols.js).
-@testitem "legend symbols drawn through AoV.embed match bare vegaEmbed" tags=[:regression, :browser, :interactivity] begin
+@testitem "legend symbols drawn through AoV.embed match bare vegaEmbed" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -29,10 +29,10 @@ using TestItemRunner
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" *
                 join(html(vdraw(spec; id)) for (id, spec) in generated) * ids *
                 "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-symbols-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

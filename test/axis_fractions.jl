@@ -126,7 +126,7 @@ end
     end
 end
 
-@testitem "vdraw: the browser draws the fractions per panel and keeps them on resize" setup=[AoVAxisFractionFixtures] tags=[:browser, :regression] begin
+@testitem "vdraw: the browser draws the fractions per panel and keeps them on resize" setup=[AoVChrome, AoVAxisFractionFixtures] tags=[:browser, :regression] begin
     using HTMX, HTMXObjects
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -171,10 +171,10 @@ end
             """
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1000
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"af-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

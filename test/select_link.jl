@@ -123,7 +123,7 @@ end
     @test plot_texts(:de).select_hint == "Ein Element anklicken, um es hier zu zeigen"
 end
 
-@testitem "select in the browser: a map click picks the rows the charts draw, by click, Shift-click, long press, script and address" setup=[AoVSelectFixtures, AoVBrowserServer] tags=[:select, :link, :by_url, :browser, :geoshape] begin
+@testitem "select in the browser: a map click picks the rows the charts draw, by click, Shift-click, long press, script and address" setup=[AoVChrome, AoVSelectFixtures, AoVBrowserServer] tags=[:select, :link, :by_url, :browser, :geoshape] begin
     using HTMXObjects
     html(x) = sprint(show, MIME"text/html"(), x)
     page = [vdraw(cell_map; id="sl-map"), vdraw(month_chart; id="sl-month"), vdraw(keyed_chart; id="sl-keyed"),
@@ -153,10 +153,10 @@ end
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
                 for (mode, query, expected) in (("clicks", "", 40), ("address", "?cells=C&mode=address", 10))
-                    output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                    output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                         --user-data-dir=$(joinpath(dir, "profile-" * mode)) --window-size=1200,1400
                         --virtual-time-budget=30000 --dump-dom $(root * "/page.html" * query)`,
-                        stderr=joinpath(dir, "chrome-$mode.log")), String)
+                        joinpath(dir, "chrome-$mode.log"))
                     result = match(r"<pre id=\"aov-select-results\">([^<]*)</pre>", output)
                     @test !isnothing(result)
                     if !isnothing(result)

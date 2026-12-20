@@ -226,7 +226,7 @@ end
     end
 end
 
-@testitem "Per-panel Y domain and clamp in the browser" setup=[AoVPerPanelYKeysFixtures] tags=[:regression, :browser] begin
+@testitem "Per-panel Y domain and clamp in the browser" setup=[AoVChrome, AoVPerPanelYKeysFixtures] tags=[:regression, :browser] begin
     using HTMX, HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -245,10 +245,10 @@ end
             driver = read(joinpath(@__DIR__, "per_panel_y_keys_browser.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head * "<body>" * page *
                 "<script>window.AOV_PANELS = " * JSON.json(PANELS) * ";</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-per-panel-y-keys-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

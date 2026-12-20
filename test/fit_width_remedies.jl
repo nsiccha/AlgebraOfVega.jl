@@ -25,7 +25,7 @@ using TestItemRunner
 # figure would fit with a narrower plot: a square map with a wide key drew
 # 121 px wide in a 423 px frame and 330 px wide in a 383 px one (snag
 # legend-beside-sq-8c1be884, decision `172xv1x`).
-@testitem "a figure too wide for its frame moves its legend and breaks its labels before it scrolls" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "a figure too wide for its frame moves its legend and breaks its labels before it scrolls" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     import Makie
     pts(n) = (; x=Float64.(1:n), y=Float64.([(i * 7) % 11 for i in 1:n]))
     schemes = ["Learned once, then fixed", "Fixed at the true value", "Partially centred", "Non-centred", "Centred"]

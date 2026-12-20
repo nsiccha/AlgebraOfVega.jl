@@ -9,7 +9,7 @@ address itself, query included), and raise no error. Before, the inline
 handler of `caption_share_button` read a bare `URL` as `document.URL` and
 threw "URL is not a constructor" (snag `caption-share-ur-6256f7c2`).
 """
-@testitem "caption share buttons in the browser" setup=[AoVBrowserServer] tags=[:caption, :browser] begin
+@testitem "caption share buttons in the browser" setup=[AoVChrome, AoVBrowserServer] tags=[:caption, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     rows = (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0])
@@ -42,10 +42,10 @@ threw "URL is not a constructor" (snag `caption-share-ur-6256f7c2`).
             write(joinpath(dir, "share.html"), page[1:prevind(page, cut)] * "<script>" * driver * "</script>" *
                 page[cut:end])
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $(root * "/share.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-caption-share-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

@@ -6,6 +6,19 @@
 (function () {
     var mode = window.AOV_AP_MODE;
     var aovAtParse = typeof window.AoV;
+    // An after-paint page's scripts wait for the first frame, which comes in real
+    // time. Chrome could run through its whole virtual time budget before it and
+    // exit without a report, so this one wait ends after 100 virtual ms at most.
+    if (mode === 'after_paint') {
+        var frame = window.requestAnimationFrame;
+        window.requestAnimationFrame = function (fn) {
+            window.requestAnimationFrame = frame;
+            var ran = false;
+            function go(t) { if (!ran) { ran = true; fn(t); } }
+            setTimeout(function () { go(performance.now()); }, 100);
+            return frame.call(window, go);
+        };
+    }
     var logged = [];
     ['warn', 'error'].forEach(function (k) {
         var o = console[k];

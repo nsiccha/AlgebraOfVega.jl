@@ -78,7 +78,7 @@ end
     end
 end
 
-@testitem "a layer without the facet field is drawn in every panel in the browser" setup=[AoVFacetReferenceFixtures] tags=[:regression, :browser, :facet] begin
+@testitem "a layer without the facet field is drawn in every panel in the browser" setup=[AoVChrome, AoVFacetReferenceFixtures] tags=[:regression, :browser, :facet] begin
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -105,10 +105,10 @@ end
             driver = read(joinpath(@__DIR__, "facet_reference_layers.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head *
                 "<body style='margin:0'>" * page * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,2600
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-facet-reference-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -103,7 +103,7 @@ end
     end
 end
 
-@testitem "fixed bar-analysis colour and opacity in the browser" tags=[:regression, :browser, :theme] begin
+@testitem "fixed bar-analysis colour and opacity in the browser" setup=[AoVChrome] tags=[:regression, :browser, :theme] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -142,10 +142,10 @@ end
             driver = read(joinpath(@__DIR__, "bar_analysis_visual.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * style * head *
                 "<body>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2400
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-bar-visual-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

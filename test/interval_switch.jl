@@ -104,7 +104,7 @@ end
     end
 end
 
-@testitem "the Show intervals switch in the browser" setup=[AoVIntervalSwitchFixtures] tags=[:regression, :browser, :intervals, :auto_remap] begin
+@testitem "the Show intervals switch in the browser" setup=[AoVChrome, AoVIntervalSwitchFixtures] tags=[:regression, :browser, :intervals, :auto_remap] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -132,10 +132,10 @@ end
                 "AOV_WARNINGS.push(Array.from(arguments).map(String).join(' '));return w.apply(console,arguments);};})();</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * capture * join(html(p) for p in page) * data_script * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2600
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-interval-switch-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

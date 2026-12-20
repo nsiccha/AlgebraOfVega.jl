@@ -126,7 +126,7 @@ end
     @test length(plots) == 1 && only(plots).inspectable[] === false
 end
 
-@testitem "inspectable=false: the pointer reaches the mark beneath in the browser" setup=[AoVPointerThroughFixtures] tags=[:regression, :browser, :interactivity] begin
+@testitem "inspectable=false: the pointer reaches the mark beneath in the browser" setup=[AoVChrome, AoVPointerThroughFixtures] tags=[:regression, :browser, :interactivity] begin
     using JSON, HTMX, HTMXObjects
     html(x) = sprint(show, MIME"text/html"(), x)
     # A cell chart with its values written over the bars: the labels let the
@@ -160,10 +160,10 @@ end
                 "<body style='width:800px'>" * shim * join(html(p) for p in page) * bare *
                 "<div id='pt-svg'></div><table id='pt-cells'>" * html(HTMX.h.tr(cells[1])) * html(HTMX.h.tr(cells[2])) *
                 "</table><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-pointer-through-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -15,7 +15,7 @@ legend selection and canvas survive), re-embedding on structural change. Raw
 `update_data`/`append_data` rows that lack a placement field the lowered rows
 carry are refused with a console error instead of blanking the plot.
 """
-@testitem "update_spec refreshes lowered plots in place" tags=[:incremental, :auto_remap, :browser, :regression] begin
+@testitem "update_spec refreshes lowered plots in place" setup=[AoVChrome] tags=[:incremental, :auto_remap, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -82,10 +82,10 @@ carry are refused with a console error instead of blanking the plot.
                 "embed(el,spec,Object.assign({},opts,{renderer:'svg'}));</script>" *
                 join(html(p) for p in page) *
                 "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1100
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "test.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-update-spec-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

@@ -71,10 +71,10 @@ end
             head = join(html(n) for n in vega_head(; source=:inline))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body>" * body * "<script>" * read(driver, String) * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1600
                 --virtual-time-budget=15000 --dump-dom $("file://" * joinpath(dir, "page.html") * query)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(Regex("<pre id=\"$result_id\">([^<]*)</pre>"), output)
             @test !isnothing(result)
             if !isnothing(result)
@@ -89,7 +89,7 @@ end
     end
 end
 
-@testitem "fixed and responsive widths in the browser" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "fixed and responsive widths in the browser" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     encoding_facet = data(rows) * mapping(:x, :y; color=:group, col=:panel) * visual(Scatter)
     plots = ["fw-fixed-layered" => vdraw(layered; id="fw-fixed-layered", width=180, height=120, fit_width=false),
         "fw-fixed-encfacet" => vdraw(encoding_facet; id="fw-fixed-encfacet", width=180, height=120, fit_width=false),
@@ -106,7 +106,7 @@ end
 # tables: one whose plot's first paint is 2px too wide, which the correction
 # removes (snag fitted-figure-2p-068e80f3), and one whose plot is too wide even
 # at its 100px floor, so it widens its table.
-@testitem "fitted plots settle in content-sized containers" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "fitted plots settle in content-sized containers" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     unlabelled = data(rows) * mapping(:x, :y) * (visual(Lines) + visual(Scatter))
     single = data(rows) * mapping(:x, :y) * visual(Scatter)
     detail = "<div style='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px'>" *
@@ -138,7 +138,7 @@ end
 # ran, the parser had not reached the second plot, so the first one's track
 # spanned the whole row: it was sized for the row, and a single view kept that
 # width after the row split into two columns.
-@testitem "plots sharing a grid or flex row are sized for their own column" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "plots sharing a grid or flex row are sized for their own column" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     single = data(rows) * mapping(:x, :y) * visual(Scatter)
     plot(id, spec) = html(vdraw(spec; id, height=120))
     probe = """<style>.gr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}
@@ -161,7 +161,7 @@ end
 # carried over, so the next plot was sized for the old chrome and never
 # corrected: the lineribbon's legend lay wholly past the frame and the faceted
 # plot's was cut at the frame's edge in a layered figure.
-@testitem "a plot replaced under the same id is sized for its own chrome" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "a plot replaced under the same id is sized for its own chrome" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     bands = [:q2_5 => :q97_5, :q25 => :q75]
     days = collect(0.0:0.25:21.0)
     profile(scale) = [scale * (1 + sin(2pi * d)) for d in days]
@@ -221,7 +221,7 @@ end
 # `Width "container" only works well with autosize "fit" or "fit-x".` and
 # drew it 0px wide; it now draws at the 400px fallback, as a layered plot
 # does, and the page logs no warning (snag embedded-a-singl-467c87d4).
-@testitem "plots in a hidden tab panel fill it once it is shown" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "plots in a hidden tab panel fill it once it is shown" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     using HTMXObjects
     using HTMX: h
     plain = data(rows) * mapping(:x, :y) * visual(Scatter)

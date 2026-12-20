@@ -193,7 +193,7 @@ end
     @test [p["select"]["fields"] for p in legend_params(spec)] == [["group"], ["kind"]]
 end
 
-@testitem "legend clicks render and remap with the vendored runtime" setup=[AoVLegendFixtures] tags=[:translation, :browser, :regression] begin
+@testitem "legend clicks render and remap with the vendored runtime" setup=[AoVChrome, AoVLegendFixtures] tags=[:translation, :browser, :regression] begin
     using HTMXObjects
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
@@ -221,8 +221,8 @@ end
                 ";" * driver * "</script></body>"
             path = joinpath(dir, "test.html")
             write(path, html)
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu --user-data-dir=$profile --virtual-time-budget=15000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu --user-data-dir=$profile --virtual-time-budget=15000 --dump-dom $("file://" * path)`,
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

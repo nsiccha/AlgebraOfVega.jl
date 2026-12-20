@@ -134,7 +134,7 @@ end
     @test isnothing(to_vegalite(off)["encoding"]["color"]["legend"])
 end
 
-@testitem "legend labels are drawn whole in the browser" setup=[AoVLegendLabelFixtures] tags=[:regression, :browser, :geoshape] begin
+@testitem "legend labels are drawn whole in the browser" setup=[AoVChrome, AoVLegendLabelFixtures] tags=[:regression, :browser, :geoshape] begin
     using HTMX, JSON, Dates
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -213,10 +213,10 @@ end
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='font-family:Arial,sans-serif'>" * plots * columns *
                 "<script>window.AOV_UPDATE_ROWS=" * update_rows * "</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2400
                 --virtual-time-budget=40000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-labels-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

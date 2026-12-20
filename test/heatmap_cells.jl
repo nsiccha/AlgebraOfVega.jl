@@ -172,7 +172,7 @@ end
     @test !haskey(only(rect_units(to_vegalite(field() * visual(; strokeWidth=0))))["encoding"], "stroke")
 end
 
-@testitem "Heatmap cells are drawn on Makie's grid in the browser, without seams, and follow update_data" setup=[AoVHeatmapFixtures] tags=[:regression, :browser] begin
+@testitem "Heatmap cells are drawn on Makie's grid in the browser, without seams, and follow update_data" setup=[AoVChrome, AoVHeatmapFixtures] tags=[:regression, :browser] begin
     using HTMX
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -207,10 +207,10 @@ end
             update_rows = JSON.json([(; east=x, north=y, value=x * y) for y in (0.0, 20.0) for x in (0.0, 20.0, 40.0)])
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
                 "<script>window.AOV_UPDATE_ROWS=" * update_rows * "</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2000
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-heatmap-cells-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

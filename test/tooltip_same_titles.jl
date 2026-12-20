@@ -131,17 +131,17 @@ end
     @test occursin("V" * MARK, page) || occursin("V\\u2060", page)
 end
 
-@testitem "Hovering a mark shows every tooltip row, under titles that read the same" setup=[AoVTooltipSameTitleFixtures] tags=[:regression, :browser] begin
+@testitem "Hovering a mark shows every tooltip row, under titles that read the same" setup=[AoVChrome, AoVTooltipSameTitleFixtures] tags=[:regression, :browser] begin
     import HTMX
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     function run_page(dir, name, body, marker)
         path = joinpath(dir, name)
         write(path, body)
-        output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+        output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
             --user-data-dir=$(joinpath(dir, "profile-" * name)) --window-size=1400,1000
             --virtual-time-budget=30000 --dump-dom $("file://" * path)`,
-            stderr=joinpath(dir, name * ".chrome.log")), String)
+            joinpath(dir, name * ".chrome.log"))
         result = match(Regex("<pre id=\"" * marker * "\">([^<]*)</pre>"), output)
         isnothing(result) && return nothing
         JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<", "&gt;" => ">", "&amp;" => "&"))

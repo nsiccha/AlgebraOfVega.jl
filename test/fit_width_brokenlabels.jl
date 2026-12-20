@@ -8,7 +8,7 @@ using TestItemRunner
 # phone (snag a-row-faceted-do-15a7d040). Now a broken category label is centred
 # on its tick, and bands too low for it grow until it has 4 px to spare beside
 # its neighbours. Where no label breaks (desktop widths) the plot keeps its height.
-@testitem "category labels broken onto two lines get taller bands" setup=[AoVFitWidthBrowser] tags=[:regression, :browser] begin
+@testitem "category labels broken onto two lines get taller bands" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
     regions = ["Grafschaft Bentheim-Emsland-Osnabrücker Land", "Ostfriesland", "Ostfriesische Inseln", "Nordseeküste",
         "Harz", "Lüneburger Heide", "Weserbergland", "Region Hannover", "Braunschweiger Land", "Oldenburger Münsterland",
         "Mittelweser", "Elbe-Weser-Dreieck", "Steinhuder Meer"]

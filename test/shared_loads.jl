@@ -5,7 +5,7 @@
 # shares the first load among every layer, figure and re-embed naming the
 # address, and hands each view its own copy of the parsed objects.
 
-@testitem "data addresses in the browser: one load per page, each view its own tuples" setup=[AoVBrowserServer] tags=[:regression, :browser, :geoshape, :by_url] begin
+@testitem "data addresses in the browser: one load per page, each view its own tuples" setup=[AoVChrome, AoVBrowserServer] tags=[:regression, :browser, :geoshape, :by_url] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -66,10 +66,10 @@
                 "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $(root * "/page.html")`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-shared-loads-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

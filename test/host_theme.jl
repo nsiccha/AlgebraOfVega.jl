@@ -170,7 +170,7 @@ and its rule rendered Vega-Lite's default black in both themes.
         Dict("type" => "rule", "style" => "aov-ink")
 end
 
-@testitem "host theme follows the page in the browser" setup=[AoVBrowserServer] tags=[:theme, :browser, :regression, :auto_remap, :incremental] begin
+@testitem "host theme follows the page in the browser" setup=[AoVChrome, AoVBrowserServer] tags=[:theme, :browser, :regression, :auto_remap, :incremental] begin
     using AlgebraOfVega, HTMXObjects, JSON
     using HTMX: h
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
@@ -344,10 +344,10 @@ end
                 write(joinpath(dir, "$source.html"), "<!doctype html><meta charset='utf-8'>" * style * head * body)
             end
             function run_page(url, source)
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                     --user-data-dir=$(joinpath(dir, "profile-$source")) --window-size=1200,1400
                     --virtual-time-budget=20000 --dump-dom $url`,
-                    stderr=joinpath(dir, "chrome-$source.log")), String)
+                    joinpath(dir, "chrome-$source.log"))
                 result = match(r"<pre id=\"aov-host-theme-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 isnothing(result) && return

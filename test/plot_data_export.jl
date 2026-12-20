@@ -4,7 +4,7 @@ using TestItemRunner
 # dataset that draws values, for a figure with or without facets. Before, a figure
 # without facets gave only its first layer's rows and omitted later layers.
 # Several datasets get a CSV entry each, and each click starts one download.
-@testitem "a figure's CSV and data preview in the browser" tags=[:caption, :browser] begin
+@testitem "a figure's CSV and data preview in the browser" setup=[AoVChrome] tags=[:caption, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
     Text = AlgebraOfVega.Makie.Text
@@ -124,10 +124,10 @@ using TestItemRunner
             cut = first(findlast("</body>", page))
             path = joinpath(dir, "export.html")
             write(path, page[1:prevind(page, cut)] * "<script>" * driver * "</script>" * page[cut:end])
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1000
                 --virtual-time-budget=20000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-plot-data-export-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

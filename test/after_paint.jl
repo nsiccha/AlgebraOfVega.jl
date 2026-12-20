@@ -16,7 +16,7 @@ using TestItemRunner
 # figure. It runs in both modes; the blocking page is the control that the same
 # checks hold where the runtime is parsed first. Red on base `ec71ce4`: both
 # after-paint pages draw no figure.
-@testitem "figures draw on an HTMXObjects page whose scripts run after the first paint" setup=[AoVBrowserServer] tags=[:regression, :browser] begin
+@testitem "figures draw on an HTMXObjects page whose scripts run after the first paint" setup=[AoVChrome, AoVBrowserServer] tags=[:regression, :browser] begin
     using AlgebraOfVega, HTMXObjects, JSON
     using HTMX: h, Raw
     # The mode this tests (HTMXObjects 0.1.258, `3aa86be`).
@@ -76,13 +76,18 @@ using TestItemRunner
             HTMXObjects.copy_vendorfiles(joinpath(dir, "assets", "vendor"); pages=collect(values(pages)))
             with_page_server(dir) do root
                 for name in sort(collect(keys(pages)))
-                    output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+                    output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                         --user-data-dir=$(joinpath(dir, "profile-$name")) --window-size=1200,1400
                         --virtual-time-budget=60000 --dump-dom $(root * "/$name.html")`,
-                        stderr=joinpath(dir, "chrome-$name.log")), String)
+                        joinpath(dir, "chrome-$name.log"))
                     result = match(r"<pre id=\"aov-after-paint-results\">([^<]+)</pre>", output)
                     @test !isnothing(result)
-                    isnothing(result) && continue
+                    if isnothing(result)
+                        # Seen once (19 Dec 2026, page "after-inline"), not reproduced. An
+                        # after-paint page names the runtime 5 times once its scripts ran, else 3.
+                        @info "Chrome printed no after-paint report" name bytes=sizeof(output) runtime_named=count(runtime, output) chrome_log=Text(read(joinpath(dir, "chrome-$name.log"), String))
+                        continue
+                    end
                     report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                         "&gt;" => ">", "&amp;" => "&"))
                     @test (name, report["checks"]) == (name, 19)

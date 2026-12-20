@@ -13,7 +13,7 @@ using TestItemRunner
 #   finalize leaves the actions menu's export links, each holding the view.
 #   `dispose` now swaps the drawing for a static copy and drops the menu.
 # One page per renderer × actions-menu case.
-@testitem "view retention in the browser: re-embeds and in-place disposal release views" tags=[:regression, :browser] begin
+@testitem "view retention in the browser: re-embeds and in-place disposal release views" setup=[AoVChrome] tags=[:regression, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -47,9 +47,9 @@ using TestItemRunner
                 # Normal time lets Blink release old layout fragments before
                 # counting views. The helper waits for the same driver result;
                 # it does not collect garbage or inspect any Vega objects.
-                output = read(pipeline(`$node $browser_driver $chrome
+                output = chrome_output(`$node $browser_driver $chrome
                     $(joinpath(dir, "page.html")) $(joinpath(dir, "profile"))`,
-                    stderr=joinpath(dir, "chrome.log")), String)
+                    joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"aov-view-retention-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

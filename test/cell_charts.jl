@@ -95,7 +95,7 @@ end
     @test occursin("bands=", msg(() -> cell_charts(data(draws) * mapping(:v, y=:g; layout=:site) * pointinterval())))
 end
 
-@testitem "cell charts in the browser: shared scales, drawn near the viewport, released" setup=[AoVCellFixtures] tags=[:cells, :browser, :regression] begin
+@testitem "cell charts in the browser: shared scales, drawn near the viewport, released" setup=[AoVChrome, AoVCellFixtures] tags=[:cells, :browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, HTMX, JSON
     import AlgebraOfGraphics
 
@@ -137,10 +137,10 @@ end
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(cell_html(p) for p in page) *
                 "<script>" * read(joinpath(@__DIR__, "cell_charts.js"), String) * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,1000
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"aov-cells-results\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)

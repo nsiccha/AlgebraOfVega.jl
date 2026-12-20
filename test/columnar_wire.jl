@@ -15,7 +15,7 @@ when JavaScript's double arithmetic reproduces every value exactly. The browser
 half checks that equivalence value by value (`Object.is`), and that streamed,
 replaced, windowed and embedded data reach live views unchanged.
 """
-@testitem "columnar wire round-trips rows exactly" tags=[:incremental, :browser, :regression] begin
+@testitem "columnar wire round-trips rows exactly" setup=[AoVChrome] tags=[:incremental, :browser, :regression] begin
     using AlgebraOfVega, Tables, JSON, FillArrays, Dates
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -148,10 +148,10 @@ replaced, windowed and embedded data reach live views unchanged.
             write(joinpath(dir, "test.html"), "<!doctype html><meta charset='utf-8'>" * runtime *
                 join(html(p) for p in page) *
                 "<script>window.AOV_FIXTURE=" * fixture * ";</script><script>" * driver * "</script>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,900
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "test.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-columnar-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

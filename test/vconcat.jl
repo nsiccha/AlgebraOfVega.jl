@@ -165,7 +165,7 @@ end
     @test md == plot_summary_md(st2) && !isempty(strip(md))
 end
 
-@testitem "vconcat in the browser: aligned panels, one readout, one x zoom" tags=[:vconcat, :browser] begin
+@testitem "vconcat in the browser: aligned panels, one readout, one x zoom" setup=[AoVChrome] tags=[:vconcat, :browser] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -229,10 +229,10 @@ end
             head = join(html(n) for n in vega_head(; source=:inline))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:900px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,800
                 --virtual-time-budget=20000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"aov-vconcat\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)
@@ -259,7 +259,7 @@ end
 # The zoom of each composition, driven in headless Chrome: a wheel over one
 # panel moves that panel's own axes only, and an axis the panels share moves
 # in every panel (snag `vconcat-panels-w-4a6f3581`, todo `04imxgm`).
-@testitem "vconcat in the browser: a panel's own axes zoom alone" tags=[:vconcat, :browser] begin
+@testitem "vconcat in the browser: a panel's own axes zoom alone" setup=[AoVChrome] tags=[:vconcat, :browser] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -342,10 +342,10 @@ end
             head = join(html(n) for n in vega_head(; source=:inline))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:900px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1000,1400
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             m = match(r"<pre id=\"aov-vconcat-zoom\">([^<]*)</pre>", output)
             @test !isnothing(m)
             if !isnothing(m)

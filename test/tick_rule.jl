@@ -157,7 +157,7 @@ end
 # The runtime, in a page: the pictures' ticks at their sizes; the originals'
 # rule on every number axis at several sizes; a count that follows a resize and
 # new rows; and the axes it leaves alone (test/tick_rule.js).
-@testitem "axes space their ticks like the hand-made pictures in the browser" setup=[AoVTickRuleCases, AoVFitWidthBrowser] tags=[:defaults, :browser] begin
+@testitem "axes space their ticks like the hand-made pictures in the browser" setup=[AoVChrome, AoVTickRuleCases, AoVFitWidthBrowser] tags=[:defaults, :browser] begin
     import Dates
     sized(name, w, h) = ("tr-" * name, vdraw(data((; x=collect(0.0:1:100), y=collect(0.0:1:100) .^ 2 ./ 100)) *
         mapping(:x, :y) * visual(Lines) * config(width=w, height=h); id="tr-" * name))

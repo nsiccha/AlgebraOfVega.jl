@@ -48,7 +48,7 @@ end
     end
 end
 
-@testitem "narrow faceted ribbon intervals use readable log ticks in both themes" setup=[AoVRibbonAxisSpacing] tags=[:ribbon, :browser, :regression] begin
+@testitem "narrow faceted ribbon intervals use readable log ticks in both themes" setup=[AoVChrome, AoVRibbonAxisSpacing] tags=[:ribbon, :browser, :regression] begin
     using HTMXObjects, JSON
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -67,10 +67,10 @@ end
             write(path, page)
             evidence = get(ENV, "AOV_RIBBON_AXIS_OUTPUT", "")
             isempty(evidence) || write(evidence, page)
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1400,1100
                 --virtual-time-budget=30000 --dump-dom $("file://" * path)`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-ribbon-axis-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)

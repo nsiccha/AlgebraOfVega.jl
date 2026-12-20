@@ -11,7 +11,7 @@ using TestItemRunner
 # captioned figure is one of those controls (snag `show-data-summar-598fd6ea`,
 # same reporter: HTMXObjects' disclosure look made it 43.19 px on a phone), so
 # the page carries HTMXObjects' `pico_bridge()` beside Pico, as an app's does.
-@testitem "touch targets: a coarse pointer gets 44 px controls and 14 px tooltips, a mouse the compact look" tags=[:regression, :browser, :touch, :caption] begin
+@testitem "touch targets: a coarse pointer gets 44 px controls and 14 px tooltips, a mouse the compact look" setup=[AoVChrome] tags=[:regression, :browser, :touch, :caption] begin
     using AlgebraOfVega, HTMXObjects, JSON
     import AlgebraOfGraphics
 
@@ -54,10 +54,10 @@ using TestItemRunner
                 write(joinpath(dir, "$name.html"), page[1:prevind(page, cut)] *
                     "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script><script>" * driver * "</script>" *
                     page[cut:end])
-                output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu $flags
+                output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu $flags
                     --user-data-dir=$(joinpath(dir, "profile-$name")) --window-size=1200,1600
                     --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "$name.html"))`,
-                    stderr=joinpath(dir, "$name.log")), String)
+                    joinpath(dir, "$name.log"))
                 result = match(r"<pre id=\"aov-touch-targets-results\">([^<]*)</pre>", output)
                 @test !isnothing(result)
                 if !isnothing(result)

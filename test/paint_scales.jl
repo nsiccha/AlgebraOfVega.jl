@@ -104,7 +104,7 @@ end
     end
 end
 
-@testitem "Seam strokes paint on their fill's scale in the browser, also once the runtime renames it" setup=[AoVPaintScaleFixtures] tags=[:regression, :browser] begin
+@testitem "Seam strokes paint on their fill's scale in the browser, also once the runtime renames it" setup=[AoVChrome, AoVPaintScaleFixtures] tags=[:regression, :browser] begin
     using HTMX
     html(x) = sprint(show, MIME"text/html"(), x)
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -124,10 +124,10 @@ end
             plots = join(html(vdraw(figures[id]; id)) for id in keys(figures))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
                 "<script>window.AOV_CELLS=" * string(length(cells)) * "</script><script>" * driver * "</script></body>")
-            output = read(pipeline(`$chrome --headless=new --no-sandbox --disable-gpu
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
                 --user-data-dir=$(joinpath(dir, "profile")) --window-size=1200,2000
                 --virtual-time-budget=30000 --dump-dom $("file://" * joinpath(dir, "page.html"))`,
-                stderr=joinpath(dir, "chrome.log")), String)
+                joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-paint-scales-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
             if !isnothing(result)
