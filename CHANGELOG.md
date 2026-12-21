@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.186
+
+- Carry selected dropdown and radio values between offline reports with
+  `config(share_params=(; scope="review", names=[:viewMode], links=["B.html"]))`.
+  Only links to the listed pages carry the choices. Each destination checks
+  the values against its own options. Other controls keep their own defaults.
+
 ## 0.2.185
 
 - Resizing a plot or switching the page theme keeps the reader's choices in

@@ -26,9 +26,54 @@ and day after the redraw. Arrow keys keep working in the focused control.
 This applies to top-level Vega-Lite variable parameters in `config(params=…)`
 with an input binding (`bind.input`) and a scalar value, including controls
 placed outside the plot with `bind.element`. It also applies when a viewport
-plot scrolls back into view. A page reload or a fresh embed uses the supplied
+plot scrolls back into view. By default a reload or fresh embed uses the supplied
 defaults, even if the plot id is reused. Selections and zoom have separate
 reset rules.
+
+### Carry a view between reports
+
+Suppose `A.html` and `B.html` both offer a choice of two series. To keep the
+same series when a reader follows a link, give both plots the same `scope`
+and list the parameters to share. Each page names its outgoing destinations.
+
+```@example output
+using AlgebraOfVega
+using HTMX: h
+
+function report(id, destination)
+    rows = (x=[1, 2, 1, 2], y=[1, 3, 4, 2], mode=["fitted", "fitted", "paths", "paths"])
+    mode = Dict("name" => "viewMode", "value" => "fitted",
+                "bind" => Dict("input" => "select", "options" => ["fitted", "paths"]))
+    spec = data(rows) * mapping(:x, :y) * visual(Lines) * config(
+        params=[mode], transform=[Dict("filter" => "datum.mode == viewMode")],
+        share_params=(; scope="review", names=[:viewMode], links=[destination]))
+    page = h.div(h.a("Other report"; href=destination), vdraw(spec; id))
+    to_html(page; source=:inline)
+end
+
+mktempdir() do dir # hide
+cd(dir) do # hide
+write("A.html", report("overview", "B.html"))
+write("B.html", report("detail", "A.html"))
+nothing # hide
+end # hide
+end # hide
+```
+
+Open `A.html` offline and choose **paths**. This updates the **Other report**
+link. Following it or copying it opens B with **paths** selected
+and drawn. Opening plain `B.html` starts with **fitted**. A slider on B
+always starts at B's own value.
+
+- Use relative page paths in `links`, omitting the query and fragment.
+  Existing query values and fragments stay on the links. Use `links=[]`
+  on a page that only receives choices.
+- Share top-level dropdown or radio variables with a default from their
+  list of string, boolean or finite numeric options. Each destination checks
+  the value and its type. Missing, invalid or repeated values use its default.
+- The values are visible in the link address. Use a distinct scope for each
+  report family and one source per scope and parameter on a page. The current
+  page address stays unchanged.
 
 ### Long, scrolling reports
 

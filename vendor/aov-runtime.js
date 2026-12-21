@@ -3145,6 +3145,71 @@ window.AoV = window.AoV || {
         });
     },
 
+    // A report opts in at both ends. Values travel as JSON scalars so a
+    // string such as "1" never selects the numeric option 1. Only seed a
+    // fresh embed: a subsequent redraw uses the reader's more recent inputs.
+    _sharedKey: function(share, name) {
+        return 'aov.' + share.scope + '.' + name;
+    },
+    _sharedInputs: function(spec) {
+        var share = spec._aov && spec._aov.shareParams;
+        if (!share) return;
+        var self = this, query = new URLSearchParams(location.search), inputs = Object.create(null);
+        spec.params.forEach(function(p) {
+            if (!share.names.includes(p.name)) return;
+            var values = query.getAll(self._sharedKey(share, p.name));
+            if (values.length !== 1) return;
+            var value;
+            try { value = JSON.parse(values[0]); } catch (e) { return; }
+            if (p.bind.options.includes(value)) inputs[p.name] = value;
+        });
+        return inputs;
+    },
+    // Update the actual link, including for copy and open-in-new-tab. Match
+    // the resolved local page, retaining the author's relative path, other
+    // query fields and fragment. Disposal removes this plot's keys only.
+    _writeSharedLinks: function(share, values) {
+        var self = this, pages = new Set();
+        share.links.forEach(function(path) {
+            var page = new URL(path, document.baseURI);
+            if (page.protocol === location.protocol && page.host === location.host &&
+                /^(file|https?):$/.test(page.protocol)) pages.add(page.pathname);
+        });
+        if (!pages.size) return;
+        document.querySelectorAll('a[href]:not([download])').forEach(function(a) {
+            if (a.protocol !== location.protocol || a.host !== location.host || !pages.has(a.pathname)) return;
+            var url = new URL(a.href);
+            share.names.forEach(function(name) {
+                var key = self._sharedKey(share, name);
+                if (values) url.searchParams.set(key, JSON.stringify(values[name]));
+                else url.searchParams.delete(key);
+            });
+            var path = a.getAttribute('href').split(/[?#]/)[0];
+            a.setAttribute('href', path + url.search + url.hash);
+        });
+    },
+    _shareBoundInputs: function(id, cur) {
+        var self = this, share = cur.spec._aov && cur.spec._aov.shareParams;
+        if (!share || !share.links.length) return;
+        // Even a viewport plot can forward a choice before its first draw.
+        var values = Object.create(null);
+        cur.spec.params.forEach(function(p) {
+            if (share.names.includes(p.name))
+                values[p.name] = cur.inputs[p.name] === undefined ? p.value : cur.inputs[p.name];
+        });
+        self._writeSharedLinks(share, values);
+        cur.unshare = function() { self._writeSharedLinks(share); };
+        cur.watchShared = function(view) {
+            share.names.forEach(function(name) {
+                view.addSignalListener(name, function(n, value) {
+                    if (self.views[id] !== view || self._cur[id] !== cur) return;
+                    values[n] = value;
+                    self._writeSharedLinks(share, values);
+                });
+            });
+        };
+    },
+
     // Keep scalar Vega-Lite inputs for this spec only. Selection stores and
     // zoom have their own viewport policy. Don't capture rows or layout.
     _saveBoundInputs: function(cur, view) {
@@ -3312,7 +3377,8 @@ window.AoV = window.AoV || {
         self._origSpecs[id] = origSpec;
         // Held by reference so an in-place data swap (updateSpec) reaches
         // the resize/fit re-embeds this embed schedules.
-        var cur = self._cur[id] = {spec: origSpec};
+        if (self._cur[id] && self._cur[id].unshare) self._cur[id].unshare();
+        var cur = self._cur[id] = {spec: origSpec, inputs: self._sharedInputs(origSpec)};
         // A linked plot that appears while its group shows a key (a fragment
         // swapped in under a hovered table row) shows it too.
         if (!sameEl) self._joinLinkState(id);
@@ -3456,6 +3522,7 @@ window.AoV = window.AoV || {
                 self._mapZoom(id, view, result.vgSpec);
                 self._frameSync(id, view);
                 self._selectEmbedded(id, view);
+                if (cur.watchShared) cur.watchShared(view);
                 self._restoreInputFocus(focus);
                 // Run anything queued before the view was ready (e.g. appendData)
                 var pending = self._pending[id] || [];
@@ -3504,6 +3571,7 @@ window.AoV = window.AoV || {
         // resize observer starts from the width that render is sized for.
         return self._afterParse(function() {
             if (self._embedTok[id] !== tok) return;
+            self._shareBoundInputs(id, cur);
             slot = self._watchViewport(id, el);
             // Registration settles the embed promise for a deferred figure.
             // Signal handlers are stored until its first view arrives.
@@ -4582,6 +4650,7 @@ window.AoV = window.AoV || {
     // resolves.
     dispose: function(id) {
         var self = this, el = self._els[id], waiting = self._adopting[id], queued = self._pending[id];
+        if (self._cur[id] && self._cur[id].unshare) self._cur[id].unshare();
         if (self._viewports[id]) self._viewportObserver.unobserve(self._viewports[id].area);
         self._stopDrawing(id);
         self._perPlotState.forEach(function(k) { if (self[k]) delete self[k][id]; });

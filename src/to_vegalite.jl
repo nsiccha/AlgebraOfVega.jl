@@ -3722,6 +3722,7 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
     selgroup_opts = nothing
     frame_opts = nothing
     link_opts = nothing
+    share_opts = nothing
     col_yscales = nothing
     if !isnothing(v.config)
         props = v.config.properties
@@ -3795,6 +3796,8 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
             elseif sk == "link"
                 # Runtime metadata only (`_apply_link!`)
                 link_opts = val
+            elseif sk == "share_params"
+                share_opts = val
             elseif sk == "readout"
                 # Runtime metadata only: the readout's on/off (src/link.jl)
                 get!(spec, "_aov", Dict{String,Any}())["readout"] = val
@@ -3843,6 +3846,7 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
             "config(select=(; field=:$(selgroup_opts.field), …)) and config(frame=…) both choose which rows a figure draws; give the figure one of them."))
         _apply_select_group!(spec, v.drawable, selgroup_opts)
     end
+    isnothing(share_opts) || _apply_share_params!(spec, share_opts)
     spec
 end
 
