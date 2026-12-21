@@ -90,6 +90,55 @@ function _link_temporal(drawable, key::String)
     nothing
 end
 
+# --- Bound inputs carried by links between reports ---
+
+function _share_params_options(nt)
+    nt isa NamedTuple && issetequal(keys(nt), (:scope, :names, :links)) || throw(ArgumentError(
+        "config(share_params=…) needs a scope, parameter names and local destinations, " *
+        "e.g. `(; scope=\"review\", names=[:viewMode], links=[\"B.html\"])`."))
+    nt.scope isa AbstractString && !isempty(strip(nt.scope)) || throw(ArgumentError(
+        "config(share_params=…) needs a non-empty report family name in `scope`."))
+    nt.names isa AbstractVector && !isempty(nt.names) &&
+        all(n -> n isa Union{Symbol,AbstractString} && _vl_identifier(string(n)), nt.names) &&
+        allunique(string.(nt.names)) || throw(ArgumentError(
+        "config(share_params=…): list distinct Vega-Lite variable names, e.g. `names=[:viewMode]`."))
+    nt.links isa AbstractVector && all(nt.links) do path
+        path isa AbstractString && !isempty(path) && strip(path) == path &&
+            !occursin(r"^/|^[a-zA-Z][a-zA-Z0-9+.\-]*:|[\\?#\x00-\x1f]", path)
+    end || throw(ArgumentError(
+        "config(share_params=…): list relative page paths without a query or fragment in `links`."))
+    (; scope=String(nt.scope), names=string.(nt.names), links=String.(nt.links))
+end
+
+_share_scalar(x) = x isa Union{AbstractString,Bool} ||
+    (x isa Union{Integer,AbstractFloat} && isfinite(x))
+
+# Check the finished spec so the declaration can be composed separately
+# from the params it names. The destination's bind remains the sole list
+# of permitted values. No reader state belongs in the authored spec.
+function _apply_share_params!(spec, opts)
+    params = get(spec, "params", nothing)
+    params isa AbstractVector || throw(ArgumentError(
+        "config(share_params=…) needs top-level variables in `params`."))
+    for name in opts.names
+        what = "config(share_params=…): `$name`"
+        found = filter(p -> p isa AbstractDict && isequal(get(p, "name", nothing), name), params)
+        length(found) == 1 || throw(ArgumentError("$what must occur once in `params`."))
+        p = only(found)
+        bind = get(p, "bind", nothing)
+        !haskey(p, "select") && !haskey(p, "expr") && bind isa AbstractDict &&
+            get(bind, "input", nothing) in ("select", "radio") || throw(ArgumentError(
+            "$what must be a variable bound to a dropdown or radio buttons."))
+        options = get(bind, "options", nothing)
+        options isa AbstractVector && !isempty(options) && all(_share_scalar, options) ||
+            throw(ArgumentError("$what needs a list of string, boolean or finite numeric options."))
+        value = get(p, "value", nothing)
+        _share_scalar(value) && any(x -> (x isa Bool) == (value isa Bool) && x == value, options) ||
+            throw(ArgumentError("$what needs an initial `value` from its options."))
+    end
+    get!(spec, "_aov", Dict{String,Any}())["shareParams"] = _owned_copy(opts)
+end
+
 # --- Following a click selection: config(select=(; field, group, initial)) ---
 #
 # A figure that follows link group `group` draws only the rows whose `field`

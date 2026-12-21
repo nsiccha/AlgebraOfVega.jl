@@ -237,6 +237,9 @@ rotation `xticklabelrotation`/`yticklabelrotation`, in radians as in Makie); and
 `to_vegalite`.
 
 `params`, `transform`, and other Vega-Lite properties provide an escape hatch.
+With `vdraw`, `share_params=(; scope="review", names=[:viewMode], links=["B.html"])`
+carries the listed dropdown or radio values on links to those pages. The
+destination opts in with the same scope and names and its own outgoing links.
 `description` is the plot's accessible name in the browser, which a screen
 reader announces; a captioned figure (`with_plot_caption`) gives its plot one
 from the caption unless the spec sets it. `select` adds filter controls (`select=:field`), or follows a link group's click
@@ -261,6 +264,7 @@ function config(; kwargs...)
     haskey(props, :transform) && (props[:transform] = _transform_list(props[:transform]))
     haskey(props, :frame) && (props[:frame] = _frame_options(props[:frame]))
     haskey(props, :link) && (props[:link] = _link_options(props[:link]))
+    haskey(props, :share_params) && (props[:share_params] = _share_params_options(props[:share_params]))
     haskey(props, :select) && (props[:select] = _select_option(props[:select]))
     haskey(props, :readout) && (props[:readout] = _readout_option(props[:readout]))
     haskey(props, :legend_zoom) && (props[:legend_zoom] = _legend_zoom_option(props[:legend_zoom]))
