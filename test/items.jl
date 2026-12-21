@@ -2505,13 +2505,15 @@ clipboard copy, and the no-toggle `🔗` summary button.
 end
 
 """
-Offline degradation is silent, never a throw: `signalToHtmx` no-ops without
-HTMX, and picker URL persistence survives a `file://` page where
-`history.replaceState` may be unavailable.
+Offline degradation never throws: `signalToHtmx` sends nothing without HTMX
+(and says so under the plot, `_serverNote`; browser check in
+test/server_note.jl), and picker URL persistence survives a `file://` page
+where `history.replaceState` may be unavailable.
 """
-@testitem "standalone runtime degrades silently" setup=[AoVTestImports] tags=[:standalone, :regression] begin
+@testitem "standalone runtime degrades without throwing" setup=[AoVTestImports] tags=[:standalone, :regression] begin
     rt = sprint(show, MIME"text/html"(), vega_runtime())
     @test occursin("typeof htmx === 'undefined'", rt)
+    @test occursin("_serverNote", rt)
     @test occursin("downloadPlotHtml", rt)
 
     picker = sprint(show, MIME"text/html"(),

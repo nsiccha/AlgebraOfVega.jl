@@ -6,7 +6,7 @@ caption row's download menu and buttons and its Share button, the "Show data" pr
 summary table, the channel picker's labels, a frame player's play/pause button
 (`config(frame=…)`), a coloured ribbon's "Ribbons | Intervals" switch
 (`lineribbon(...; intervals=…)`), the accessible name of a plot or data table
-that scrolls in its frame, the pager of a data table longer than 1,000 rows, a zoomed map's reset button, and standalone HTML exports. Build one with [`plot_texts`](@ref) and
+that scrolls in its frame, the pager of a data table longer than 1,000 rows, a zoomed map's reset button, the line under a `signals=`-wired plot on a page with no server, and standalone HTML exports. Build one with [`plot_texts`](@ref) and
 pass it as `texts=` to `with_plot_caption`, `to_html`, [`auto_remap_node`](@ref),
 [`mapping_controls`](@ref), `caption_share_button`, `with_caption_share` or
 `summary_share_button`.
@@ -66,6 +66,7 @@ struct PlotTexts
     table_csv::String       # the same line's addition when the figure has a CSV download, `{csv}` its button's words
     reset_zoom::String      # the button over a zoomed or moved map that brings back its fitted view
     select_hint::String     # a figure that follows a click selection (`config(select=(; …))`) while nothing is selected
+    no_server::String       # under a `signals=`-wired plot on a page with no server (a saved card): a selection updates nothing else
     untitled::String        # title of a standalone HTML page without a caption title
     lang::String            # `lang` of a standalone HTML page
 end
@@ -122,6 +123,7 @@ const _PLOT_TEXT_LOCALES = (
         table_csv = "{csv} holds every row.",
         reset_zoom = "Reset zoom",
         select_hint = "Click an item to show it here",
+        no_server = "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.",
         untitled = "AoV plot",
         lang = "en",
     ),
@@ -172,6 +174,7 @@ const _PLOT_TEXT_LOCALES = (
         table_csv = "{csv} enthält jede Zeile.",
         reset_zoom = "Zoom zurücksetzen",
         select_hint = "Ein Element anklicken, um es hier zu zeigen",
+        no_server = "In der laufenden Anwendung aktualisiert eine Auswahl in dieser Grafik die Seite über ihren Server. Diese Seite hat keinen Server: Eine Auswahl ändert hier nur die Grafik.",
         untitled = "AoV-Grafik",
         lang = "de",
     ),
@@ -214,11 +217,11 @@ _plot_text(texts::PlotTexts, name::Symbol; values...) =
     replace(getfield(texts, name), r"\{([A-Za-z_]+)\}" => m -> string(values[Symbol(m[2:end-1])]))
 
 # The texts the browser runtime writes itself (preview contents, a long table's
-# pager, the frame player, the ribbon switch, a scroll frame's name, a map's reset button, a selection follower's hint, the HTML export). LOCKSTEP: `_TEXTS_EN` in `vendor/aov-runtime.js` holds their
+# pager, the frame player, the ribbon switch, a scroll frame's name, a map's reset button, a selection follower's hint, the no-server line under a `signals=`-wired plot, the HTML export). LOCKSTEP: `_TEXTS_EN` in `vendor/aov-runtime.js` holds their
 # English values; `test/plot_texts.jl` pins the two together.
 const _RUNTIME_TEXT_NAMES = (:no_data, :no_summary, :render_error, :median, :mean, :interval, :value, :untitled, :lang, :play, :pause,
     :ribbons, :intervals, :ribbon_view, :overlap, :overlap_auto, :show_intervals, :scrollable, :scrollable_table, :reset_zoom,
-    :select_hint, :table_rows, :table_pages, :previous_page, :next_page, :table_page, :table_sorts_all, :table_csv)
+    :select_hint, :no_server, :table_rows, :table_pages, :previous_page, :next_page, :table_page, :table_sorts_all, :table_csv)
 
 _runtime_texts_json(texts::PlotTexts) =
     _vl_json(NamedTuple{_RUNTIME_TEXT_NAMES}(getfield.(Ref(texts), _RUNTIME_TEXT_NAMES)))
