@@ -3939,21 +3939,12 @@ window.AoV = window.AoV || {
         if (this._uaFont === undefined) this._uaFont = computed('fontFamily', 'initial');
         return cs.fontFamily && cs.fontFamily !== this._uaFont ? cs.fontFamily : null;
     },
-    // A plot in a captioned figure (`with_plot_caption`) keeps below its
-    // drawing's lowest text only the room that text's letters need. Vega
-    // leaves 5 px of padding inside the drawing on every side; below a
-    // captioned plot the figure's own spacing follows (its margin, its data
-    // preview, its frame controls), and the 5 px left the plot 3 px further
-    // from the next heading than the hand-made pictures it replaces (snag
-    // captioned-chart-f437c1ac, decision 0eyygsl). The bottom padding is how
-    // far the page font's letters reach below Vega's text box (_textOverhang),
-    // over every font and text size the plot uses, plus 1 px for edge
-    // smoothing: 2 px for 12 px titles in a common sans-serif. The top and
-    // the sides keep Vega's 5 px: the heading above already stands as far
-    // from the plot as in the pictures. A spec, its config or the embed
-    // config that states `padding` keeps it, and a browser that cannot
-    // measure text keeps Vega's 5 px. Uncaptioned plots, `vsave` files and
-    // report images are drawn as before.
+    // A captioned figure has its own spacing below the drawing. Trim Vega's
+    // bottom padding to the largest letter overhang across the plot's fonts
+    // and sizes plus one clear row. Measuring by font keeps matching figures
+    // aligned even when only one title has descenders. Keep the top and sides
+    // at 5 px, respect explicit padding and leave Vega's defaults in place
+    // when the browser cannot measure text.
     _CAPTION_PAD: 5,
     _captionedPadding: function(el, spec, opts) {
         if (!el || typeof el.closest !== 'function' || !el.closest('figure.captioned')) return;
@@ -4005,8 +3996,9 @@ window.AoV = window.AoV || {
     // (regular or bold) reach below Vega's box for that text, 0 when the box
     // holds them; null when this browser cannot measure text. Vega's box for
     // a line of text ends h − round(0.8·h) below its baseline
-    // (vega-scenegraph's text bounds); its letters end where the font's
-    // descenders and brackets do.
+    // (vega-scenegraph's text bounds). Vega translates axes by half a pixel.
+    // When the canvas rounds the baseline down the page, the letters use
+    // that much more room. Include it before rounding the overhang up.
     _OVERHANG_TEXT: 'gjpqy()[]{}|',
     _textOverhang: function(font, h) {
         var ctx = this._measureCtx;
@@ -4023,7 +4015,7 @@ window.AoV = window.AoV || {
             ctx.font = weight + h + 'px ' + font;
             var below = ctx.measureText(this._OVERHANG_TEXT).actualBoundingBoxDescent;
             if (typeof below !== 'number' || !isFinite(below)) return null;
-            over = Math.max(over, Math.ceil(below - box));
+            over = Math.max(over, Math.ceil(below + 0.5 - box));
         }
         return over;
     },

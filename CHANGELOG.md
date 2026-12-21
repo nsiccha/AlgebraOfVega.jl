@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.185
+
+- Captioned browser plots leave a clear row below letters such as `y` in
+  the x-axis title. The bottom padding now accounts for Vega's half-pixel
+  axis offset. Matching plots keep the same height when the title wording
+  changes. Explicit padding and uncaptioned plots are unchanged.
+
 ## 0.2.184
 
 - Swipe sideways over a wide plot to scroll to the legend and back. On plots
