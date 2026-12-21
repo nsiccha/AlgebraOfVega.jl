@@ -476,10 +476,13 @@ picker figure as `vsave(spec, path; auto_remap)` writes it. The channel picker
 is left out of a report's markdown, and of every markdown view when
 `static_image` names an image.
 
+Use `mount=:viewport` for long reports, as in `to_node`. The caption and
+controls stay in the document while a distant drawing is released.
 Remaining `kwargs` are forwarded to the `plot_node` method.
 """
 function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::CaptionSpec;
                             plot_id::AbstractString,
+                            mount=:eager,
                             auto_remap=nothing,
                             summary_table=:auto,
                             summary_ci=:outer,
@@ -490,10 +493,10 @@ function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::
     plot_id_s = _sanitize_id(plot_id)
 
     controls, plot_node = if isnothing(auto_remap)
-        nothing, to_node(spec; id=plot_id_s)
+        nothing, to_node(spec; id=plot_id_s, mount)
     else
         remap_kw = something(_as_nt_or_nothing(auto_remap), (;))
-        _auto_remap_parts(plot_id_s, spec; texts, remap_kw...)
+        _auto_remap_parts(plot_id_s, spec; texts, remap_kw..., mount)
     end
 
     resolved_summary = if summary_table === :auto

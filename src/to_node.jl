@@ -495,7 +495,7 @@ _sig_get(sig::NamedTuple, key::Symbol, default) = get(sig, key, default)
 _sig_get(sig, key::Symbol, default) = get(sig, string(key), default)
 
 """
-    to_node(spec; id, width, height, actions, signals)
+    to_node(spec; id, width, height, actions, signals, fit_width, mount=:eager)
 
 Return an embeddable plot node. `id` gives the plot a stable browser identity;
 `width` and `height` override dimensions; `actions` controls export actions.
@@ -506,6 +506,11 @@ to `url` with HTMX and swaps the answer into `target`. On a page with no HTMX
 the plot says that a selection there changes only the plot. `fit_width` enables
 fitting to the available container width. Include `vega_head()` in the host.
 
+For long scrolling reports, `mount=:viewport` reserves space and draws the
+figure only near the viewport. Give each figure a distinct `id`. Scrolling
+far away releases its Vega view and drawing. Returning restores zoom and
+selections. The default `mount=:eager` draws every figure on page load.
+
 A layer drawn from HTMXObjects' `bound(p; columns)` (a property an `@htmx`
 `semantic_app` page computes in the browser) marks the node, so the page
 redraws the plot from the columns the browser computes, with no request, and a
@@ -514,15 +519,16 @@ Julia (an interval or ribbon summary, a faceted `density()`, a faceted figure
 whose layers draw different tables, the channel picker's combined columns) is
 refused with an `ArgumentError`: refresh it with [`update_spec`](@ref).
 """
-to_node(spec; id=nothing, width=nothing, height=nothing, actions=false, signals=nothing, fit_width=true) =
+to_node(spec; id=nothing, width=nothing, height=nothing, actions=false, signals=nothing, fit_width=true, mount=:eager) =
     _to_node(spec, _report_lowering(spec, width, height), _bound_tables(spec);
-        id, width, height, actions, signals, fit_width)
+        id, width, height, actions, signals, fit_width, mount)
 
 # `to_node` with the figure a report draws for it (`_FigureSource`), for a spec
 # whose layers draw the bound tables `bound_tables` (the picker lowers its
 # figure first and passes the lowered dict with them).
 function _to_node(spec, source::_FigureSource, bound_tables=_bound_tables(spec); id=nothing, width=nothing,
-        height=nothing, actions=false, signals=nothing, fit_width=true)
+        height=nothing, actions=false, signals=nothing, fit_width=true, mount=:eager)
+    mount in (:eager, :viewport) || throw(ArgumentError("mount must be :eager or :viewport"))
     vl = _embed_spec(spec; width, height, fit_width)
     # Rows a page computes in the browser (`bound_columns.jl`): the area that
     # holds the plot and its embed script carries the binding, so a static
@@ -533,6 +539,12 @@ function _to_node(spec, source::_FigureSource, bound_tables=_bound_tables(spec);
     id = _sanitize_id(something(id, "vega-" * string(abs(hash(isnothing(bound) ? json : bound.key)), base=16)))
     area = isnothing(bound) ? (; class="aov-plot-area") :
         (; class="aov-plot-area", data_aov_bound_for=id, _bound_attrs(first(bound.bindings)...)...)
+    if mount === :viewport
+        # Reserve the drawing before the runtime loads, including on an
+        # after-paint page. Controls and captions occupy their own space.
+        estimate = max(1, ceil(Int, plot_size(vl).height))
+        area = (; area..., data_aov_viewport=id, style="min-height: $(estimate)px")
+    end
     # A plot that draws several bound tables carries the first binding on its
     # area and each further one on an empty marker inside it. The page raises
     # its event on that marker, which names the plot too (the runtime's

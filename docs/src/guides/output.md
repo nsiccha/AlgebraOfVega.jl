@@ -16,6 +16,36 @@ DocsPlots.figure(plot, "output"; caption="The browser node draws the three obser
 
 `vdraw` and `to_node` return HTML nodes. A notebook or web application displays them; terminal printing is not a graphical display. A host page includes `vega_head()` once to load the plotting libraries and the AoV runtime. The runtime handles page themes and browser interactions.
 
+### Long, scrolling reports
+
+Use `mount=:viewport` to draw just the figures near the reader. Include
+`vega_head(; source=:inline)` once in the page head for an offline report.
+Give every figure a different id, even when two figures use the same data.
+
+```@example output
+plots = [vdraw(plot; id="reading-$i", mount=:viewport) for i in 1:63];
+nothing # hide
+```
+
+With HTMXObjects, pass the same option to a captioned figure.
+
+```@example output
+import HTMXObjects
+figure = with_plot_caption(plot, "Temperature over time"; plot_id="temperature", mount=:viewport);
+nothing # hide
+```
+
+The page reserves an estimated height for each drawing. A hidden section
+waits until it opens and comes near the viewport. After the first draw,
+scrolling far away releases the Vega view and drawing while keeping their
+measured space, caption and controls. Scrolling back restores zoom, legend
+selections and interval visibility at the current width and theme.
+Double-click to reset the zoom to the original axes.
+
+The page still includes each figure's data. For whole-page printing or code
+that needs every view at once, keep the default `mount=:eager`. Browsers
+without `IntersectionObserver` draw all figures eagerly.
+
 ## Documents
 
 A standalone document can contain the libraries it needs. This example adds
