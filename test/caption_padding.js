@@ -13,14 +13,24 @@
         throw new Error(id + ': embed did not complete');
     }
     const canvasOf = id => document.querySelector('#' + id + ' canvas.marks');
-    // The canvas rows with any paint, from the top.
-    const inkRows = canvas => {
-        const w = canvas.width, h = canvas.height;
-        const px = canvas.getContext('2d').getImageData(0, 0, w, h).data, rows = [];
-        for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) if (px[4 * (y * w + x) + 3] > 0) { rows.push(y); break; }
+    const checkInk = id => {
+        const c = canvasOf(id), b = canvasOf(id + '-bare');
+        check(c.width === b.width, id + ': same width: ' + c.width + ' vs ' + b.width);
+        // Reading to the reference height returns transparent pixels beyond
+        // the shorter canvas. A single missing antialiased pixel must fail.
+        const pixels = canvas => canvas.getContext('2d').getImageData(0, 0, b.width, b.height).data;
+        const px = pixels(c), ref = pixels(b);
+        check(px.every((v, i) => v === ref[i]), id + ': ink differs from the 5 px reference');
+        let last = -1, painted = 0;
+        for (let y = 0; y < c.height; y++) {
+            for (let x = 0; x < c.width; x++) {
+                if (px[4 * (y * c.width + x) + 3]) { last = y; painted++; break; }
+            }
         }
-        return rows;
+        check(painted > 20, id + ': the plot is painted: ' + painted + ' rows');
+        const blank = c.height - 1 - last;
+        // The font can need more space than the letters in this title.
+        check(blank >= 1 && blank <= 3, id + ': blank rows below: ' + blank);
     };
     // A system font is installed when text in it is not as wide as in the fallback.
     const installed = family => {
@@ -34,7 +44,8 @@
     };
     const sides = (p, n) => p.top === n && p.left === n && p.right === n;
     const pads = {};
-    const pairs = ['cp-page', 'cp-serif', 'cp-lm', 'cp-lato', 'cp-big'];
+    const intervals = ['cp-day', 'cp-if'];
+    const pairs = ['cp-page', 'cp-serif', 'cp-lm', 'cp-lato', 'cp-big', ...intervals];
 
     try {
         for (const id of pairs) { await ready(id); await ready(id + '-bare'); }
@@ -47,17 +58,10 @@
             check(sides(p, 5), id + ': the top and the sides stay 5 px: ' + JSON.stringify(p));
             check(p.bottom >= 1 && p.bottom < 5, id + ': bottom padding ' + p.bottom);
             const c = canvasOf(id), b = canvasOf(id + '-bare');
-            check(c.width === b.width, id + ': same width: ' + c.width + ' vs ' + b.width);
             check(b.height - c.height === 5 - p.bottom, id + ': only the padding goes: ' + c.height + ' vs ' + b.height);
-            const cr = inkRows(c), br = inkRows(b);
-            check(cr.length > 20, id + ': the plot is painted: ' + cr.length + ' rows');
-            // Nothing cut: every painted row of the 5 px drawing is painted here.
-            check(JSON.stringify(cr) === JSON.stringify(br), id + ': the same rows are painted: ' +
-                JSON.stringify(cr.slice(-6)) + ' vs ' + JSON.stringify(br.slice(-6)));
-            // What goes is blank rows under the x title: at most two stay.
-            const blank = c.height - 1 - cr[cr.length - 1], blankBare = b.height - 1 - br[br.length - 1];
-            check(blank <= 2 && blank < blankBare, id + ': blank rows below: ' + blank + ' (5 px: ' + blankBare + ')');
+            checkInk(id);
         }
+        check(canvasOf('cp-day').height === canvasOf('cp-if').height, 'interval height depends on title wording');
         // The room follows the font: Lato's letters fit Vega's text box,
         // DejaVu Serif's and Latin Modern's reach further below it.
         if (installed('Lato') && installed('DejaVu Serif'))
@@ -86,6 +90,12 @@
         check(AoV._darkPage(AoV._els['cp-page']), 'the page is dark');
         const dark = AoV.views['cp-page'].padding();
         check(sides(dark, 5) && dark.bottom === pads['cp-page'], 'the re-embed keeps the padding: ' + JSON.stringify(dark));
+        for (const id of intervals) {
+            await ready(id);
+            await ready(id + '-bare');
+            check(AoV.views[id].padding().bottom === pads[id], id + ': dark theme changed the padding');
+            checkInk(id);
+        }
         const url = await AoV.plotImageURL('cp-page', 'png', {scale: 1});
         const img = new Image();
         await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
