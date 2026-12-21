@@ -16,6 +16,20 @@ DocsPlots.figure(plot, "output"; caption="The browser node draws the three obser
 
 `vdraw` and `to_node` return HTML nodes. A notebook or web application displays them; terminal printing is not a graphical display. A host page includes `vega_head()` once to load the plotting libraries and the AoV runtime. The runtime handles page themes and browser interactions.
 
+### Input controls
+
+When a plot resizes or the page changes theme, the controls and the marks
+they filter keep the reader's choices. For example, a reader who picks a
+mode with radio buttons and moves a slider to day 45 still sees that mode
+and day after the redraw. Arrow keys keep working in the focused control.
+
+This applies to top-level Vega-Lite variable parameters in `config(params=…)`
+with an input binding (`bind.input`) and a scalar value, including controls
+placed outside the plot with `bind.element`. It also applies when a viewport
+plot scrolls back into view. A page reload or a fresh embed uses the supplied
+defaults, even if the plot id is reused. Selections and zoom have separate
+reset rules.
+
 ### Long, scrolling reports
 
 Use `mount=:viewport` to draw just the figures near the reader. Include

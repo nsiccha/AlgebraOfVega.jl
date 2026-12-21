@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.185
+
+- Resizing a plot or switching the page theme keeps the reader's choices in
+  scalar Vega-Lite input controls and the marks they filter. A focused slider
+  or radio button stays usable from the keyboard. Viewport plots also restore
+  the values on return. A fresh embed starts from its own defaults.
+
 ## 0.2.184
 
 - Swipe sideways over a wide plot to scroll to the legend and back. On plots
