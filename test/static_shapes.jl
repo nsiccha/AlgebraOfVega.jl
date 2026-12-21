@@ -112,6 +112,14 @@ end
     drawn(spec) = only(only(plots_of(sdraw!(Makie.Figure()[1, 1], spec), Makie.Scatter)))
     transparent = Makie.to_color(:transparent)
 
+    pts = data(tbl) * mapping(:x, :y)
+    implicit, explicit = drawn(pts), drawn(pts * visual(Scatter))
+    @test implicit.color[] == explicit.color[] != transparent
+    @test implicit.strokewidth[] == explicit.strokewidth[] == 0
+    styled = drawn(pts * visual(; color=:red, filled=false, size=50))
+    @test styled.color[] == transparent && styled.strokecolor[] == Makie.to_color(:red)
+    @test styled.markersize[] == drawn(pts * visual(Scatter; markersize=10)).markersize[]
+
     filled = drawn(data(tbl) * mapping(:x, :y) * visual(Scatter; color=:black, filled=true))
     @test filled.color[] == Makie.to_color(:black) && filled.strokewidth[] == 0
 

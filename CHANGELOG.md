@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.177
+
+- **Plain point layers default to `visual(Scatter)`.** With no plot type,
+  `vdraw` and `vsave` now fill points as `sdraw` does. You can also style
+  the points with `visual(; color=:red)`. **Breaking:** A Vega-Lite theme
+  with `point.filled=false` or `mark.filled=false` no longer makes these
+  points hollow. Use `visual(Scatter; filled=false)` for outlines.
+
 ## 0.2.176
 
 - **`flatten` on a column whose name contains a dot, bracket, quote or

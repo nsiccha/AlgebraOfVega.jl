@@ -345,7 +345,8 @@ combines them as authored; whether the layer is a Scatter is read from their
 combination (`extract_visual`).
 """
 function _fix_visual_attrs(layer::Layer)
-    vis = extract_visual(layer)
+    layer.transformation === identity && return layer
+    vis = _resolved_visual(layer)
     isnothing(vis) && return layer
     scatter = vis.plottype <: Scatter
     mapped_color = haskey(layer.named, :color)
@@ -505,11 +506,6 @@ function _convert_single_layer(l::Layer)
 end
 
 const _STATIC_REFUSAL_TAIL = "use vdraw for this plot, or vsave(spec, path) for a PDF/SVG/PNG file of it."
-
-# A layer whose transformation is `visual(...)` terms only (no analysis).
-_only_visuals(::Visual) = true
-_only_visuals(t::ComposedFunction) = _only_visuals(t.outer) && _only_visuals(t.inner)
-_only_visuals(t) = t === identity
 
 _plain_mark(l::Layer, ::Type{T}) where {T} =
     _only_visuals(l.transformation) && (vis = extract_visual(l); !isnothing(vis) && vis.plottype <: T)
