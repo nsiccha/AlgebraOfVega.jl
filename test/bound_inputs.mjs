@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import {withPage} from './chrome.mjs';
 
-await withPage(async ({command, evaluate, waitFor, errors}) => {
+await withPage(async ({command, evaluate, waitFor, key, errors}) => {
     const resize = width => command('Emulation.setDeviceMetricsOverride',
         {width, height:1600, deviceScaleFactor:1, mobile:false});
-    async function key(key, windowsVirtualKeyCode) {
-        for (const type of ['keyDown', 'keyUp'])
-            await command('Input.dispatchKeyEvent', {type, key, code:key, windowsVirtualKeyCode});
-    }
     await command('Runtime.enable');
     await resize(980);
     await waitFor('window.AoV && AoV.views.daily && !AoV._renderJobs.daily');

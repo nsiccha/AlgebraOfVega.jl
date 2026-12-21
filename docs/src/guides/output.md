@@ -30,6 +30,13 @@ plot scrolls back into view. By default a reload or fresh embed uses the supplie
 defaults, even if the plot id is reused. Selections and zoom have separate
 reset rules.
 
+When you use **Back** or **Forward**, the browser may restore the controls
+you changed on that page. The plot follows those values, even if the
+browser rebuilds the page. For example, if you opened a link to **paths**,
+chose **forward** and moved the slider to day 2, returning to those controls
+shows **forward** for day 2. Links that share the series now carry **forward**.
+The day stays local to the page.
+
 ### Carry a view between reports
 
 Suppose `A.html` and `B.html` both offer a choice of two series. To keep the
@@ -62,8 +69,8 @@ end # hide
 
 Open `A.html` offline and choose **paths**. This updates the **Other report**
 link. Following it or copying it opens B with **paths** selected
-and drawn. Opening plain `B.html` starts with **fitted**. A slider on B
-always starts at B's own value.
+and drawn. Opening plain `B.html` starts with **fitted**. Following a link
+to B starts its slider at B's own value.
 
 - Use relative page paths in `links`, omitting the query and fragment.
   Existing query values and fragments stay on the links. Use `links=[]`

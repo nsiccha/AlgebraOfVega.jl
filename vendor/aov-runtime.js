@@ -3212,19 +3212,70 @@ window.AoV = window.AoV || {
 
     // Keep scalar Vega-Lite inputs for this spec only. Selection stores and
     // zoom have their own viewport policy. Don't capture rows or layout.
-    _saveBoundInputs: function(cur, view) {
-        var params = cur.spec.params;
-        if (!Array.isArray(params)) return;
+    _boundInputNames: function(spec) {
         var names = new Set();
-        params.forEach(function(p) {
+        if (Array.isArray(spec.params)) spec.params.forEach(function(p) {
             if (p.bind && p.bind.input && !p.select && p.expr === undefined) names.add(p.name);
         });
+        return names;
+    },
+    _saveBoundInputs: function(cur, view) {
+        var names = this._boundInputNames(cur.spec);
         if (!names.size) return;
         cur.inputs = view.getState({data: vega.falsy, recurse: false, signals: function(name, op) {
             var v = op.value;
             return names.has(name) && (v === null || typeof v === 'string' ||
                 typeof v === 'boolean' || Number.isFinite(v));
         }}).signals;
+    },
+    // History traversal can restore form values without firing input or
+    // change. Wait until traversal finishes, including a pending first draw.
+    // Look up live views then so the page listener never retains a drawing.
+    _watchInputHistory: function() {
+        if (this._inputHistory) return;
+        var self = this;
+        this._inputHistory = function(event) {
+            var perf = window.performance;
+            var nav = perf && perf.getEntriesByType && perf.getEntriesByType('navigation')[0];
+            if (!event.persisted && (!nav || nav.type !== 'back_forward')) return;
+            setTimeout(function() {
+                Object.keys(self._cur).forEach(function(id) {
+                    var cur = self._cur[id], job = self._renderJobs[id];
+                    if (!Array.isArray(cur.spec.params)) return;
+                    var ready = job ? job.promise : Promise.resolve();
+                    ready.then(function() {
+                        if (self._cur[id] === cur && self.views[id])
+                            return self._restoreBoundInputs(cur.spec, self.views[id]);
+                    }).catch(function(err) { console.error('[' + id + ']', err); });
+                });
+            }, 0);
+        };
+        window.addEventListener('pageshow', this._inputHistory);
+    },
+    _restoreBoundInputs: function(spec, view) {
+        var names = this._boundInputNames(spec), changed = false;
+        if (!names.size) return;
+        // Vega 6 keeps the elements it created on each binding. This also
+        // identifies external controls without matching names across plots.
+        // Index the original options to retain numbers and booleans.
+        view._bind.forEach(function(binding) {
+            var p = binding.param, controls = binding.state && binding.state.elements;
+            if (!names.has(p.signal) || !controls || !controls.length) return;
+            var input = controls[0], current = view.signal(p.signal), value;
+            if (!input.isConnected) return;
+            if (p.input === 'select') value = p.options[input.selectedIndex];
+            else if (p.input === 'radio') {
+                var index = controls.findIndex(function(c) { return c.checked; });
+                value = p.options[index];
+            } else if (p.input === 'checkbox') value = input.checked;
+            else if (p.input === 'range') value = input.valueAsNumber;
+            else if (input.value !== (current == null ? '' : String(current))) value = input.value;
+            if (value === undefined || value === current) return;
+            view.signal(p.signal, value);
+            changed = true;
+        });
+        // One evaluation updates marks, slider readouts and shared links.
+        if (changed) return view.runAsync();
     },
     // Seed the drawing's private copy before Vega creates the controls and
     // evaluates filters. Keep the authored defaults for a fresh embed.
@@ -3313,6 +3364,7 @@ window.AoV = window.AoV || {
         self._watchTheme();
         self._watchLinks();
         self._watchBound();
+        if (Array.isArray(spec.params)) self._watchInputHistory();
         // Live state (rows added via updateData/appendData, onSignal listeners) belongs
         // to the plot element: a new element with this ID (e.g. after an HTMX swap)
         // starts fresh, a new spec for the same element keeps the listeners.

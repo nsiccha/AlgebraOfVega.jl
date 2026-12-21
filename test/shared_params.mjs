@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {withPage} from './chrome.mjs';
 
-await withPage(async ({command, evaluate, waitFor, errors}) => {
+await withPage(async ({command, evaluate, waitFor, key, errors}) => {
     await command('Runtime.enable');
     const resize = width => command('Emulation.setDeviceMetricsOverride',
         {width, height:1200, deviceScaleFactor:1, mobile:false});
@@ -15,11 +15,12 @@ await withPage(async ({command, evaluate, waitFor, errors}) => {
                 else node.items?.forEach(visit);
             })(view.scenegraph().root);
             return [view.signal('viewMode'), document.querySelector('#view select, #view input:checked').value,
-                view.signal('dayIndex'), document.querySelector('input[type=range]').valueAsNumber,
+                view.signal('dayIndex'), document.querySelector('#day input').valueAsNumber,
+                document.querySelector('#day input + span').textContent,
                 view.signal('level'), document.querySelector('select[name=level]').selectedIndex, ys];
         })()`);
-        const offset = (mode === 'paths' ? 100 : 0) + 10 * day;
-        assert.deepEqual(state, [mode, mode, day, day, level, level, [1,2,3].map(x => x + offset)]);
+        const offset = 100 * ['fitted','paths','forward'].indexOf(mode) + 10 * day;
+        assert.deepEqual(state, [mode, mode, day, day, String(day), level, level, [1,2,3].map(x => x + offset)]);
     }
 
     await resize(390);
@@ -68,6 +69,48 @@ await withPage(async ({command, evaluate, waitFor, errors}) => {
     await open('?aov.review.viewMode="paths"&aov.review.viewMode="fitted"');
     await evaluate('AoV.dispose("B")');
     assert.equal(await evaluate('document.querySelector("#next").getAttribute("href")'), './A.html?other=a%26b#view');
+
+    // A history traversal rebuilds the document. Chrome restores form
+    // values without input events, even when the page shares nothing.
+    async function traverse(direction, id, mode) {
+        await evaluate(`history.${direction}()`);
+        await ready(id);
+        await waitFor(`document.readyState === "complete" && AoV.views.${id}.signal("viewMode") === "${mode}"`);
+        assert.equal(await evaluate('performance.getEntriesByType("navigation")[0].type'), 'back_forward');
+    }
+    const focus = selector => evaluate(`document.querySelector("${selector}").focus()`);
+    const link = () => evaluate('document.querySelector("#next").getAttribute("href")');
+    for (const [id, query] of [['A','?aov.review.viewMode=%22paths%22'], ['A',''], ['C','']]) {
+        const shared = id === 'A', address = new URL(id + '.html' + query, copy).href;
+        await command('Page.navigate', {url:address});
+        await check(id, query ? 'paths' : 'fitted', 1, 1);
+        await focus('#day input');
+        await key('ArrowRight', 39);
+        await focus('#view select');
+        await key('End', 35);
+        await focus('select[name=level]');
+        await key('Home', 36);
+        await check(id, 'forward', 2, 0);
+        const outgoing = await link();
+        await evaluate('document.querySelector("#next").click()');
+        await check('B', shared ? 'forward' : 'fitted', 2, shared ? 0 : 1);
+        await evaluate('document.querySelector("#view input[value=paths]").click()');
+        await check('B', 'paths', 2, shared ? 0 : 1);
+        await traverse('back', id, 'forward');
+        await check(id, 'forward', 2, 0);
+        assert.equal(await evaluate('location.href'), address);
+        assert.equal(await link(), outgoing);
+        await focus('#day input');
+        await key('ArrowRight', 39);
+        await focus('#view select');
+        await key('Home', 36);
+        await check(id, 'fitted', 3, 0);
+        assert.equal(await link(), shared
+            ? './B.html?other=a%26b&aov.review.viewMode=%22fitted%22&aov.review.level=0#view'
+            : './B.html?other=a%26b#view');
+        await traverse('forward', 'B', 'paths');
+        await check('B', 'paths', 2, shared ? 0 : 1);
+    }
     assert.deepEqual(errors, []);
     console.log('linked reports passed');
-});
+}, ['--disable-features=BackForwardCache']);
