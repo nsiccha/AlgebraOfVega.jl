@@ -41,10 +41,11 @@
     }
     const markOf = (type, field) => item => item.mark.role === 'mark' && item.mark.marktype === type &&
         item.datum && item.datum[field] !== undefined;
-    // The opacity each data mark of a kind is drawn with, by its row's `field`.
-    function opacities(id, type, field) {
+    // The opacity each data mark of a kind is drawn with, by its row's `field`
+    // (in `win`, this page or a saved card's frame).
+    function opacities(id, type, field, win) {
         const out = {};
-        items(AoV.views[id], markOf(type, field)).forEach(({item}) => {
+        items((win || window).AoV.views[id], markOf(type, field)).forEach(({item}) => {
             const v = Math.round((item.opacity === undefined ? 1 : item.opacity) * 1000) / 1000;
             (out[item.datum[field]] = out[item.datum[field]] || []).push(v);
         });
@@ -301,6 +302,56 @@
         leave('sd-map');
         await settle();
         check(lit(table).length === 0, 'a map row is still lit after the pointer left');
+
+        // --- the ⬇ HTML card: the saved file keeps the link on its own ---
+        // (the user's acceptance note on the keys protocol: "works reliably,
+        // both for interactive apps but also for static snapshots").
+        let saved = null;
+        const trigger = AoV._triggerDownload;
+        AoV._triggerDownload = function (text, filename, mime) { saved = {text, filename, mime}; };
+        try { await AoV.downloadPlotHtml('sd-scatter', 'saved-scatter'); } finally { AoV._triggerDownload = trigger; }
+        check(saved && saved.text.includes('table[data-htmxo-link]'), 'the saved card has no table link CSS');
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'width:800px;height:900px;border:0';
+        document.body.append(frame);
+        frame.srcdoc = saved ? saved.text : '';
+        let win = null;
+        for (let i = 0; i < 500; i++) {
+            win = frame.contentWindow;
+            if (win && win.AoV && win.AoV.views && win.AoV.views['sd-scatter'] && !win.AoV._inFlight['sd-scatter']) break;
+            await pause();
+        }
+        const savedView = win && win.AoV && win.AoV.views && win.AoV.views['sd-scatter'];
+        check(!!savedView, 'the saved card did not render');
+        if (savedView) {
+            const details = win.document.getElementById('sd-scatter').closest('figure').querySelector('details.aov-data-preview');
+            details.open = true;
+            const button = details.querySelector('button[data-view="raw"]');
+            if (button) win.AoV.toggleDataView(button, 'raw');
+            const savedBody = details.querySelector('.aov-data-raw-body');
+            for (let i = 0; i < 200 && !(savedBody && savedBody.querySelector('table')); i++) await pause();
+            const savedTable = savedBody && savedBody.querySelector('table');
+            same(savedTable && savedTable.dataset.htmxoLink, 'aov:sd-scatter', 'the saved card\'s table group');
+            if (savedTable) {
+                const savedBefore = opacities('sd-scatter', 'symbol', 'name', win);
+                const savedRowA = bodyRows(savedTable).find(r => cellText(r, nameCol) === 'a');
+                savedRowA.cells[0].dispatchEvent(new win.PointerEvent('pointerover',
+                    {bubbles: true, pointerType: 'mouse', relatedTarget: null}));
+                await settle();
+                const savedOp = opacities('sd-scatter', 'symbol', 'name', win);
+                check(savedOp.a === savedBefore.a && savedOp.b < savedBefore.b && savedOp.c < savedBefore.c,
+                    'saved card, row a: opacities ' + JSON.stringify(savedOp) + ', before ' + JSON.stringify(savedBefore));
+                check(lit(savedTable).length === 1 && lit(savedTable)[0] === savedRowA, 'the saved card\'s hovered row is not lit alone');
+                // HTMXObjects' CSS, carried in the saved file, outlines the lit row.
+                same([win.getComputedStyle(savedRowA).outlineStyle, win.getComputedStyle(bodyRows(savedTable)
+                    .find(r => r !== savedRowA)).outlineStyle], ['solid', 'none'], 'the saved card\'s row outlines');
+                savedRowA.cells[0].dispatchEvent(new win.PointerEvent('pointerout',
+                    {bubbles: true, pointerType: 'mouse', relatedTarget: null}));
+                await settle();
+                same(opacities('sd-scatter', 'symbol', 'name', win), savedBefore, 'saved card: leaving row a restores the points');
+            }
+        }
+        frame.remove();
     } catch (e) {
         failures.push('driver error: ' + (e && e.stack || e));
     }
