@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.179
+
+- **Breaking:** `lineribbon()`, `ribbon()`, `pointinterval()` and
+  `gradient_interval()` now draw 95% and 50% intervals by default. To keep
+  the 80% interval as well, pass `probs=[0.95, 0.8, 0.5]` to the analysis.
+  Explicit `probs` and precomputed `bands` are unchanged. `ppc_overlay`
+  uses the new `lineribbon()` default. `dotinterval()` and `ppc_histogram`
+  already used these two intervals.
+
 ## 0.2.178
 
 - **`config(encoding=Dict("facet" => …))` configures a `layout=` wrap drawn

@@ -37,7 +37,8 @@ end
                 color=nothing, truth=nothing, obs_mark=Scatter, obs_size=30,
                 truth_color="red", truth_strokeWidth=2, truth_strokeDash=[4,4])
 
-Build a posterior predictive check overlay: observations + prediction draws + optional truth.
+Overlay observations and optional ground truth on the predictive median
+and the 95% and 50% intervals from [`lineribbon`](@ref).
 Returns composable AoG layers — combine with `* config(...)` and pipe to `|> vdraw`.
 
 - `obs`: observation data table
@@ -90,7 +91,7 @@ interval masses in `probs` as distinct numbers between zero and one.
 The result is a composable layer for [`vdraw`](@ref), [`to_html`](@ref) and
 [`vsave`](@ref). For predictions already indexed by x, see [`ppc_overlay`](@ref).
 """
-function ppc_histogram(observed::AbstractVector, replicated::AbstractVector; bins, probs=[0.95, 0.5])
+function ppc_histogram(observed::AbstractVector, replicated::AbstractVector; bins, probs=_DEFAULT_PROBS)
     bins isa AbstractVector && length(bins) >= 2 && all(x -> x isa Real && isfinite(x), bins) &&
         all(i -> bins[i] < bins[i+1], firstindex(bins):lastindex(bins)-1) ||
         throw(ArgumentError("ppc_histogram needs at least two strictly increasing finite bin edges"))

@@ -46,8 +46,9 @@ end
         @test [m["opacity"] for m in ms if m["type"] == "area"] == [0.2, 0.6]
         a.transformation.show_line && @test only(m for m in ms if m["type"] == "line")["strokeWidth"] == 2
     end
-    # Raw draws summarized in Julia take the same colour.
-    raw = marks(to_vegalite(data(draws) * mapping(:x, :y; group=:draw) * lineribbon() * visual(; color="#123456")))
+    # All three bands and the median from raw draws take the same colour.
+    raw = marks(to_vegalite(data(draws) * mapping(:x, :y; group=:draw) *
+        lineribbon(probs=[0.95, 0.8, 0.5]) * visual(; color="#123456")))
     @test length(raw) == 4 && all(m -> m["color"] == "#123456", raw)
 
     # Theme ink: the named style on every mark, no literal colour.
@@ -108,7 +109,8 @@ end
         @test length(ls) == (a.transformation.show_line ? 3 : 2)
         @test all(l -> static_color(l) == c, ls)
     end
-    raw = static_layers(data(draws) * mapping(:x, :y; group=:draw) * lineribbon() * visual(; color="black"))
+    raw = static_layers(data(draws) * mapping(:x, :y; group=:draw) *
+        lineribbon(probs=[0.95, 0.8, 0.5]) * visual(; color="black"))
     @test length(raw) == 4 && all(l -> static_color(l) == "black", raw)
     # `:ink` follows the active Makie theme's text colour.
     @test all(l -> static_color(l) == :black, static_layers(band_ribbon(precomputed[1]) * visual(; color=:ink)))
