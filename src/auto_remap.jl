@@ -458,14 +458,14 @@ end
 
 # Same idea as `_remap_node_parts`: expose the (controls, plot_node) pair for
 # composition with `with_plot_caption` et al.
-function _auto_remap_parts(plot_id, spec; texts::PlotTexts=_EN_PLOT_TEXTS, kwargs...)
+function _auto_remap_parts(plot_id, spec; texts::PlotTexts=_EN_PLOT_TEXTS, mount=:eager, kwargs...)
     (; resolved, new_spec, vl) = _auto_remap_lowering(spec; kwargs...)
     controls = isempty(resolved.dims) ? "" : mapping_controls(plot_id, resolved; spec=new_spec, texts)
     # A report draws what `vsave(spec, path; auto_remap)` writes: the picker's
     # starting figure, without the browser's interactivity.
     remap = (; kwargs...)
     plot = _to_node(vl, _FigureSource(() -> _with_rows_inline(() -> to_vegalite(spec; interactive=false, auto_remap=remap))),
-        _bound_tables(spec); id=plot_id)
+        _bound_tables(spec); id=plot_id, mount)
     (controls, plot, vl)
 end
 

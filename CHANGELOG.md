@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.182
+
+- **Long browser reports can draw just the figures near the viewport.**
+  Pass `mount=:viewport` to `vdraw`, `to_node` or the specification form of
+  `with_plot_caption` and give each figure a distinct id. Distant figures
+  keep their space while releasing the Vega view and drawing. Scrolling
+  back restores zoom, legend selections and interval visibility at the
+  current width and theme. Existing calls stay eager.
+
 ## 0.2.181
 
 - **Breaking:** `lineribbon()`, `ribbon()`, `pointinterval()` and
