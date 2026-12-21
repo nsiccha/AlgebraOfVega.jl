@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.182
+
+- **The pointer readout keeps tiny values visible.** Plain series values
+  and numeric x headings use powers of ten (for example, `5.522·10⁻¹⁶¹`)
+  when their absolute value rounds to less than 0.0001. Zero stays `0`.
+  The box wraps long labels inside the visible plot frame without adding
+  horizontal scroll.
+
 ## 0.2.181
 
 - **Breaking:** `lineribbon()`, `ribbon()`, `pointinterval()` and

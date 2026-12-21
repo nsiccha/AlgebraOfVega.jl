@@ -9552,11 +9552,24 @@ window.AoV = window.AoV || {
         var range = f(s.lo) + sep + a + f(s.hi) + b;
         return s.median === null ? range : a + f(s.median) + b + ' (' + range + ')';
     },
+    // Four significant digits for a numeric heading or a plain fraction.
+    // Split before localising so the exponent survives any decimal separator
+    // or digit set. toExponential also handles subnormals and rounding carries.
+    _readoutNumber: function(fmt, v) {
+        var a = Math.abs(v);
+        if (a > 0 && a < 1e-4) {
+            var parts = Number(v).toExponential(3).split('e-');
+            if (parts[1] !== '4') return fmt('.3~f')(+parts[0]) + '·10⁻' +
+                parts[1].replace(/\d/g, function(d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]; });
+        }
+        return fmt('.4~r')(v);
+    },
     // A number without an interval (`_readoutText`): `estimate` for one
     // whose band has no bounds here.
     _loneText: function(fmt, v, estimate, words) {
         var a = Math.abs(v);
         if (!(a > 0 && isFinite(a))) return fmt(',.4~r')(v);
+        if (!estimate && a < 1) return this._readoutNumber(fmt, v);
         if (!estimate && Number.isInteger(v)) return fmt(',.0f')(v);
         var d = Math.floor(Math.log(a) / Math.LN10 + 1e-12);
         var e = estimate ? this._lonePlace(a, d) : d - 3;
@@ -9638,7 +9651,7 @@ window.AoV = window.AoV || {
         var loc = view.locale ? view.locale() : null;
         if (loc && !loc.format) loc = null;
         if (plan.xType === 'temporal') return this._readoutTimeText(loc, v, dateOnly);
-        return this._panelTitle(plan.panel && plan.panel.x, datum, plan.xTitle) + ': ' + (loc ? loc.format('.4~r')(v) : String(v));
+        return this._panelTitle(plan.panel && plan.panel.x, datum, plan.xTitle) + ': ' + (loc ? this._readoutNumber(loc.format, v) : String(v));
     },
     _readoutShow: function(id, view, f, scope, at, all, fromPointer) {
         var self = this, st = self._readouts[id], el = self._els[id];
@@ -9703,18 +9716,19 @@ window.AoV = window.AoV || {
             if (headed) {
                 var ph = document.createElement('div');
                 ph.className = 'aov-readout-panel';
-                ph.style.cssText = 'white-space:nowrap;color:' + look.key;
+                ph.style.color = look.key;
                 ph.textContent = title;
                 box.appendChild(ph);
             }
             g.rows.forEach(function(s) {
                 var row = document.createElement('div');
-                row.style.whiteSpace = 'nowrap';
+                // Keep the swatch beside the first line when a name wraps.
+                row.style.cssText = 'display:flex;align-items:baseline';
                 if (s.hovered) row.style.fontWeight = '600';
                 if (headed) row.style.paddingLeft = '0.9em';
                 var sw = document.createElement('span');
-                sw.style.cssText = 'display:inline-block;width:0.6em;height:0.6em;border-radius:50%;margin-right:0.4em;' +
-                    'vertical-align:baseline;background:' + (s.colour || look.key);
+                sw.style.cssText = 'flex:none;width:0.6em;height:0.6em;border-radius:50%;margin-right:0.4em;' +
+                    'background:' + (s.colour || look.key);
                 row.appendChild(sw);
                 var showBin = s.bin && (!headBin || s.bin[0] !== headBin[0] || s.bin[1] !== headBin[1]);
                 var label = s.name + (showBin ? ' (' + self._readoutBinRange(view, hplan, s.bin[0], s.bin[1], dateOnly) + ')' : '');
@@ -9722,14 +9736,27 @@ window.AoV = window.AoV || {
                 box.appendChild(row);
             });
         });
+        // A fixed-width drawing can extend past its frame. Place the box
+        // in the visible part, clear of the 2.5rem edge fades in aov.css.
+        var frame = el.closest('.aov-plot-area') || el;
+        var start = frame.getBoundingClientRect().left + frame.clientLeft - er.left - el.clientLeft;
+        var end = start + frame.clientWidth, edges = frame.getAttribute('data-aov-continues');
+        if (edges) {
+            var fade = Math.min(2.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), frame.clientWidth / 4);
+            if (edges.includes('left')) start += fade;
+            if (edges.includes('right')) end -= fade;
+        }
         var bs = box.style;
         bs.cssText = 'position:absolute;pointer-events:none;z-index:3;padding:0.3em 0.55em;border-radius:4px;' +
             'font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;box-shadow:0 1px 3px rgba(0,0,0,0.15);' +
             'background:' + look.surface + ';color:' + look.color + ';border:1px solid ' + look.border + ';' +
-            'top:' + (top + 4) + 'px;left:' + (left + 10) + 'px';
-        // Keep the box inside the plot element: to the left of the rule
-        // when it would run past the right edge.
-        if (left + 10 + box.offsetWidth > el.clientWidth) bs.left = Math.max(0, left - 10 - box.offsetWidth) + 'px';
+            'box-sizing:border-box;width:max-content;white-space:normal;overflow-wrap:anywhere;max-width:' + (end - start) + 'px;' +
+            'top:' + (top + 4) + 'px;left:' + start + 'px';
+        // Prefer the right of the rule, then the left. If neither side
+        // fits, keep the full text in the frame even across the rule.
+        var width = box.getBoundingClientRect().width;
+        var target = left + 10 + width <= end ? left + 10 : left - 10 - width;
+        bs.left = Math.max(start, Math.min(target, end - width)) + 'px';
         var tip = document.getElementById('vg-tooltip-element');
         if (fromPointer && tip) { tip.style.visibility = 'hidden'; st.tip = true; }
         if (fromPointer && self._readoutOwnsLink(id)) {
