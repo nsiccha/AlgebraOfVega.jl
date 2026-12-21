@@ -147,11 +147,9 @@ function _vega_script_nodes(; source::Symbol=:cdn, base::AbstractString="/vendor
     end
 end
 
-# AoV's own stylesheet + runtime nodes. AoV has no CDN of its own, so they
-# are inlined by default; `runtime=:linked` references the same files from the
-# vendor mount instead, so a page carries a few hundred bytes of tags rather
-# than ~96 KB that the browser can cache. `source` is validated by
-# `_vega_script_nodes`.
+# By default each page inlines AoV's runtime and stylesheet (about 660 KB
+# uncompressed). With `runtime=:linked` the browser can cache both files
+# from the vendor mount. `_vega_script_nodes` validates `source`.
 _aov_asset_nodes(::Val{:inline}, source::Symbol, base::AbstractString) =
     [h.style(Raw(_vega_vendor_inline(_AOV_STYLE_FILE))), vega_runtime()]
 function _aov_asset_nodes(::Val{:linked}, source::Symbol, base::AbstractString)

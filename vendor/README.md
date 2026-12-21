@@ -100,12 +100,15 @@ builds stay pristine; only their inline copy differs, at those sites.
 
 ## AoV's own runtime and stylesheet
 
-`aov-runtime.js` (the `window.AoV.*` browser runtime) and `aov.css` (the head
-stylesheet) are AoV's own sources, not vendored third-party builds: edit them
-here directly. They are the single source of both forms `vega_head` emits —
-inlined by default (`vega_runtime()` returns the runtime inline), and loaded
-by URL under `vega_head(source=:vendor, runtime=:linked)`, so a page carries a
-few hundred bytes of tags instead of ~96 KB the browser can cache.
+Edit AoV's browser runtime (`window.AoV.*` in `aov-runtime.js`) and stylesheet
+(`aov.css`) here directly. By default, `vega_head()` inlines both files once
+per page, about 660 KB before compression. `vega_runtime()` returns just the
+inline script.
+Run `wc -c vendor/aov-runtime.js vendor/aov.css` from the repository root
+for the current byte counts.
+
+With `vega_head(source=:vendor, runtime=:linked)`, the page carries only a
+few hundred bytes of tags for these files and the browser can cache them.
 
 Every `source=:vendor` URL — the trio and, when linked, these two — is
 `<base>/<file>?v=<first 16 hex of the file's sha256>`, so the bytes behind one
