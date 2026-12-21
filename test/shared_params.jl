@@ -37,18 +37,21 @@ end
     using AlgebraOfVega
     html(x) = sprint(show, MIME"text/html"(), x)
     function report(id, days, input, destination)
-        rows = [(; mode, day, x, y=(mode == "paths" ? 100 : 0) + 10day + x)
-                for day in days for mode in ("fitted", "paths") for x in 1:3]
+        modes = ["fitted", "paths", "forward"]
+        rows = [(; mode, day, x, y=100(i-1) + 10day + x)
+                for day in days for (i, mode) in enumerate(modes) for x in 1:3]
         params = [
             Dict("name"=>"viewMode", "value"=>"fitted", "bind"=>Dict("input"=>input,
-                "options"=>["fitted", "paths"], "element"=>"#view")),
+                "options"=>modes, "element"=>"#view")),
             Dict("name"=>"level", "value"=>1, "bind"=>Dict("input"=>"select", "options"=>[0, 1])),
             Dict("name"=>"dayIndex", "value"=>first(days), "bind"=>Dict("input"=>"range",
-                "min"=>first(days), "max"=>last(days), "step"=>1))
+                "min"=>first(days), "max"=>last(days), "step"=>1, "element"=>"#day"))
         ]
         spec = data(rows) * mapping(:x, :y) * visual(Lines) * config(; params, height=170,
-            transform=[Dict("filter"=>"datum.mode == viewMode && datum.day == dayIndex")],
-            share_params=(; scope="review", names=[:viewMode, :level], links=[destination]))
+            transform=[Dict("filter"=>"datum.mode == viewMode && datum.day == dayIndex")])
+        if !isnothing(destination)
+            spec *= config(share_params=(; scope="review", names=[:viewMode, :level], links=[destination]))
+        end
         html(vdraw(spec; id, mount=:eager))
     end
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -58,10 +61,11 @@ end
         mktempdir() do dir
             cp(vega_vendor_dir(), joinpath(dir, "vendor"))
             head = join(html(n) for n in vega_head(; source=:vendor, base="vendor", runtime=:linked))
-            for (id, days, input, dest) in [("A", 1:5, "select", "B.html"), ("B", 2:3, "radio", "A.html")]
-                body = report(id, days, input, dest)
+            for (id, days, input, dest) in [("A", 1:5, "select", "B.html"), ("B", 2:3, "radio", "A.html"),
+                                            ("C", 1:5, "select", "B.html")]
+                body = report(id, days, input, id == "C" ? nothing : dest)
                 write(joinpath(dir, "$id.html"), """<!doctype html><meta charset="utf-8">$head
-                    <body><div id="view"></div>$body
+                    <body><div id="view"></div><div id="day"></div>$body
                     <a id="next" href="./$dest?other=a%26b#view">Next</a>
                     <a href="elsewhere.html">Other</a><a href="https://example.org/$dest">External</a>
                     <a download href="$dest">Download</a></body>""")

@@ -80,7 +80,11 @@ export async function withPage(run, flags = []) {
             }
             throw Error('Timed out waiting for ' + expression);
         }
-        await run({command, evaluate, waitFor, errors});
+        async function key(key, windowsVirtualKeyCode) {
+            for (const type of ['keyDown', 'keyUp'])
+                await command('Input.dispatchKeyEvent', {type, key, code:key, windowsVirtualKeyCode});
+        }
+        await run({command, evaluate, waitFor, key, errors});
     } finally {
         rejectPending(Error('browser closed'));
         browser.kill('SIGTERM');

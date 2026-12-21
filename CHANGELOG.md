@@ -15,6 +15,12 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.188
+
+- When Back or Forward restores a plot's input controls, the plot and its
+  outgoing report links now follow the restored values. This also works for
+  controls outside the plot and for plots without `share_params`.
+
 ## 0.2.187
 
 - Carry selected dropdown and radio values between offline reports with
