@@ -7738,13 +7738,16 @@ window.AoV = window.AoV || {
     },
 
     // A click on a data mark reaches app code as a bubbling `aov:click`
-    // event on the plot element, detail {id, datum, event}: listen with
-    // `document.addEventListener('aov:click', …)` or htmx
-    // `hx-trigger="aov:click from:#<id>"`. Every view this runtime embeds
-    // gets the listener, so it survives resize, picker, theme and
-    // update_spec re-embeds. Legend, axis and title items have their own
-    // roles, and an empty facet cell is a group ('scope'): none of them is
-    // reported. A nearest-point overlay item's datum is the scenegraph item
+    // event on the plot element with detail {id, datum, event}. Listen with
+    // `document.addEventListener('aov:click', …)`. In htmx, give the request
+    // its own empty element with the plot id in the filter, for example
+    // `hx-trigger="aov:click[detail.id=='district-map'] from:body"`.
+    // Listening on body keeps the trigger working when a swap replaces the
+    // plot element. Every new view gets the click listener, including after
+    // resize, picker, theme and update_spec changes.
+    // Legend, axis and title items have their own roles, and an empty facet
+    // cell is a group ('scope'). None of them is reported.
+    // A nearest-point overlay item's datum is the scenegraph item
     // of the point under it, whose own datum is the row. On touch input a
     // long press is the click and a tap is not (see _attachTouch), so the
     // click a browser sends after a touch is not reported here.

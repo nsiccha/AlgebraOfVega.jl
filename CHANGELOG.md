@@ -29,6 +29,11 @@ failing at run time with a `MethodError`.
   does. It was `list[0]`, so a chart that maps `Symbol("list[0]")` finds
   no values now. Name the result instead:
   `Dict("flatten" => ["list[0]"], "as" => ["item"])`, and map `:item`.
+- **`to_html` and `vsave` preserve the rounded y range requested by
+  `Dict("nice" => true)` in a hand-written Vega-Lite spec.** A scale typed
+  as `Dict{String,Bool}` could previously make export fail. The original
+  dictionary stays unchanged. A facet inside a concatenated figure can
+  also contain a single chart without a `layer` list.
 
 ## 0.2.175
 
@@ -223,6 +228,10 @@ failing at run time with a `MethodError`.
   Other series and their intervals stay visible. Between points the
   readout compares series as before. If no comparison is available,
   the point keeps its own tooltip.
+- **On pages with dark text, `theme=:host` deepens the default categorical
+  orange (`#d67400`) and red (`#b2182b`).** These colours make small groups
+  easier to see on white. Explicit palettes, including `:tableau10`, keep
+  their original colours.
 
 ## 0.2.161
 
