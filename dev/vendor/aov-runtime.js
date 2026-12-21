@@ -15,6 +15,7 @@ window.AoV = window.AoV || {
     _embedOpts: {},
     _results: {},
     _els: {},
+    _viewports: {},
     _embedTok: {},
     _gens: {},
     _genSeq: 0,
@@ -98,7 +99,7 @@ window.AoV = window.AoV || {
 
     // Every map keyed by plot id; dispose() clears each. A new per-plot
     // map belongs in this list.
-    _perPlotState: ['views', '_results', '_els', '_embedTok', '_gens', '_pending',
+    _perPlotState: ['views', '_results', '_els', '_viewports', '_embedTok', '_gens', '_pending',
         '_signals', '_liveRows', '_specRows', '_origSpecs', '_droppedLegends',
         '_embedOpts', '_observers', '_computedWidths', '_corrections', '_correctedRegime',
         '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_redraws', '_frames',
@@ -2175,11 +2176,79 @@ window.AoV = window.AoV || {
         // A new element with the id of a plot that has a live view: an htmx
         // swap replacing that figure, or a second figure under the id.
         var old = this._els[id];
+        // A viewport registration belongs to its own frame. A replacement
+        // cannot adopt that observer or the previous element's drawing.
+        if (old && old !== el && (this._viewports[id] || this._viewportArea(id, el))) this.dispose(id);
         if (el && old && old !== el && this.views[id] && !this._inFlight[id] &&
                 !old.contains(el) && !el.contains(old) && this._keptOnSwap(id)) {
             return this._adoptAfterSwap(id, el, old, spec, opts);
         }
         return this._embed(id, this._takeRibbonViews(id, spec, false), opts, false);
+    },
+
+    // A long report keeps its definitions, captions and controls in the
+    // page. Observe the reserved frame, which has a size even when empty.
+    // There is no idle pass over the rest of the report.
+    _viewportArea: function(id, el) {
+        var area = el && el.parentElement;
+        return area && area.getAttribute('data-aov-viewport') === id ? area : null;
+    },
+    _watchViewport: function(id, el) {
+        var self = this, area = self._viewportArea(id, el);
+        if (!area) return null;
+        if (!window.IntersectionObserver) {
+            area.style.minHeight = '';
+            return null;
+        }
+        var slot = self._viewports[id];
+        if (slot && slot.area === area) {
+            slot.state = null; // a new spec, e.g. a picker remap
+            return slot;
+        }
+        if (!self._viewportObserver) {
+            self._viewportObserver = new IntersectionObserver(function(entries) {
+                entries.forEach(function(entry) {
+                    var area = entry.target, id = area.getAttribute('data-aov-viewport');
+                    var slot = self._viewports[id];
+                    if (!slot || slot.area !== area || !area.isConnected || slot.near === entry.isIntersecting) return;
+                    slot.near = entry.isIntersecting;
+                    if (!slot.near) return self._unmount(id, slot);
+                    self._observeResize(id, self._cur[id].spec);
+                    self._reembeds[id]();
+                });
+            }, {rootMargin: '400px 0px'});
+        }
+        self._viewportObserver.observe(area);
+        return self._viewports[id] = {area: area, near: false, height: area.style.minHeight};
+    },
+    // Keep only the signals driving zoom domains and the selection stores.
+    // A full getState() includes rows, old layout and pointer event objects
+    // that can keep the entire previous scenegraph alive.
+    _viewportState: function(result) {
+        var fields = new Set(Object.values(this._zoomFieldSignals(result.vgSpec.signals)));
+        fields.add(this._LEGEND_ZOOM);
+        return this._selectionState(result.view, function(name, op) {
+            return fields.has(name) && op.value != null;
+        });
+    },
+    _clearViewport: function(el) {
+        el.querySelectorAll('canvas.marks').forEach(function(c) { c.width = c.height = 0; });
+        el.replaceChildren();
+    },
+    _unmount: function(id, slot) {
+        var el = this._els[id], result = this._results[id];
+        if (result) slot.state = this._viewportState(result);
+        // Invalidate a running vegaEmbed. The per-id render queue serializes
+        // a quick return behind it. The next draw reads width and theme anew.
+        delete this._gens[id];
+        delete this._themeKeys[id];
+        delete this._redraws[id];
+        delete this._swapPlans[id];
+        delete this._specRows[id];
+        this._readoutHide(id, true);
+        this._stopDrawing(id);
+        slot.area.style.minHeight = slot.height;
+        this._clearViewport(el);
     },
 
     // --- A same-id swap keeps the drawing ---
@@ -3209,10 +3278,11 @@ window.AoV = window.AoV || {
 
         self._styleElement(el, spec);
 
+        var slot, drawn = false;
         // `budget` (the correction re-embed only) pins the sizing budget.
         var doEmbed = function(budget) {
             return self._scheduleRender(id, function() {
-                if (self._embedTok[id] !== tok) return;
+                if (self._embedTok[id] !== tok || (slot && !slot.near)) return;
                 var done;
                 try { done = framePlan ? framePlan.then(function(plan) { return embedNow(budget, plan); }) : embedNow(budget, null); }
                 catch (err) { self._renderError(id, el, tok, err); return; }
@@ -3263,10 +3333,11 @@ window.AoV = window.AoV || {
         };
         var render = function(s, embedOpts, again) {
             // Superseded while its font loaded.
-            if (self._embedTok[id] !== tok) return Promise.resolve();
+            if (self._embedTok[id] !== tok || (slot && !slot.near)) return Promise.resolve();
             // Measured in the loaded font.
             self._captionedPadding(el, s, embedOpts);
             // Replace (not leak) the previous view
+            if (slot && drawn && self._results[id]) slot.state = self._viewportState(self._results[id]);
             self._finalizeView(id);
             // Only the latest embed registers its view; one that resolves after
             // a newer embed (or a dispose) started is finalized instead.
@@ -3287,6 +3358,21 @@ window.AoV = window.AoV || {
             var embedded;
             try { embedded = vegaEmbed('#' + id, s, self._withViewLog(id, self._withLiveRows(id, embedOpts, gen, s))); }
             catch (err) { settle(); throw err; }
+            if (slot && slot.state) {
+                embedded = Promise.resolve(embedded).then(function(result) {
+                    if (self._gens[id] !== gen || self._embedTok[id] !== tok) return result;
+                    var state = slot.state, view = result.view;
+                    // Replay before installing listeners. Restoring a legend
+                    // after _legendZoomWatch would clear the reader's zoom.
+                    return Promise.resolve().then(function() {
+                        view.setState(state);
+                        return view.runAsync();
+                    }).then(function() {
+                        self._carrySignals(view, result.vgSpec, state);
+                        return view.runAsync();
+                    }).then(function() { return result; }, function(err) { result.finalize(); throw err; });
+                });
+            }
             return Promise.resolve(embedded).then(function(result) {
                 if (self._gens[id] !== gen || self._embedTok[id] !== tok) {
                     result.finalize();
@@ -3295,9 +3381,12 @@ window.AoV = window.AoV || {
                     // element: this embed's drawing stays, so release it as
                     // dispose does. A newer embed of the element redraws it.
                     if (self._els[id] !== el) self._releaseDrawing(id, el);
+                    else if (slot && !slot.near) self._clearViewport(el);
                     return result;
                 }
                 self._results[id] = result;
+                drawn = true;
+                if (slot) slot.state = null;
                 self._redraws[id] = again;
                 var notice = el && el.querySelector('.aov-render-error');
                 if (notice) notice.remove();
@@ -3345,6 +3434,7 @@ window.AoV = window.AoV || {
                             reset.style.left = (o[0] + pad.left + 6) + 'px';
                             reset.style.top = (o[1] + pad.top + 6) + 'px';
                         }
+                        if (slot) slot.area.style.minHeight = '';
                         self._watchScrollFrame(id);
                         self._syncCsvEntries(id);
                     }
@@ -3362,6 +3452,10 @@ window.AoV = window.AoV || {
         // resize observer starts from the width that render is sized for.
         return self._afterParse(function() {
             if (self._embedTok[id] !== tok) return;
+            slot = self._watchViewport(id, el);
+            // Registration settles the embed promise for a deferred figure.
+            // Signal handlers are stored until its first view arrives.
+            if (slot && !slot.near) return Promise.resolve();
             self._observeResize(id, spec);
             return doEmbed();
         });
@@ -3453,6 +3547,8 @@ window.AoV = window.AoV || {
         // drop the reader's focus. The embed measures again when it settles.
         var self = this, el = this._els[id], area = el && el.closest('.aov-plot-area');
         if (!area || this._inFlight[id]) return;
+        var slot = this._viewports[id];
+        if (slot && slot.near && area.offsetHeight) slot.height = area.offsetHeight + 'px';
         this._syncFrameStop(area, function() { return self._scrollFrameName(id, area); });
     },
     // A frame is a named tab stop while it scrolls, and no stop otherwise.
@@ -4403,6 +4499,29 @@ window.AoV = window.AoV || {
         delete this.views[id];
     },
 
+    // Both leaving the viewport and permanent disposal stop the drawing.
+    // Keep the definition and the reader's choices until permanent disposal.
+    _stopDrawing: function(id) {
+        if (this._renderJobs[id]) this._renderJobs[id].next = null;
+        this._touchReset(id);
+        this._hoverEnd(id, null);
+        this._frameStop(id);
+        this._finalizeView(id);
+        if (this._observers && this._observers[id]) {
+            this._observers[id].disconnect();
+            delete this._observers[id];
+        }
+        if (this._scrollFrames[id]) {
+            this._scrollFrames[id].disconnect();
+            delete this._scrollFrames[id];
+        }
+        if (this._refPending[id]) clearTimeout(this._refPending[id]);
+        delete this._refPending[id];
+        delete this._readouts[id];
+        delete this._mapPinches[id];
+        delete this._legendZooms[id];
+    },
+
     // Tear a plot down: finalize its view (removing the window/document
     // listeners that otherwise keep its data, scenegraph and canvas alive)
     // and drop every piece of per-plot state. A plot whose element stays in
@@ -4411,14 +4530,8 @@ window.AoV = window.AoV || {
     // resolves.
     dispose: function(id) {
         var self = this, el = self._els[id], waiting = self._adopting[id], queued = self._pending[id];
-        if (self._renderJobs[id]) self._renderJobs[id].next = null;
-        self._touchReset(id);
-        self._hoverEnd(id, null);
-        self._frameStop(id);
-        self._finalizeView(id);
-        if (self._observers && self._observers[id]) self._observers[id].disconnect();
-        if (self._scrollFrames[id]) self._scrollFrames[id].disconnect();
-        if (self._refPending[id]) clearTimeout(self._refPending[id]);
+        if (self._viewports[id]) self._viewportObserver.unobserve(self._viewports[id].area);
+        self._stopDrawing(id);
         self._perPlotState.forEach(function(k) { if (self[k]) delete self[k][id]; });
         self._releaseDrawing(id, el);
         // A figure that was waiting to take this drawing over (an app that
@@ -10211,12 +10324,7 @@ window.AoV = window.AoV || {
         // that its signals follow. Not its rows: the drawing has its own.
         var signals = live.getState();
         (function signalsOnly(st) { delete st.data; (st.subcontext || []).forEach(signalsOnly); })(signals);
-        var stores = live.getState({signals: vega.falsy, recurse: true,
-            data: function(name) { return /_store$/.test(name); }});
-        (function copies(st) {
-            Object.keys(st.data || {}).forEach(function(name) { st.data[name] = self._storeCopy(st.data[name]); });
-            (st.subcontext || []).forEach(copies);
-        })(stores);
+        var stores = self._selectionState(live);
         return Promise.resolve(vegaEmbed(document.createElement('div'), drawing.spec, opts)).then(function(result) {
             var view = result.view;
             var image = Promise.resolve().then(function() {
@@ -10345,6 +10453,23 @@ window.AoV = window.AoV || {
             });
             (st.subcontext || []).forEach(function(sub, i) { cells(ctx.subcontext && ctx.subcontext[i], sub, depth + 1); });
         })(view._runtime, state, 0);
+    },
+    // Both light exports and returning viewport plots restore selections.
+    // An export supplies signals separately and needs even the empty stores.
+    // For scrolling, skip replay for a plot the reader hasn't touched.
+    _selectionState: function(view, signals) {
+        var self = this, changed = !signals;
+        var state = view.getState({signals: signals || vega.falsy, recurse: true,
+            data: function(name) { return /_store$/.test(name); }});
+        (function copies(st) {
+            if (Object.keys(st.signals || {}).length) changed = true;
+            Object.keys(st.data || {}).forEach(function(name) {
+                st.data[name] = self._storeCopy(st.data[name]);
+                if (st.data[name].length) changed = true;
+            });
+            (st.subcontext || []).forEach(copies);
+        })(state);
+        return changed ? state : null;
     },
     // A copy of a selection store's tuples for another view: new tuples
     // without Vega's tuple id (a symbol key), so neither view writes onto
