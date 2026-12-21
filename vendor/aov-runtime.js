@@ -8335,8 +8335,8 @@ window.AoV = window.AoV || {
     _dataGroup: function(id) { return 'aov:' + id; },
     // Per plot, the rows its tables show: key -> {row, table}.
     _dataLinks: {},
-    _rowKeys: typeof WeakMap === 'function' ? new WeakMap() : null,
-    _rowSeq: 0,
+    _tableRowKeys: typeof WeakMap === 'function' ? new WeakMap() : null,
+    _tableRowSeq: 0,
     _tableSeq: 0,
     // The link of a table of plot `id` whose `rows` were built from the
     // view's rows `sources` (same order), as {group, keys: Map(row -> key)};
@@ -8351,12 +8351,12 @@ window.AoV = window.AoV || {
             });
             return keys.size ? {group: link.group, keys: keys} : null;
         }
-        if (!this._rowKeys || typeof Map !== 'function') return null;
+        if (!this._tableRowKeys || typeof Map !== 'function') return null;
         var reg = this._dataLinks[id] || (this._dataLinks[id] = new Map()), table = ++this._tableSeq;
         sources.forEach(function(t, i) {
             if (!t || typeof t !== 'object') return;
-            var k = self._rowKeys.get(t);
-            if (k === undefined) { k = String(++self._rowSeq); self._rowKeys.set(t, k); }
+            var k = self._tableRowKeys.get(t);
+            if (k === undefined) { k = String(++self._tableRowSeq); self._tableRowKeys.set(t, k); }
             reg.set(k, {row: t, table: table});
             keys.set(rows[i], k);
         });
@@ -8372,7 +8372,7 @@ window.AoV = window.AoV || {
     _dataKeysOf: function(id, d) {
         var reg = this._dataLinks[id];
         if (!reg || !reg.size || !d || typeof d !== 'object') return [];
-        var k = this._rowKeys.get(d);
+        var k = this._tableRowKeys.get(d);
         if (k !== undefined && reg.has(k)) return [k];
         var self = this, keys = [];
         reg.forEach(function(e, key) { if (self._sharedMatch(d, e.row) === true) keys.push(key); });
@@ -8438,7 +8438,7 @@ window.AoV = window.AoV || {
         var self = this, wanted = new Set(keys), tables = new Set(shown.map(function(e) { return e.table; }));
         this.highlight(id, function(d) {
             if (!d || typeof d !== 'object') return true;
-            var k = self._rowKeys.get(d), e = k === undefined ? null : reg.get(k);
+            var k = self._tableRowKeys.get(d), e = k === undefined ? null : reg.get(k);
             if (e) return tables.has(e.table) ? wanted.has(k) : true;
             var match = null;
             for (var i = 0; i < shown.length; i++) {
