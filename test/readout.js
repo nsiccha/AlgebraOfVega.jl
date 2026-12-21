@@ -377,6 +377,51 @@
             check(text === want, 'readout text ' + JSON.stringify(s) + ': ' + JSON.stringify(text));
         }
 
+        // The numeric x heading and plain values share the four-digit rule.
+        for (const [view, words, value, want] of [
+            [enView, enWords, 0, '0'],
+            [enView, enWords, 0.0001, '0.0001'],
+            [deView, deWords, -0.0001, '−0,0001'],
+            [enView, enWords, 9.9999e-5, '0.0001'],
+            [enView, enWords, 9.9999e-6, '1·10⁻⁵'],
+            [enView, enWords, 5.52187e-161, '5.522·10⁻¹⁶¹'],
+            [deView, deWords, -5.177e-230, '−5,177·10⁻²³⁰'],
+            [enView, null, Number.MIN_VALUE, '4.941·10⁻³²⁴']]) {
+            const text = AoV._readoutText(view, {median: value, lo: null, hi: null}, words);
+            const heading = AoV._readoutHeading(view, {xTitle: 'Dose'}, value);
+            check(text === want && heading === 'Dose: ' + want, value + ' gave ' + text + ' and ' + heading);
+        }
+
+        // Hover alone must not extend a fitted or scrolling figure, even
+        // when neither side of the rule has room for a long series name.
+        const densityId = 'ro-density', density = await ready(densityId);
+        const plot = document.getElementById(densityId), frame = plot.closest('.aov-plot-area');
+        frame.style.overflowX = 'auto';
+        for (const [width, x, want] of [[800, 1, '5.522·10⁻¹⁶¹'], [260, 1, '5.522·10⁻¹⁶¹'], [260, 3, '5.177·10⁻²³⁰']]) {
+            frame.style.width = width + 'px';
+            frame.scrollLeft = x === 3 ? frame.scrollWidth : 0;
+            await settle();
+            const before = frame.scrollWidth, scroll = frame.scrollLeft;
+            check((before > width) === (width === 260) && (scroll > 0) === (x === 3), 'density frame at ' + x + ': ' + before);
+            const point = items(density, mark('area', 'x', x))[0];
+            pointerAt(densityId, point.x, density.height() / 2);
+            await settle();
+            const rows = box(densityId), b = plot.querySelector('.aov-readout');
+            check(rows && rows.includes('Joint: ' + want) && rows.includes('Reference'.repeat(7) + ': 0.8954'),
+                'density rows: ' + JSON.stringify(rows));
+            const rect = b.getBoundingClientRect(), bounds = frame.getBoundingClientRect();
+            check(rect.left >= bounds.left - 0.5 && rect.right <= bounds.right + 0.5 && b.scrollWidth <= b.clientWidth &&
+                frame.scrollWidth === before && frame.scrollLeft === scroll, 'density readout overflow at ' + x + ' in ' + width);
+            const longRow = Array.from(b.children).find(row => row.textContent.startsWith('Reference'));
+            const dot = longRow.querySelector('span').getBoundingClientRect(), label = document.createRange();
+            label.selectNodeContents(longRow.lastChild);
+            const firstLine = label.getClientRects()[0];
+            check(dot.top >= firstLine.top && dot.bottom <= firstLine.bottom, 'series colour separated from its label');
+            leave(densityId);
+            await settle();
+            check(frame.scrollWidth === before && frame.scrollLeft === scroll, 'density frame changed on leave');
+        }
+
         // A figure whose only line is passive gets no readout.
         await ready('ro-passive');
         check(!(AoV._readouts['ro-passive'] && AoV._readouts['ro-passive'].plan), 'a passive line got a readout');

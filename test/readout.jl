@@ -91,6 +91,15 @@ end
 
     vl(pairs...) = Dict{String,Any}(pairs...)
     vq(field, title=nothing) = vl("field" => field, "type" => "quantitative", "title" => title)
+    # A tiny density beside an ordinary one with an unbroken series name.
+    # The drawing fits the page and can also scroll in a narrower frame.
+    densities = [vl("x" => x, "density" => y, "series" => name)
+        for (name, ys) in [("Joint", [0.0, 5.522e-161, 1.0, 5.177e-230, 0.0]),
+                           (repeat("Reference", 7), fill(0.8954, 5))] for (x, y) in zip(0:4, ys)]
+    density = vl("width" => 480, "height" => 180, "mark" => "area",
+        "data" => vl("values" => densities), "encoding" => vl("x" => vq("x", "Dose"),
+            "y" => merge(vq("density"), vl("stack" => nothing)),
+            "color" => vl("field" => "series", "type" => "nominal", "legend" => nothing)))
     # A and Fit repeat at x=2. Fit shares the line's name and y field,
     # but a single observation must not inherit the line's interval.
     # The next x on the line lies inside a point's radius.
@@ -225,6 +234,7 @@ end
                 vdraw(data(hours) * mapping(:hour => "Hour", :added => "Added dose rate"; color=direct("Model")) *
                     visual(Lines) * size; id="ro-direct"),
                 vdraw(stays * size * locale_config(:de); id="ro-counts"),
+                to_node(density; id="ro-density"),
                 vdraw(hist_line; id="ro-hist-line"),
                 vdraw(hist_stack; id="ro-hist-stack"),
                 vdraw(hist_facet; id="ro-hist-facet"),
