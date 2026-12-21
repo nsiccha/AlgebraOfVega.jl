@@ -414,6 +414,7 @@ labels feed the nominal-x `sort` order; without a renamer, group keys stringify.
     layer = pregrouped(fill.(1:2, 5), [randn(5) for _ in 1:2])
     # pregrouped() returns a single Layer (data * mapping)
     @test AlgebraOfVega.is_pregrouped(layer)
+    @test to_vegalite(layer)["mark"] == "boxplot"
 end
 
 """
@@ -1343,6 +1344,32 @@ mismatched type or a plain visual layer.
     layer3 = data((; x=[1.0])) * mapping(:x) * visual(Scatter)
     a4 = AlgebraOfVega.extract_transformation(layer3, AlgebraOfVega.TidybayesAnalysis)
     @test isnothing(a4)
+end
+
+@testitem "plain layers default to filled Scatter" setup=[AoVTestImports] tags=[:translation, :regression] begin
+    df = (; x=[1, 2, 3], y=[2, 1, 3], g=["a", "b", "a"])
+    pts = data(df) * mapping(:x, :y)
+    vl(spec) = to_vegalite(spec; interactive=false)
+    scatter = pts * visual(Scatter)
+    @test vl(pts)["mark"] == Dict("type" => "point", "filled" => true)
+    @test vl(pts) == vl(pts * visual()) == vl(scatter)
+    @test vl(pts * visual(; color=:red) * visual(; markersize=8)) ==
+          vl(pts * visual(Scatter; color=:red, markersize=8))
+
+    # A layer's fill wins over figure-wide defaults in both spellings.
+    theme = config(config=(; point=(; filled=false)))
+    @test vl(pts * theme) == vl(scatter * theme)
+    @test vl(pts * theme)["mark"]["filled"] === true
+    @test vl(pts * visual(; filled=false)) == vl(pts * visual(Scatter; filled=false))
+    @test vl(pts * visual(; filled=false))["mark"]["filled"] === false
+
+    lines = pts * visual(Lines)
+    @test vl(pts + lines) == vl(scatter + lines)
+    panels = data(df) * mapping(:x, :y; color=:g, col=:g)
+    @test vl(panels) == vl(panels * visual(Scatter))
+    # A density with y groups has a separate path for its point overlays.
+    grouped = data(df) * mapping(:x; y=:g)
+    @test vl(grouped * density() + grouped) == vl(grouped * (density() + visual(Scatter)))
 end
 
 """

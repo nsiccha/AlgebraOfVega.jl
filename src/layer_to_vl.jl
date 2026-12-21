@@ -53,6 +53,22 @@ function layer_to_vl(layer::Layer; is_sublayer=false)
     _literal_fields!(spec)
 end
 
+# Resolve the default only after composing all the visual terms. A styling
+# term like visual(; color=:red) leaves the plot type unspecified.
+_plain_visual(::Nothing) = Visual(Scatter)
+_plain_visual(vis::Visual) = vis.plottype === Plot{:plot} ?
+    Visual(Scatter, vis.attributes, vis.target) : vis
+
+# Analyses and pregrouped layers have their own defaults.
+_only_visuals(::Visual) = true
+_only_visuals(t::ComposedFunction) = _only_visuals(t.outer) && _only_visuals(t.inner)
+_only_visuals(t) = t === identity
+
+function _resolved_visual(layer::Layer)
+    vis = extract_visual(layer)
+    _only_visuals(layer.transformation) && !is_pregrouped(layer) ? _plain_visual(vis) : vis
+end
+
 """Translate a plain (non-analysis, non-pregrouped) AoG layer to VL.
 
 `positional_channels` names the channels the layer's positionals lower to;
@@ -65,19 +81,17 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
     table = extract_data(layer)
     !isnothing(table) && (spec["data"] = data_to_vl(table))
 
-    # Visual / mark (default to Scatter like AoG)
-    vis = extract_visual(layer)
-    plot_type = !isnothing(vis) ? vis.plottype : Nothing
+    vis = _plain_visual(extract_visual(layer))
+    plot_type = vis.plottype
     # A bar's `direction`, `fillto`, `width` and `gap` place its positionals,
     # its base and its edges, so they are lowered here, as encodings, rather
     # than as mark properties.
-    bar = !isnothing(vis) && plot_type <: BarPlot
-    interval = !isnothing(vis) && plot_type <: Union{Errorbars, Rangebars}
+    bar = plot_type <: BarPlot
+    interval = plot_type <: Union{Errorbars, Rangebars}
     horizontal = bar && _bar_direction(vis) === :x
     bar_size = bar ? _bar_size(vis) : nothing
     encoded_attrs = bar ? _bar_encoded_attrs(vis) : interval ? (:direction,) : ()
-    spec["mark"] = isnothing(vis) ? "point" :
-        _visual_mark(_without_attributes(vis, encoded_attrs))
+    spec["mark"] = _visual_mark(_without_attributes(vis, encoded_attrs))
     horizontal && (spec["mark"] = _with_mark_property(spec["mark"], "orient", "horizontal"))
 
     # Encoding from positional + named
@@ -91,22 +105,22 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
         # second (how far it reaches) the x axis; a lone positional is the
         # bars' length, on x.
         length(layer.positional) == 1 ? ["x"] : ["y", "x"]
-    elseif !isnothing(vis) && plot_type <: HLines
+    elseif plot_type <: HLines
         ["y"]
-    elseif !isnothing(vis) && plot_type <: VLines
+    elseif plot_type <: VLines
         ["x"]
-    elseif !isnothing(vis) && plot_type <: VSpan
+    elseif plot_type <: VSpan
         # AoG's `aesthetic_mapping(VSpan, 2)`: both positionals are x, the
         # band's low and high edges. With no y encoding Vega-Lite draws the rect
         # over the whole plot height, also on a nominal (band) y scale.
         ["x", "x2"]
-    elseif !isnothing(vis) && plot_type <: HSpan
+    elseif plot_type <: HSpan
         ["y", "y2"]
     elseif interval
         _interval_channels(plot_type, vis, length(layer.positional))
-    elseif !isnothing(vis) && plot_type <: Band
+    elseif plot_type <: Band
         ["x", "y", "y2"]
-    elseif !isnothing(vis) && plot_type <: Heatmap
+    elseif plot_type <: Heatmap
         # AoG's `aesthetic_mapping(Heatmap, 3)`: the third positional is the
         # cells' value, drawn as their colour.
         ["x", "y", "color"]
@@ -133,7 +147,7 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
     # disable stacking on both range endpoints so coloured bands overlay exactly
     # as they do in Makie/AlgebraOfGraphics. This is the same rule `_unstack_area!`
     # applies to density areas (user decision `1ceow72`).
-    if !isnothing(vis) && plot_type <: Band
+    if plot_type <: Band
         for channel in ("y", "y2")
             haskey(encoding, channel) && (encoding[channel]["stack"] = nothing)
         end
@@ -146,7 +160,7 @@ function _plain_layer_to_vl(layer::Layer; is_sublayer=false,
     end
 
     # After the tooltip, which names each cell's (bar's) centre, not its edges.
-    !isnothing(vis) && plot_type <: Heatmap && _heatmap_cells!(spec, encoding)
+    plot_type <: Heatmap && _heatmap_cells!(spec, encoding)
     bar && _bar_edges!(spec, encoding, bar_size)
     _errorbar_offsets!(spec, encoding, plot_type, table)
 
@@ -1069,7 +1083,7 @@ function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
 
     # Check if we have visual layers alongside density (raincloud-style) — need range scaling
     has_visual_layers = any(l -> begin
-        isnothing(extract_transformation(l, DensityAnalysis)) && isnothing(extract_transformation(l, TidybayesAnalysis)) && !isnothing(extract_visual(l))
+        isnothing(extract_transformation(l, DensityAnalysis)) && isnothing(extract_transformation(l, TidybayesAnalysis)) && !isnothing(_resolved_visual(l))
     end, layers.layers)
 
     for layer in layers.layers
@@ -1145,7 +1159,7 @@ function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
                 # Standard layer (e.g. visual(Scatter, BoxPlot)) inside facet
                 # Strip the facet field from encoding — it's handled by facet, not y axis
                 x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
-                vis = extract_visual(layer)
+                vis = _resolved_visual(layer)
                 if !isnothing(vis)
                     mark = _visual_mark(vis)
 
