@@ -4423,10 +4423,15 @@ function _zoom_owner(layers::AbstractVector, channels)
     best
 end
 
-# The automatic zoom/pan selection on `channels`.
+# Vega-Lite's default wheel! consumes even a sideways swipe and sets a zoom
+# extent at factor 1. Filter before consumption so the browser can scroll the
+# frame. A trackpad pinch arrives as a Ctrl-wheel and always belongs to zoom.
 _auto_zoom_param(channels) = Dict{String,Any}(
     "name" => _AUTO_ZOOM,
-    "select" => Dict{String,Any}("type" => "interval", "encodings" => collect(channels)),
+    "select" => Dict{String,Any}(
+        "type" => "interval", "encodings" => collect(channels),
+        "zoom" => "wheel![event.ctrlKey || abs(event.deltaY) >= abs(event.deltaX)]",
+    ),
     "bind" => "scales",
 )
 
