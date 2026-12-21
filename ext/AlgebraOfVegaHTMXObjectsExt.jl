@@ -559,8 +559,10 @@ re-facets, CSV/PNG/SVG download, caption/summary render. `kwargs` forward to
 `with_plot_caption` (e.g. `filename_base`, `share_url`, `html_download`).
 
 The node form `to_html(plot_node, caption; plot_id, ...)` wraps a
-pre-rendered node instead; use it for `signals=`-wired nodes, which degrade
-silently offline (their `htmx.ajax` callback has no server).
+pre-rendered node instead; use it for `signals=`-wired nodes. The page has no
+server, so their `htmx.ajax` requests are never sent: the plot still draws its
+selections, and a line under it (the `no_server` text of `texts`) says that a
+selection here changes only the plot.
 `source`, `base` and `runtime` select the `<head>` as in `vega_head`;
 `source=:inline` inlines AoV's vendored Vega builds, so the saved file renders
 with no network at all. `texts` (a [`PlotTexts`](@ref)) sets the card's

@@ -499,7 +499,11 @@ _sig_get(sig, key::Symbol, default) = get(sig, string(key), default)
 
 Return an embeddable plot node. `id` gives the plot a stable browser identity;
 `width` and `height` override dimensions; `actions` controls export actions.
-`signals` wires browser signal changes to host callbacks. `fit_width` enables
+`signals` wires browser signal changes to host callbacks: each entry
+`(signal, url, target, swap="innerHTML", debounce=300)` sends the signal's value
+to `url` with HTMX and swaps the answer into `target`. On a page with no HTMX
+(a card saved with "⬇ HTML", a `to_html` page) nothing is sent, and a line under
+the plot says that a selection there changes only the plot. `fit_width` enables
 fitting to the available container width. Include `vega_head()` in the host.
 
 A layer drawn from HTMXObjects' `bound(p; columns)` (a property an `@htmx`

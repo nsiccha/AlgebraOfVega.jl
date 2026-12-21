@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.177
+
+- **A `signals=`-wired plot on a page with no server says so under the plot.**
+  A card saved with "⬇ HTML", or a page from `to_html(plot_node, caption)`,
+  loads no HTMX, so its `to_node(...; signals=…)` requests are never sent.
+  Before, a brush there changed only the plot and nothing told the reader. Now
+  a line under the plot says that in the live app a selection updates the page
+  from its server, and that here it changes only the plot. The plot keeps its
+  own selection. A page that loads HTMX is unchanged. The line is the new
+  `no_server` text of `plot_texts` (English and German), so `texts=` sets its
+  words.
+
 ## 0.2.176
 
 - **`flatten` on a column whose name contains a dot, bracket, quote or

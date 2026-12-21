@@ -10323,7 +10323,7 @@ window.AoV = window.AoV || {
     // (`plot_texts`, src/plot_texts.jl); without that attribute they are
     // English. LOCKSTEP: `_TEXTS_EN` is the English set of
     // `_RUNTIME_TEXT_NAMES` in src/plot_texts.jl; test/plot_texts.jl pins them.
-    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row."},
+    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "no_server": "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row."},
     _texts: function(el) {
         var host = el && el.closest ? el.closest('[data-aov-texts]') : null;
         var texts = host ? JSON.parse(host.dataset.aovTexts) : {};
@@ -10825,10 +10825,14 @@ window.AoV = window.AoV || {
         return {rows: built, cols: orderedCols, caption: caption};
     },
 
-    // Wire a signal to an HTMX GET request.
-    // Standalone (no-server) pages load no HTMX: degrade silently instead
-    // of throwing a ReferenceError from the debounced callback.
+    // Wire a signal to an HTMX GET request (`to_node(...; signals=…)`).
+    // A page that loads no HTMX has no server to ask: a card saved with
+    // "⬇ HTML" or a `to_html` page. There the signal still drives the plot
+    // (a brush still highlights), the request is never sent, and a line
+    // under the plot says that a selection no longer updates the page
+    // (`_serverNote`). Never a ReferenceError from the debounced callback.
     signalToHtmx: function(id, signal, url, target, swap, debounceMs) {
+        var self = this;
         debounceMs = debounceMs || 300;
         var timer = null;
         this.onSignal(id, signal, function(name, value) {
@@ -10843,6 +10847,27 @@ window.AoV = window.AoV || {
                 htmx.ajax('GET', fullUrl, {target: target, swap: swap || 'innerHTML'});
             }, debounceMs);
         });
+        // The wiring runs after the embed, which waits for every script of
+        // the page (`htmxoReady`), so a page that loads HTMX has it by now.
+        // A page still parsing runs its deferred scripts first.
+        var check = function() { if (typeof htmx === 'undefined' || !htmx.ajax) self._serverNote(id); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check, {once: true});
+        else check();
+    },
+    // The line under a `signals=`-wired plot on a page with no server, in
+    // the card's language (the `no_server` text). One per plot: a card saved
+    // from a page that showed it keeps that line.
+    _serverNote: function(id) {
+        var el = this._els[id];
+        if (!el || !el.parentNode) return;
+        var host = el.parentNode;
+        if (host.querySelector(':scope > .aov-server-note[data-aov-note-for="' + id + '"]')) return;
+        var note = document.createElement('p');
+        note.className = 'aov-server-note';
+        note.setAttribute('data-aov-note-for', id);
+        note.style.cssText = 'margin:.25em 0 0;font-size:.85em;opacity:.75';
+        note.textContent = this._texts(el)('no_server');
+        host.insertBefore(note, el.nextSibling);
     },
 
     // Client-side encoding remapping: swap color/row/column fields without server round-trip
