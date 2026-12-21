@@ -50,7 +50,8 @@ when it rebuilds group layers (`test/replace_data.js`, "paint order").
     # values, so the figure has no Ribbons | Intervals view).
     cells = [(x, d, g) for g in ("a", "b") for d in 1:20 for x in 1.0:15.0]
     draws = (; x=first.(cells), y=[x + d / 10 for (x, d, _) in cells], draw=getindex.(cells, 2), g=last.(cells))
-    dv = to_vegalite(data(draws) * mapping(:x, :y; group=:draw, color=:g) * lineribbon())
+    dv = to_vegalite(data(draws) * mapping(:x, :y; group=:draw, color=:g) *
+        lineribbon(probs=[0.95, 0.8, 0.5]))
     @test order(dv["layer"]) == by_kind([("area", 0.2), ("area", 0.4), ("area", 0.6), ("line", nothing)], ["a", "b"])
 
     # A group drawn as a single-x glyph keeps its glyph layers after every line

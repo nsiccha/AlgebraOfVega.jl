@@ -126,8 +126,11 @@ struct DotIntervalAnalysis <: TidybayesAnalysis
     orientation::Symbol
 end
 
+# Widest first. Each analysis copies these masses into its own vector.
+const _DEFAULT_PROBS = [0.95, 0.5]
+
 """
-    pointinterval(; probs=[0.95, 0.8, 0.5], point=:median, orientation=:horizontal)
+    pointinterval(; probs=[0.95, 0.5], point=:median, orientation=:horizontal)
     pointinterval(; bands=[:q025 => :q975, :q25 => :q75], probs=nothing, point=nothing, orientation=:horizontal)
 
 Draw nested empirical intervals and a central point. With `probs`, summarize
@@ -158,24 +161,24 @@ function pointinterval(; probs=nothing, point=nothing, bands=nothing,
         return Layer(transformation=PrecomputedIntervalAnalysis(parsed, Symbol.(detail), orientation,
             _bands_probs(probs, parsed, "pointinterval"), _bands_point(point, "pointinterval")))
     end
-    Layer(transformation=PointIntervalAnalysis(Float64.(something(probs, [0.95, 0.8, 0.5])),
+    Layer(transformation=PointIntervalAnalysis(Float64.(something(probs, _DEFAULT_PROBS)),
         _point_statistic(something(point, :median), "pointinterval"), Symbol.(detail), orientation))
 end
 
 """
-    gradient_interval(; probs=[0.95, 0.8, 0.5], point=:median, orientation=:horizontal)
+    gradient_interval(; probs=[0.95, 0.5], point=:median, orientation=:horizontal)
 
 Draw nested quantile intervals with uniform stroke width and varying opacity,
 plus a central point. Orientation, grouping, color, and dodge mappings, and a
 fixed `visual(; color, markersize)`, follow `pointinterval`. Supply raw values;
 `probs` specifies central interval masses.
 """
-gradient_interval(; probs=[0.95, 0.8, 0.5], point=:median, detail=Symbol[], orientation::Symbol=:horizontal) =
+gradient_interval(; probs=_DEFAULT_PROBS, point=:median, detail=Symbol[], orientation::Symbol=:horizontal) =
     Layer(transformation=GradientIntervalAnalysis(Float64.(probs), _point_statistic(point, "gradient_interval"),
         Symbol.(detail), orientation))
 
 """
-    lineribbon(; probs=[0.95, 0.8, 0.5])
+    lineribbon(; probs=[0.95, 0.5])
     lineribbon(; bands=[:q025 => :q975, :q25 => :q75], probs=nothing, point=nothing)
 
 Summarize y at each x with a median line and nested quantile ribbons.
@@ -205,12 +208,12 @@ function _ribbon_layer(name, show_line; probs, bands, point, detail, single_x_gl
     end
     isnothing(point) || throw(ArgumentError(string(name, "(point=", repr(point), "): `point` states what a ",
         "`bands=` ribbon's centre column holds; a ", name, " of raw draws always draws the median")))
-    Layer(transformation=LineRibbonAnalysis(Float64.(something(probs, [0.95, 0.8, 0.5])), show_line,
+    Layer(transformation=LineRibbonAnalysis(Float64.(something(probs, _DEFAULT_PROBS)), show_line,
         Symbol.(detail), single_x_glyph, iv))
 end
 
 """
-    ribbon(; probs=[0.95, 0.8, 0.5])
+    ribbon(; probs=[0.95, 0.5])
     ribbon(; bands=[:q025 => :q975, :q25 => :q75], probs=nothing, point=nothing)
 
 Draw nested quantile bands without the median line. Inputs, grouping, and
@@ -229,7 +232,7 @@ Orientation, grouping, and fixed colors follow `pointinterval`; a fixed
 `markersize` is not applied. The dots are a distribution summary, not
 individual source observations.
 """
-dotinterval(; probs=[0.95, 0.5], n_dots=50, point=:median, detail=Symbol[], orientation::Symbol=:horizontal) =
+dotinterval(; probs=_DEFAULT_PROBS, n_dots=50, point=:median, detail=Symbol[], orientation::Symbol=:horizontal) =
     Layer(transformation=DotIntervalAnalysis(Float64.(probs), n_dots, _point_statistic(point, "dotinterval"),
         Symbol.(detail), orientation))
 
@@ -381,7 +384,7 @@ _resolved_interval_value(::Automatic) = nothing
 _resolved_interval_value(x) = x
 
 _analysis_probs(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis,DotIntervalAnalysis}) = a.probs
-_analysis_probs(_) = [0.95, 0.5]
+_analysis_probs(_) = _DEFAULT_PROBS
 
 # Per-prob interval-style descriptors. Gradient analyses set an opacity ramp
 # with fixed stroke width; non-gradient analyses ramp the stroke width with no

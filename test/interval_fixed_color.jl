@@ -55,9 +55,10 @@ end
         @test all(u -> haskey(u["encoding"], startswith(name, "pointinterval(orientation") ? "x" : "y"), us)
     end
     # The analysis keeps its own rule widths and gradient opacities.
-    us = units(to_vegalite(horizontal(pointinterval()) * visual(; color="black")))
+    probs = [0.95, 0.8, 0.5]
+    us = units(to_vegalite(horizontal(pointinterval(; probs)) * visual(; color="black")))
     @test [u["mark"]["strokeWidth"] for u in us if mark_type(u) == "rule"] == collect(range(1.5, 8, length=3))
-    us = units(to_vegalite(horizontal(gradient_interval()) * visual(; color="black")))
+    us = units(to_vegalite(horizontal(gradient_interval(; probs)) * visual(; color="black")))
     @test [u["encoding"]["opacity"]["value"] for u in us if mark_type(u) == "rule"] == collect(range(0.2, 0.7, length=3))
     dots = only(u for u in units(to_vegalite(horizontal(dotinterval()) * visual(; color="black"))) if mark_type(u) == "circle")
     @test dots["mark"]["opacity"] == 0.6 && dots["mark"]["size"] == 30

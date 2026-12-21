@@ -80,12 +80,13 @@ end
     @test all(own, coloured)
     @test any(m -> get(m, "color", nothing) == "red", coloured)
 
-    # Faceted cells carry it too.
-    faceted = marks(to_vegalite(data(draws) * mapping(:v; y=:g, col=:p) * pointinterval() * visual(; clip=true)))
+    # Faceted cells carry it on all three rules and the point.
+    intervals = pointinterval(probs=[0.95, 0.8, 0.5]) * visual(; clip=true)
+    faceted = marks(to_vegalite(data(draws) * mapping(:v; y=:g, col=:p) * intervals))
     @test length(faceted) == 4 && all(own, faceted)
 
     # In a sum only the layer that authors it is cut.
-    sum_marks = marks(to_vegalite(data(draws) * mapping(:v; y=:g) * pointinterval() * visual(; clip=true) +
+    sum_marks = marks(to_vegalite(data(draws) * mapping(:v; y=:g) * intervals +
         data((; v=[0.0, 1.0], g=["a", "b"])) * mapping(:v, :g) * visual(Scatter)))
     @test count(own, sum_marks) == 4
     @test count(m -> !own(m) && isnothing(clip_of(m)), sum_marks) == 1

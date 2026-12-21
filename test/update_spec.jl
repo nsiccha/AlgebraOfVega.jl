@@ -32,7 +32,7 @@ carry are refused with a console error instead of blanking the plot.
     function figure(t)
         guides = (; value=fill(2.0, length(unique(t.metric))), metric=unique(t.metric))
         (data(t) * mapping(:value => "Value"; y=:model => "Model", color=:family => "Family",
-                col=:metric => "Measurement") * pointinterval() +
+                col=:metric => "Measurement") * pointinterval(probs=[0.95, 0.8, 0.5]) +
             data(guides) * mapping(:value; col=:metric => "Measurement") * visual(VLines; color="#d94848")) *
             config(height=140, scales=scales(X=(; scale=log10)), facet=(; linkxaxes=:none, linkyaxes=:none))
     end
