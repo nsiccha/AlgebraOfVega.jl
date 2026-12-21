@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.178
+
+- **`config(encoding=Dict("facet" => …))` configures a `layout=` wrap drawn
+  with several layers or by an analysis** (such as `lineribbon()`), as it
+  already did a single-mark wrap: its `header`, `sort` and other keys reach the
+  wrap's facet, wherever the override is written. Before, only `row` and
+  `column` overrides reached a facet operator, and a `facet` override was
+  silently dropped. A `row`, `column` or `facet` override no longer also adds a
+  field-less copy of that channel to each layer of a faceted figure, where
+  Vega-Lite ignored it.
+
 ## 0.2.177
 
 - **Plain point layers default to `visual(Scatter)`.** With no plot type,
