@@ -222,6 +222,35 @@
         check(!savedDoc.querySelector('[data-aov-continues]'), 'the saved card keeps the live frame\'s faded edges');
         check(edges('sf-en') === 'right', 'saving the card changed the live frame to ' + edges('sf-en'));
 
+        // The captioned bars have automatic y zoom. Vega targets the item
+        // picked on the last pointer move. Synthetic wheels cannot scroll
+        // the frame, but they must leave the browser free to do so.
+        const view = AoV.views['sf-en'], canvas = el('sf-en').querySelector('canvas.marks');
+        const box = canvas.getBoundingClientRect();
+        const at = {bubbles: true, cancelable: true, clientX: box.left + 150, clientY: box.top + box.height / 2};
+        canvas.dispatchEvent(new PointerEvent('pointermove', at));
+        canvas.dispatchEvent(new MouseEvent('mousemove', at));
+        await view.runAsync();
+        async function wheel(deltaX, deltaY, zoom, ctrlKey = false) {
+            const label = `wheel (${deltaX}, ${deltaY}), ctrl=${ctrlKey}`;
+            const selection = JSON.stringify(view.signal('grid'));
+            const domain = view.scale('y').domain();
+            const event = new WheelEvent('wheel', {...at, deltaX, deltaY, ctrlKey});
+            canvas.dispatchEvent(event);
+            const cancelled = event.defaultPrevented;
+            await view.runAsync();
+            check(cancelled === zoom, label + ' cancelled=' + cancelled);
+            check(view.scale('y').domain().some((v, i) => v !== domain[i]) === zoom, label + ' wrong y zoom');
+            // Even a factor-one zoom would set the selection and clip marks.
+            if (!zoom) check(JSON.stringify(view.signal('grid')) === selection, label + ' changed the selection');
+        }
+        await wheel(2100, 0, false);
+        await wheel(-250, 10, false);
+        await wheel(0, -240, true);
+        await wheel(250, -10, false);  // preserve a prior zoom
+        await wheel(-120, -120, true);
+        await wheel(250, -10, true, true);  // pinch
+
         // Teardown drops the observer; the frame's words stay with the DOM.
         const ro = AoV._scrollFrames['sf-narrow'];
         check(ro instanceof ResizeObserver, 'sf-narrow has no observer');

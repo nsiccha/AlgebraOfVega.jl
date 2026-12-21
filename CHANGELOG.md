@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.182
+
+- Swipe sideways over a wide plot to scroll to the legend and back. On plots
+  with automatic axis zoom, a wheel gesture scrolls when it moves farther
+  sideways than vertically. Wheel gestures with at least as much vertical
+  movement still zoom, as do trackpad pinches and Ctrl+wheel. Drag to pan.
+
 ## 0.2.181
 
 - **Breaking:** `lineribbon()`, `ribbon()`, `pointinterval()` and
