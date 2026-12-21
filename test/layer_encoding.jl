@@ -176,9 +176,9 @@ end
         @test wrap["sort"] == ["q", "p"]
         @test isempty(cell_channels(vl, "facet"))
     end
-    # The authored header keys AoV does not set keep their defaults beside it.
+    # The figure-wide header defaults (`config.header`) stay beside the override.
     layered = to_vegalite(base * (visual(Lines) + visual(Scatter)) * config(encoding=override))
-    @test haskey(layered["facet"]["header"], "title") && isnothing(layered["facet"]["header"]["title"])
+    @test layered["config"]["header"]["labelLimit"] == 0
     # Written on one summand, it still configures the shared wrap.
     summand = to_vegalite(base * visual(Lines) * config(encoding=override) + base * visual(Scatter))
     @test summand["facet"]["header"]["labelFontSize"] == 30
