@@ -1512,27 +1512,40 @@ function _deep_merge_dict!(target::Dict, src::Dict)
     return target
 end
 
+# The field def a facet operator holds for one facet channel: `facet.row` /
+# `facet.column` of a grid, or the wrap's single-field `facet` (`_wrap_facet`).
+# `nothing` when the operator has no such channel (a `facet` override on a grid).
+function _facet_operator_channel(spec::Dict, ch::AbstractString)
+    ch == "facet" && return _wrap_facet(spec)
+    facet = _as_dict(get(spec, "facet", nothing))
+    isnothing(facet) ? nothing : _as_dict(get(facet, ch, nothing))
+end
+
 # Recurse the merge into a child spec only when it's actually a Dict.
 _merge_into_child!(args...) = nothing
 _merge_into_child!(child::Dict, config_enc::Dict) = _merge_encoding_config!(child, config_enc)
 
 """Merge raw `config(encoding=...)` overrides.
 
-A top-level Vega-Lite facet operator *is* the row/column encoding. Route its
-channel overrides to `facet.row` / `facet.column` before the normal layer
-recursion; otherwise a faceted spec has no top-level `encoding`, and the
-override recurses into sublayers where a field-less row/channel dict is inert.
+A top-level Vega-Lite facet operator *is* the facet encoding: `facet.row` /
+`facet.column` for a grid, `facet` itself (its single-field form) for a
+`layout=` wrap. Route the `row` / `column` / `facet` overrides there, and only
+there: the operator's cells cannot facet again, so a field-less facet channel
+in a sublayer's encoding is silently ignored by Vega-Lite, and AoV's scale model
+(`_vl_scale_model!`) would read it as one more facet. A wrap drawn as a single
+view keeps its facet in `encoding.facet`, which the `encoding` merge reaches.
 """
 function _merge_encoding_config!(spec::Dict, config_enc::Dict)
     if haskey(spec, "facet")
-        facet = spec["facet"]
-        for config_key in ("row", "column")
-            haskey(config_enc, config_key) && haskey(facet, config_key) || continue
-            target = _as_dict(facet[config_key])
+        for config_key in _FACET_ENCODING_CHANNELS
+            haskey(config_enc, config_key) || continue
+            target = _facet_operator_channel(spec, config_key)
             override = _as_dict(config_enc[config_key])
             !isnothing(target) && !isnothing(override) &&
                 _deep_merge_dict!(target, override)
         end
+        config_enc = Dict{String,Any}(k => v for (k, v) in config_enc
+                                      if !(string(k) in _FACET_ENCODING_CHANNELS))
     end
     if haskey(spec, "encoding")
         _deep_merge_dict!(spec["encoding"], config_enc)

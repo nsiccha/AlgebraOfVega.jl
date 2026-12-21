@@ -154,6 +154,43 @@ end
     @test tooltip_fields(us[2]) != ["x"]
 end
 
+# aov-use §5 rule (3): a `facet` override configures a `layout=` wrap's one facet
+# however the wrap is drawn. A layered or analysis wrap is a facet operator whose
+# `facet` is the field def itself; before, only `row`/`column` were routed there and
+# a `facet` override sank into the cells, where Vega-Lite ignores it
+# (snag `aov-facet-encodi-7a9cf54e`).
+@testitem "a facet override configures every layout= wrap" setup=[AoVLayerEncodingFixtures] tags=[:translation, :config, :facet] begin
+    rows = (; x=[1.0, 2.0, 3.0, 4.0], y=[1.0, 2.0, 3.0, 4.0], lo=[0.5, 1.5, 2.5, 3.5],
+            hi=[1.5, 2.5, 3.5, 4.5], panel=["p", "q", "p", "q"])
+    override = Dict("facet" => Dict("header" => Dict("labelFontSize" => 30, "labelColor" => "red"),
+                                    "sort" => ["q", "p"]))
+    base = data(rows) * mapping(:x, :y; layout=:panel)
+    cell_channels(vl, ch) = [u for u in units(vl) if u !== vl && haskey(get(u, "encoding", Dict()), ch)]
+    # The layered operator, an analysis operator and a single view's `encoding.facet`.
+    for spec in (base * (visual(Lines) + visual(Scatter)), base * lineribbon(bands=[:lo => :hi]),
+                 base * visual(Lines))
+        vl = to_vegalite(spec * config(encoding=override))
+        wrap = AlgebraOfVega._wrap_facet(vl)
+        @test wrap["field"] == "panel"
+        @test wrap["header"]["labelFontSize"] == 30 && wrap["header"]["labelColor"] == "red"
+        @test wrap["sort"] == ["q", "p"]
+        @test isempty(cell_channels(vl, "facet"))
+    end
+    # The authored header keys AoV does not set keep their defaults beside it.
+    layered = to_vegalite(base * (visual(Lines) + visual(Scatter)) * config(encoding=override))
+    @test haskey(layered["facet"]["header"], "title") && isnothing(layered["facet"]["header"]["title"])
+    # Written on one summand, it still configures the shared wrap.
+    summand = to_vegalite(base * visual(Lines) * config(encoding=override) + base * visual(Scatter))
+    @test summand["facet"]["header"]["labelFontSize"] == 30
+    @test isempty(cell_channels(summand, "facet"))
+    # A grid's row override still reaches its operator, and no longer leaves a
+    # field-less `row` in the cells.
+    grid = to_vegalite(data(rows) * mapping(:x, :y; row=:panel) * (visual(Lines) + visual(Scatter)) *
+        config(encoding=Dict("row" => Dict("sort" => ["q", "p"]))))
+    @test grid["facet"]["row"]["sort"] == ["q", "p"]
+    @test isempty(cell_channels(grid, "row"))
+end
+
 @testitem "successive config(encoding=...) terms merge per channel" setup=[AoVLayerEncodingFixtures] tags=[:translation, :config] begin
     base = data(observed_rows) * mapping(:group, :value) * visual(Scatter)
     tooltip = tip("group", "label")
