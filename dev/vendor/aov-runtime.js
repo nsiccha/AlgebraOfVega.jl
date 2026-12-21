@@ -2237,7 +2237,10 @@ window.AoV = window.AoV || {
     },
     _unmount: function(id, slot) {
         var el = this._els[id], result = this._results[id];
-        if (result) slot.state = this._viewportState(result);
+        if (result) {
+            slot.state = this._viewportState(result);
+            this._saveBoundInputs(this._cur[id], result.view);
+        }
         // Invalidate a running vegaEmbed. The per-id render queue serializes
         // a quick return behind it. The next draw reads width and theme anew.
         delete this._gens[id];
@@ -3142,6 +3145,49 @@ window.AoV = window.AoV || {
         });
     },
 
+    // Keep scalar Vega-Lite inputs for this spec only. Selection stores and
+    // zoom have their own viewport policy. Don't capture rows or layout.
+    _saveBoundInputs: function(cur, view) {
+        var params = cur.spec.params;
+        if (!Array.isArray(params)) return;
+        var names = new Set();
+        params.forEach(function(p) {
+            if (p.bind && p.bind.input && !p.select && p.expr === undefined) names.add(p.name);
+        });
+        if (!names.size) return;
+        cur.inputs = view.getState({data: vega.falsy, recurse: false, signals: function(name, op) {
+            var v = op.value;
+            return names.has(name) && (v === null || typeof v === 'string' ||
+                typeof v === 'boolean' || Number.isFinite(v));
+        }}).signals;
+    },
+    // Seed the drawing's private copy before Vega creates the controls and
+    // evaluates filters. Keep the authored defaults for a fresh embed.
+    _seedBoundInputs: function(s, inputs, el) {
+        if (!inputs) return;
+        var focus, active = document.activeElement;
+        (s.params || []).forEach(function(p) {
+            if (!Object.prototype.hasOwnProperty.call(inputs, p.name)) return;
+            p.value = inputs[p.name];
+            if (!active || active.name !== p.name || !active.closest('.vega-bind')) return;
+            var host = p.bind.element ? document.querySelector(p.bind.element) : el;
+            if (host && host.contains(active)) focus = {host: host, name: p.name};
+        });
+        return focus;
+    },
+    _restoreInputFocus: function(focus) {
+        // Never move focus away from a control the reader reached while drawing.
+        if (!focus || document.activeElement !== document.body) return;
+        var controls = focus.host.querySelectorAll('.vega-bind [name]');
+        for (var i = 0; i < controls.length; i++) {
+            var c = controls[i];
+            if (c.name === focus.name && (c.type !== 'radio' || c.checked)) {
+                c.focus({preventScroll: true});
+                return;
+            }
+        }
+    },
+
     // `keepData` retains rows added via updateData/appendData on re-embed.
     // `into` is the element to draw in, for an embed that no inline script
     // calls (a figure that waited for its swap to end); else _plotElement.
@@ -3337,7 +3383,11 @@ window.AoV = window.AoV || {
             // Measured in the loaded font.
             self._captionedPadding(el, s, embedOpts);
             // Replace (not leak) the previous view
-            if (slot && drawn && self._results[id]) slot.state = self._viewportState(self._results[id]);
+            if (drawn && self._results[id]) {
+                if (slot) slot.state = self._viewportState(self._results[id]);
+                self._saveBoundInputs(cur, self._results[id].view);
+            }
+            var focus = self._seedBoundInputs(s, cur.inputs, el);
             self._finalizeView(id);
             // Only the latest embed registers its view; one that resolves after
             // a newer embed (or a dispose) started is finalized instead.
@@ -3386,6 +3436,7 @@ window.AoV = window.AoV || {
                 }
                 self._results[id] = result;
                 drawn = true;
+                delete cur.inputs;
                 if (slot) slot.state = null;
                 self._redraws[id] = again;
                 var notice = el && el.querySelector('.aov-render-error');
@@ -3405,6 +3456,7 @@ window.AoV = window.AoV || {
                 self._mapZoom(id, view, result.vgSpec);
                 self._frameSync(id, view);
                 self._selectEmbedded(id, view);
+                self._restoreInputFocus(focus);
                 // Run anything queued before the view was ready (e.g. appendData)
                 var pending = self._pending[id] || [];
                 delete self._pending[id];
