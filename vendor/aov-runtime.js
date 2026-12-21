@@ -104,7 +104,7 @@ window.AoV = window.AoV || {
         '_cur', '_pickers', '_mappings', '_themeKeys', '_reembeds', '_redraws', '_frames',
         '_highlights', '_hovers', '_touches', '_unmeasured', '_ribbonViews', '_scrollFrames',
         '_mapZooms', '_mapPinches', '_readouts', '_refPending', '_adopting', '_legendZooms', '_intervalsHidden',
-        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects', '_bandFloors', '_swapPlans'],
+        '_keyedShown', '_legendFits', '_fitRemedies', '_dataAspects', '_bandFloors', '_swapPlans', '_dataLinks'],
 
     // Whether the runtime sizes this spec to its container: Julia's
     // `_embed_spec` marks a responsive layered/faceted/per-column spec with
@@ -3155,6 +3155,7 @@ window.AoV = window.AoV || {
             delete self._frames[id];
             delete self._mapZooms[id];
             delete self._keyedShown[id];
+            delete self._dataLinks[id];
         } else if (!keepData) {
             delete self._liveRows[id];
             delete self._keyedShown[id];
@@ -5716,6 +5717,7 @@ window.AoV = window.AoV || {
         });
         self.whenReady(id, function() {
             self._syncCsvEntries(id);
+            delete self._dataLinks[id];
             var sel = '[data-aov-plot-id="' + id + '"]';
             document.querySelectorAll('.aov-data-raw-body' + sel + ', .aov-data-pretty-body' + sel)
                 .forEach(function(body) {
@@ -7836,6 +7838,11 @@ window.AoV = window.AoV || {
         this._dispatch(id, 'aov:hover', {id: id, datum: Object.assign({}, row), event: event});
         // A readout along the link key announces the x it shows itself.
         h.key = this._readoutOwnsLink(id) ? null : this._announce(id, row);
+        // So does a readout for the figure's own tables (_readoutOwnsData).
+        if (!this._link(id) && !this._readoutOwnsData(id)) {
+            var rows = this._dataKeysOf(id, row);
+            h.data = rows.length ? this._announceData(id, rows) : null;
+        }
     },
     _hoverLeave: function(id, event) {
         var self = this, h = self._hovers[id];
@@ -7851,6 +7858,7 @@ window.AoV = window.AoV || {
         delete this._hovers[id];
         this._dispatch(id, 'aov:hoverend', {id: id, datum: Object.assign({}, h.row), event: event});
         if (h.key !== null) this._announceKey(id, null);
+        if (h.data) this._announceData(id, []);
     },
 
     // --- Touch input ---
@@ -8306,6 +8314,141 @@ window.AoV = window.AoV || {
         var link = this._link(id), st = link && this._linkState[link.group];
         if (st && st.keys.length && st.source !== this._els[id]) this._showLinkKeys(id, link, st.keys);
     },
+
+    // --- A figure and its own data tables ---
+    // The "Show data" and "Show summary" tables (showPlotData,
+    // renderPrettySummary) show the rows the figure's marks are drawn from,
+    // so a row and its marks are linked by hover with nothing to set (user
+    // principles `hover-link`, `stack-ux-default`; snag
+    // aov-show-data-ta-25e99381). The tables are members of a link group as
+    // HTMXObjects' tables are: `data-htmxo-link` names the group,
+    // `data-htmxo-link-key` keys a row, and HTMXObjects' table runtime
+    // announces a hovered row and lights the rows a member announces. A
+    // figure with `config(link=(; group, key))` puts its tables in that group,
+    // keyed by that column, so a row lights the group's other members too.
+    // Any other figure puts them in a group of its own, `aov:<plot id>`,
+    // keyed by the row itself (_tableLink): a hovered row lights the marks
+    // drawn from that row (_showDataKeys), and a hovered mark, or the x the
+    // readout shows, lights its rows (_dataKeysOf). A mark drawn from a row
+    // the browser derived (a bar Vega-Lite counts) goes with the rows that
+    // agree with it on every column they share (_sharedMatch).
+    _dataGroup: function(id) { return 'aov:' + id; },
+    // Per plot, the rows its tables show: key -> {row, table}.
+    _dataLinks: {},
+    _tableRowKeys: typeof WeakMap === 'function' ? new WeakMap() : null,
+    _tableRowSeq: 0,
+    _tableSeq: 0,
+    // The link of a table of plot `id` whose `rows` were built from the
+    // view's rows `sources` (same order), as {group, keys: Map(row -> key)};
+    // null when no row has a key.
+    _tableLink: function(id, rows, sources) {
+        if (!rows || !sources || sources.length !== rows.length) return null;
+        var self = this, link = this._link(id), keys = new Map();
+        if (link) {
+            sources.forEach(function(t, i) {
+                var v = t && t[link.key];
+                if (v !== null && v !== undefined) keys.set(rows[i], self._linkKeyText(link, v));
+            });
+            return keys.size ? {group: link.group, keys: keys} : null;
+        }
+        if (!this._tableRowKeys || typeof Map !== 'function') return null;
+        var reg = this._dataLinks[id] || (this._dataLinks[id] = new Map()), table = ++this._tableSeq;
+        sources.forEach(function(t, i) {
+            if (!t || typeof t !== 'object') return;
+            var k = self._tableRowKeys.get(t);
+            if (k === undefined) { k = String(++self._tableRowSeq); self._tableRowKeys.set(t, k); }
+            reg.set(k, {row: t, table: table});
+            keys.set(rows[i], k);
+        });
+        return keys.size ? {group: this._dataGroup(id), keys: keys} : null;
+    },
+    // A linked table shows its group's current keys once built (a page turned).
+    _linkShown: function(table) {
+        if (table.dataset.htmxoLink && typeof window.htmxoLinkApply === 'function') window.htmxoLinkApply(table, false);
+    },
+    // The keys of the shown rows a mark's row `d` stands for: the row itself,
+    // else every shown row that agrees with it on the columns they share.
+    // Empty while no table of the figure has been shown.
+    _dataKeysOf: function(id, d) {
+        var reg = this._dataLinks[id];
+        if (!reg || !reg.size || !d || typeof d !== 'object') return [];
+        var k = this._tableRowKeys.get(d);
+        if (k !== undefined && reg.has(k)) return [k];
+        var self = this, keys = [];
+        reg.forEach(function(e, key) { if (self._sharedMatch(d, e.row) === true) keys.push(key); });
+        return keys;
+    },
+    // Whether rows `a` and `b` hold the same values in every column both
+    // have: true, false, or null when they share none. Only plain values
+    // compare (a time as its milliseconds); the merged layers' `__src` and
+    // the runtime's `__aov…` columns do not.
+    _sharedMatch: function(a, b) {
+        var any = false, has = Object.prototype.hasOwnProperty;
+        for (var f in a) {
+            if (!has.call(a, f) || !has.call(b, f) || f === '__src' || f.indexOf('__aov') === 0) continue;
+            var x = a[f], y = b[f];
+            if (x instanceof Date) x = +x;
+            if (y instanceof Date) y = +y;
+            if ((x !== null && typeof x === 'object') || (y !== null && typeof y === 'object')) continue;
+            any = true;
+            if (x !== y && (x === null || x === undefined || y === null || y === undefined || String(x) !== String(y)))
+                return false;
+        }
+        return any ? true : null;
+    },
+    // Announce the figure's own rows `keys` (none: the hover ended).
+    _announceData: function(id, keys) {
+        document.dispatchEvent(new CustomEvent('htmxo:link', {detail: {group: this._dataGroup(id),
+            key: keys.length === 1 ? keys[0] : null, keys: keys, source: this._els[id] || null}}));
+        return keys.length ? keys : null;
+    },
+    // A figure with a readout shows a hovered table row at the row's x, as
+    // it does for a link keyed by its x (_showLinkKeys), and announces the
+    // rows at the x it shows.
+    _readoutOwnsData: function(id) {
+        var st = this._readouts[id];
+        return !this._link(id) && !!(st && st.plan);
+    },
+    // The x key (_readoutAtKey) of shown row `t`, or null when the readout
+    // does not run along a column the row has.
+    _readoutDataKey: function(id, t) {
+        var st = this._readouts[id];
+        if (!st || !st.plan || !t) return null;
+        var fields = (st.plan.xFields && st.plan.xFields.length) ? st.plan.xFields : [st.plan.x];
+        for (var i = 0; i < fields.length; i++) {
+            var v = t[fields[i]];
+            if (fields[i] && v !== null && v !== undefined) return this._linkKeyText(null, v);
+        }
+        return null;
+    },
+    // Show the figure's rows `keys`, which a table row announced: the marks
+    // drawn from those rows stay bright and the rest of their table's marks
+    // dim, as a link group's keys do; marks of rows no table shows go with
+    // the rows by the columns they share, and stay bright when they share
+    // none. With a readout, one row shows the readout at its x instead.
+    _showDataKeys: function(id, keys) {
+        var reg = this._dataLinks[id], shown = [];
+        if (reg) keys.forEach(function(k) { var e = reg.get(k); if (e) shown.push(e); });
+        if (this._readoutOwnsData(id)) {
+            var x = shown.length === 1 ? this._readoutDataKey(id, shown[0].row) : null;
+            if (x !== null) { this.clearHighlight(id); this._readoutAtKey(id, x, {}); return; }
+            this._readoutHide(id, false);
+        }
+        if (!shown.length) { this.clearHighlight(id); return; }
+        var self = this, wanted = new Set(keys), tables = new Set(shown.map(function(e) { return e.table; }));
+        this.highlight(id, function(d) {
+            if (!d || typeof d !== 'object') return true;
+            var k = self._tableRowKeys.get(d), e = k === undefined ? null : reg.get(k);
+            if (e) return tables.has(e.table) ? wanted.has(k) : true;
+            var match = null;
+            for (var i = 0; i < shown.length; i++) {
+                var m = self._sharedMatch(d, shown[i].row);
+                if (m) return true;
+                if (m === false) match = false;
+            }
+            return match === null;
+        });
+    },
     // --- Rows a page computes in the browser ---
     // An HTMXObjects `semantic_app` page that computes a property in the
     // browser raises `htmxo:bound-columns` on each element showing rows of it
@@ -8334,9 +8477,10 @@ window.AoV = window.AoV || {
             var keys = self._linkKeys(d);
             self._linkState[d.group] = {keys: keys, source: d.source || null};
             Object.keys(self._cur).forEach(function(id) {
+                if (d.source && d.source === self._els[id]) return;
                 var link = self._link(id);
-                if (!link || link.group !== d.group || (d.source && d.source === self._els[id])) return;
-                self._showLinkKeys(id, link, keys);
+                if (link) { if (link.group === d.group) self._showLinkKeys(id, link, keys); }
+                else if (d.group === self._dataGroup(id)) self._showDataKeys(id, keys);
             });
         };
         document.addEventListener('htmxo:link', this._linkListener);
@@ -9197,10 +9341,12 @@ window.AoV = window.AoV || {
         this._readoutShow(id, view, f, scope, sameOnly.concat(this._readoutBinsAt(otherOnly, bestBin.value)), items, true);
     },
     // Show the x a link-group member announced: the first panel that has it.
-    _readoutAtKey: function(id, key) {
+    // `given` is the link the key is written by (_linkKeyText), the plot's
+    // own by default.
+    _readoutAtKey: function(id, key, given) {
         var self = this;
         self.whenReady(id, function(view) {
-            var st = self._readouts[id], link = self._link(id);
+            var st = self._readouts[id], link = given || self._link(id);
             if (!st || !st.plan || !link) return;
             var f = self._readoutFrame(view);
             if (!f) return;
@@ -9589,6 +9735,14 @@ window.AoV = window.AoV || {
         if (fromPointer && self._readoutOwnsLink(id)) {
             var key = self._linkKeyText(self._link(id), anchor[0].value);
             if (key !== st.key) { st.key = key; self._announceKey(id, key); }
+        } else if (fromPointer && self._readoutOwnsData(id)) {
+            // The rows of every entry the box lists, for the figure's tables.
+            var rows = [];
+            at.forEach(function(c) {
+                self._dataKeysOf(id, c.datum).forEach(function(k) { if (rows.indexOf(k) === -1) rows.push(k); });
+            });
+            var text = rows.join(' ');
+            if (text !== (st.dataKeys || '')) { st.dataKeys = text; self._announceData(id, rows); }
         }
     },
     // Hide the rule and box; `fromPointer` when the pointer left, which also
@@ -9604,6 +9758,7 @@ window.AoV = window.AoV || {
             st.tip = false;
         }
         if (fromPointer && st.key !== null) { st.key = null; this._announceKey(id, null); }
+        if (fromPointer && st.dataKeys) { st.dataKeys = ''; this._announceData(id, []); }
     },
 
     // --- Plot data download / inline preview ---
@@ -9732,19 +9887,20 @@ window.AoV = window.AoV || {
         var all = [], values = [];
         drawn.forEach(function(d, i) {
             self._splitBySource(self._selectFiltered(id, self._withoutPads(view.data(d.name)))).forEach(function(g) {
-                var group = {label: g.label, rows: g.rows, place: i + 1, dataset: d.name};
+                var group = {label: g.label, rows: g.rows, sources: g.sources, place: i + 1, dataset: d.name};
                 if (d.shown || (g.label !== null && d.shownTags[g.label])) all.push(group);
                 if (d.untagged || (g.label !== null && d.tags[g.label])) values.push(group);
             });
         });
         var groups = values.filter(nonEmpty);
         if (!groups.length) groups = all.filter(nonEmpty);
-        if (!groups.length) return [{label: null, rows: []}];
+        if (!groups.length) return [{label: null, rows: [], sources: []}];
         return groups.map(function(g) {
-            if (g.label !== null || groups.length < 2) return {label: g.label, rows: g.rows};
+            if (g.label !== null || groups.length < 2) return {label: g.label, rows: g.rows, sources: g.sources};
             var position = '_s' + g.place;
             return self._givenTableName(g.dataset) ?
-                {label: g.dataset, position: position, rows: g.rows} : {label: position, rows: g.rows};
+                {label: g.dataset, position: position, rows: g.rows, sources: g.sources} :
+                {label: position, rows: g.rows, sources: g.sources};
         });
     },
 
@@ -9767,25 +9923,29 @@ window.AoV = window.AoV || {
     },
 
     // Split rows by a discriminator column (e.g. "__src" for multi-source layered specs).
-    // Returns [{label, rows}, ...]. If no rows have the column, returns [{label: null, rows}].
+    // Returns [{label, rows, sources}, ...]. If no rows have the column, returns
+    // [{label: null, rows, sources}]. `sources[i]` is the view's row that
+    // `rows[i]` was copied from (the row itself when nothing was dropped), which
+    // the figure's marks are drawn from (_tableLink).
     _splitBySource: function(rows, col) {
         col = col || '__src';
-        if (!rows || !rows.length) return [{label: null, rows: rows || []}];
+        if (!rows || !rows.length) return [{label: null, rows: rows || [], sources: rows || []}];
         var hasCol = rows.some(function(r) { return r && Object.prototype.hasOwnProperty.call(r, col); });
-        if (!hasCol) return [{label: null, rows: rows}];
-        var groups = {};
+        if (!hasCol) return [{label: null, rows: rows, sources: rows}];
+        var groups = {}, sources = {};
         var order = [];
         rows.forEach(function(r) {
             var v = r && r[col];
             var k = v === undefined ? '__none__' : String(v);
-            if (!groups[k]) { groups[k] = []; order.push(k); }
+            if (!groups[k]) { groups[k] = []; sources[k] = []; order.push(k); }
             // Drop the discriminator from the exported row
             var clean = {};
             for (var f in r) { if (f !== col) clean[f] = r[f]; }
             groups[k].push(clean);
+            sources[k].push(r);
         });
         return order.map(function(k) {
-            return {label: k === '__none__' ? null : k, rows: groups[k]};
+            return {label: k === '__none__' ? null : k, rows: groups[k], sources: sources[k]};
         });
     },
 
@@ -10293,8 +10453,11 @@ window.AoV = window.AoV || {
                     headParts.push(s.outerHTML);
                 }
             } else {
+                // The caption's CSS, and HTMXObjects' table CSS, which lights
+                // a "Show data" row while its mark is hovered (_tableLink).
                 var c = s.textContent || '';
-                if (c.indexOf('aov-data-preview') !== -1 || c.indexOf('caption-actions') !== -1) {
+                if (c.indexOf('aov-data-preview') !== -1 || c.indexOf('caption-actions') !== -1 ||
+                    c.indexOf('table[data-htmxo-link]') !== -1) {
                     headParts.push(s.outerHTML);
                 }
             }
@@ -10355,7 +10518,7 @@ window.AoV = window.AoV || {
                 h.style.margin = '0.5rem 0 0.25rem';
                 container.appendChild(h);
             }
-            container.appendChild(self._buildSortableTable(g.rows, null, container));
+            container.appendChild(self._buildSortableTable(g.rows, null, container, self._tableLink(id, g.rows, g.sources)));
         });
         this._frameTables(container);
         container.dataset.aovRendered = '1';
@@ -10414,8 +10577,10 @@ window.AoV = window.AoV || {
     // The rows as a table, sortable by a click on a column heading. Without
     // `cols`, its columns are the rows' own, in their order (`_rowColumns`), as
     // ⬇ CSV lists them. `host` is the element the table goes into, for the words
-    // of a paged table's pager (`_texts`); without it they are English.
-    _buildSortableTable: function(rows, cols, host) {
+    // of a paged table's pager (`_texts`); without it they are English. `link`
+    // ({group, keys}, _tableLink) joins the table to a link group: a row's key
+    // is `keys.get(row)`.
+    _buildSortableTable: function(rows, cols, host, link) {
         var table = document.createElement('table');
         table.className = 'striped';
         table.setAttribute('role', 'grid');
@@ -10424,11 +10589,14 @@ window.AoV = window.AoV || {
             return table;
         }
         if (!cols) cols = this._rowColumns(rows);
-        if (rows.length > this._TABLE_PAGE) return this._pagedTable(table, rows, cols, host);
+        var keys = link ? link.keys : null;
+        if (link) table.dataset.htmxoLink = link.group;
+        if (rows.length > this._TABLE_PAGE) return this._pagedTable(table, rows, cols, host, keys);
         table.appendChild(this._tableHead(cols, function(i, th) {
             if (typeof window.sortTable === 'function') window.sortTable(i, th);
         }));
-        table.appendChild(this._tableBody(rows, cols));
+        table.appendChild(this._tableBody(rows, cols, keys));
+        this._linkShown(table);
         return table;
     },
     _tableHead: function(cols, sort) {
@@ -10444,10 +10612,12 @@ window.AoV = window.AoV || {
         thead.appendChild(trh);
         return thead;
     },
-    _tableBody: function(rows, cols) {
+    _tableBody: function(rows, cols, keys) {
         var tbody = document.createElement('tbody');
         rows.forEach(function(r) {
             var tr = document.createElement('tr');
+            var key = keys ? keys.get(r) : undefined;
+            if (key !== undefined) tr.dataset.htmxoLinkKey = key;
             cols.forEach(function(c) {
                 var td = document.createElement('td');
                 var v = r[c];
@@ -10469,14 +10639,14 @@ window.AoV = window.AoV || {
     // (`_frameTables`); the pagers stay outside it, in reach. The pages
     // state lives on the wrapper (`_aovPages`): a saved page (⬇ HTML) drops
     // the rendered preview and builds it again.
-    _pagedTable: function(table, rows, cols, host) {
+    _pagedTable: function(table, rows, cols, host, keys) {
         var self = this, wrap = document.createElement('div');
         wrap.className = 'aov-table-pages';
         var text = this._texts(host), lang = text('lang');
         var figure = host && host.closest ? host.closest('figure') : null;
         var csv = figure && figure.querySelector('button[data-aov-csv]');
         // `rows` belongs to the caller: sorting works on a copy.
-        wrap._aovPages = {rows: rows, view: rows.slice(), cols: cols, page: 0, text: text,
+        wrap._aovPages = {rows: rows, view: rows.slice(), cols: cols, keys: keys || null, page: 0, text: text,
             number: function(n) { return Number(n).toLocaleString(lang); }};
         table.appendChild(this._tableHead(cols, function(i, th) { self._sortPages(wrap, i, th); }));
         table.appendChild(document.createElement('tbody'));
@@ -10512,7 +10682,8 @@ window.AoV = window.AoV || {
         st.page = Math.max(0, Math.min(st.page, pages - 1));
         var from = st.page * size, to = Math.min(from + size, st.view.length);
         var table = wrap.querySelector('table');
-        table.replaceChild(this._tableBody(st.view.slice(from, to), st.cols), table.tBodies[0]);
+        table.replaceChild(this._tableBody(st.view.slice(from, to), st.cols, st.keys), table.tBodies[0]);
+        this._linkShown(table);
         var frame = table.closest('.aov-table-frame');
         if (frame) frame.scrollTop = 0;
         var shown = [];
@@ -10683,7 +10854,7 @@ window.AoV = window.AoV || {
             }
             var built = self._buildPrettyRows(g.rows, opts, text);
             if (!built) {
-                container.appendChild(self._buildSortableTable(g.rows, null, container));
+                container.appendChild(self._buildSortableTable(g.rows, null, container, self._tableLink(id, g.rows, g.sources)));
                 return;
             }
             if (built.caption) {
@@ -10692,7 +10863,9 @@ window.AoV = window.AoV || {
                 cap.style.cssText = 'font-size:0.85em;opacity:0.75;margin:0 0 0.25rem';
                 container.appendChild(cap);
             }
-            container.appendChild(self._buildSortableTable(built.rows, built.cols, container));
+            var sources = g.sources && built.order.map(function(i) { return g.sources[i]; });
+            container.appendChild(self._buildSortableTable(built.rows, built.cols, container,
+                self._tableLink(id, built.rows, sources)));
         });
         this._frameTables(container);
         container.dataset.aovRendered = '1';
@@ -10805,8 +10978,10 @@ window.AoV = window.AoV || {
         var orderedCols = keyCols.concat([label]);
 
         // Julia's summaries come in hash order, so read along the key columns.
+        // `order[i]` is the place in `rows` of the row built into `built[i]`.
         var empty = function(v) { return v === null || v === undefined; };
-        var built = rows.slice().sort(function(a, b) {
+        var order = rows.map(function(r, i) { return i; }).sort(function(ia, ib) {
+            var a = rows[ia], b = rows[ib];
             for (var i = 0; i < keyCols.length; i++) {
                 var x = a[keyCols[i]], y = b[keyCols[i]];
                 if (empty(x) || empty(y)) {
@@ -10816,16 +10991,17 @@ window.AoV = window.AoV || {
                 if (typeof x !== 'number' || typeof y !== 'number') { x = String(x); y = String(y); }
                 if (x !== y) return x < y ? -1 : 1;
             }
-            return 0;
-        }).map(function(r) {
-            var out = {};
+            return ia - ib;
+        });
+        var built = order.map(function(i) {
+            var r = rows[i], out = {};
             visibleSourceCols.forEach(function(c) { out[c] = r[c]; });
             out[label] = fmt(r[pointCol]) + ' [' + fmt(r[pick.lo]) + ', ' + fmt(r[pick.hi]) + ']';
             return out;
         });
 
         var caption = text('interval', {point: pointLabel, width: pick.label});
-        return {rows: built, cols: orderedCols, caption: caption};
+        return {rows: built, cols: orderedCols, caption: caption, order: order};
     },
 
     // Wire a signal to an HTMX GET request (`to_node(...; signals=…)`).

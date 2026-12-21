@@ -3,7 +3,7 @@ module AlgebraOfVegaHTMXObjectsExt
 using AlgebraOfVega
 using HTMXObjects
 using HTMXObjects: CaptionSpec, render_caption, render_table,
-    caption_style, sortable_table_js, html_only, markdown_only,
+    caption_style, sortable_table_js, sortable_table_styles, html_only, markdown_only,
     format_number, table_texts, TableTexts
 using HTMX: h
 import Tables
@@ -84,7 +84,9 @@ each as its own button. The downloads, in order:
 Also added:
 - A lazy "Show data" `<details>` rendered below the plot (when `data_preview=true`),
   populated on first expand via the Vega view, with the rows the CSV gives,
-  1,000 at a time when there are more.
+  1,000 at a time when there are more. Its rows, and the summary's, are
+  hover-linked to the marks drawn from them (aov-use §11f): in the figure's
+  `config(link=…)` group by its key, else in a group of the figure's own.
 - "Share" clipboard button (when `share_url` is given): copies the absolute
   card URL; appended after `extra_actions` in the caption row.
 
@@ -539,10 +541,13 @@ with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::AbstractS
     with_plot_caption(spec, CaptionSpec(; title=caption); kwargs...)
 
 # Head extras a captioned fragment needs beyond `vega_head()`: caption-row
-# CSS plus the global `sortTable` the lazy "Show data" tables call into.
+# CSS plus the global `sortTable` the lazy "Show data" tables call into, and
+# the table CSS that lights the rows of a hovered mark (the tables are linked
+# to their figure, `_tableLink` in vendor/aov-runtime.js).
 function _caption_head_extra(head_extra::AbstractString)
     io = IOBuffer()
     show(io, MIME"text/html"(), caption_style())
+    show(io, MIME"text/html"(), sortable_table_styles())
     show(io, MIME"text/html"(), sortable_table_js())
     String(take!(io)) * head_extra
 end

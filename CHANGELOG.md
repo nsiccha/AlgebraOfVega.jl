@@ -15,6 +15,24 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.180
+
+- **A captioned figure's "Show data" and "Show summary" tables are
+  hover-linked to the figure, with nothing to set.** Hovering a table row
+  lights the marks drawn from that row and dims the rest of its table's
+  marks, as a link group does. Hovering a mark lights its rows. On a figure
+  with a readout (a line or ribbon), a row shows the readout at the row's x,
+  and the readout lights the rows at the x it shows. A bar that Vega-Lite
+  counts in the browser lights the rows it counts. The tables use
+  HTMXObjects' link-group mechanism. A figure with `config(link=(; group, key))` puts
+  its tables in that group, keyed by that column, so a row also lights the
+  group's other plots and tables. Any other figure puts them in a group of
+  its own, `aov:<plot id>`. `AoV.showPlotData` tables into a page's own
+  container are linked the same way. A standalone `to_html(spec, caption)`
+  page and a ⬇ HTML card carry HTMXObjects' table CSS that lights a row.
+  Before this, the tables took no part in hover linking, and a page had to
+  build a linked table of its own (snag `aov-show-data-ta-25e99381`).
+
 ## 0.2.179
 
 - **A `signals=`-wired plot on a page with no server says so under the plot.**
