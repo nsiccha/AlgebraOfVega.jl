@@ -19,82 +19,52 @@ function _check_interval_value_column(table, value_field::String, orientation::S
     error("interval analysis: value column \"$value_field\" has non-numeric eltype $(eltype(col)) and cannot be reduced with `quantile`; $hint.")
 end
 
+# What an interval analysis reads from its layer: the table, the mapped
+# selectors (`_mapped`) and the axes its orientation puts them on.
 function _extract_interval_fields(layer, orientation::Symbol=:horizontal; default_value="value")
     table = extract_data(layer)
     if orientation === :horizontal
-        value_sel = length(layer.positional) >= 1 ? layer.positional[1] : nothing
-        value_field = isnothing(value_sel) ? default_value : _field_name(value_sel)
-        value_label = isnothing(value_sel) ? default_value : _field_label(value_sel)
-        group_field = haskey(layer.named, :y) ? _field_name(layer.named[:y]) : nothing
-        group_label = haskey(layer.named, :y) ? _field_label(layer.named[:y]) : nothing
-        group_sort = haskey(layer.named, :y) ? _encoding_sort(layer.named[:y]) : nothing
+        value, group = _mapped(layer, 1, default_value), _mapped(layer, :y)
+        axes = (; value="x", value2="x2", group="y", offset="yOffset")
     elseif orientation === :vertical
         length(layer.positional) >= 2 || error("interval analysis with orientation=:vertical expects `mapping(category, value)` — two positional mappings; got $(length(layer.positional))")
-        group_field = _field_name(layer.positional[1])
-        group_label = _field_label(layer.positional[1])
-        group_sort = _encoding_sort(layer.positional[1])
-        value_field = _field_name(layer.positional[2])
-        value_label = _field_label(layer.positional[2])
+        group, value = _mapped(layer, 1), _mapped(layer, 2)
+        axes = (; value="y", value2="y2", group="x", offset="xOffset")
     else
         error("orientation must be :horizontal or :vertical, got :$orientation")
     end
-    _check_interval_value_column(table, value_field, orientation)
-    color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-    color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    color_sort = haskey(layer.named, :color) ? _encoding_sort(layer.named[:color]) : nothing
-    dodge_key = orientation === :vertical ? :dodge_x : :dodge_y
-    dodge_field = haskey(layer.named, dodge_key) ? _field_name(layer.named[dodge_key]) : nothing
-    dodge_sort = haskey(layer.named, dodge_key) ? _encoding_sort(layer.named[dodge_key]) : nothing
-    marker_field = haskey(layer.named, :marker) ? _field_name(layer.named[:marker]) : nothing
-    marker_label = haskey(layer.named, :marker) ? _field_label(layer.named[:marker]) : nothing
-    marker_sort = haskey(layer.named, :marker) ? _encoding_sort(layer.named[:marker]) : nothing
+    _check_interval_value_column(table, value.field, orientation)
     facet, facet_fields = _extract_facet_info(layer)
-    (; table, value_field, value_label, group_field, group_label, group_sort,
-       color_field, color_label, color_sort, dodge_field, dodge_sort,
-       marker_field, marker_label, marker_sort, facet, facet_fields, orientation)
+    (; table, value, group, color=_mapped(layer, :color), marker=_mapped(layer, :marker),
+       dodge=_mapped(layer, orientation === :vertical ? :dodge_x : :dodge_y), facet, facet_fields, axes)
 end
-
-_interval_axes(orientation::Symbol) = orientation === :vertical ?
-    (value_axis="y", value2_axis="y2", group_axis="x", offset_key="xOffset") :
-    (value_axis="x", value2_axis="x2", group_axis="y", offset_key="yOffset")
 
 # Keep generated offsets identifiable until scales and raw overrides have been
 # applied. The finalizer removes this private key before handing the spec to VL.
 const _AOV_INTERVAL_OFFSET = "_aovIntervalOffset"
-function _interval_offset_encoding(field, sort)
-    enc = Dict{String,Any}("field" => field, "type" => "nominal", _AOV_INTERVAL_OFFSET => true)
-    _set_sort!(enc, sort)
+function _add_interval_offset!(enc, f, offset)
+    (isnothing(f.group.field) || isnothing(offset.field)) && return enc
+    enc[f.axes.offset] = _set_sort!(Dict{String,Any}(
+        "field" => offset.field, "type" => "nominal", _AOV_INTERVAL_OFFSET => true), offset.sort)
     enc
 end
 
 # Without a colour mapping each group is coloured by its group field (legend
 # hidden); `group_color=false` (a fixed analysis colour) leaves the colour to the
 # mark, since an encoding would beat a mark property.
-function _add_group_color_encoding!(enc, group_field, color_field, group_axis::String, offset_key::String;
-                                      group_label=nothing, color_label=nothing, show_axis_title=true,
-                                      group_sort=nothing, color_sort=nothing,
-                                      offset_field=nothing, offset_sort=nothing, group_color::Bool=true)
-    if !isnothing(group_field)
-        g_enc = Dict{String,Any}("field" => group_field, "type" => "nominal")
-        !show_axis_title && (g_enc["axis"] = Dict{String,Any}("title" => nothing))
-        !isnothing(group_label) && group_label != group_field && (g_enc["title"] = group_label)
-        _set_sort!(g_enc, group_sort)
-        enc[group_axis] = g_enc
+function _add_group_color_encoding!(enc, f, offset; show_axis_title=true, group_color::Bool=true)
+    if !isnothing(f.group.field)
+        g_enc = _nominal_enc(f.group)
+        show_axis_title || (g_enc["axis"] = Dict{String,Any}("title" => nothing))
+        enc[f.axes.group] = g_enc
     end
-    if !isnothing(color_field)
-        color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-        !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-        _set_sort!(color_enc, color_sort)
-        enc["color"] = color_enc
-    elseif group_color && !isnothing(group_field)
-        c_enc = Dict{String,Any}("field" => group_field, "type" => "nominal", "legend" => nothing)
-        _set_sort!(c_enc, group_sort)
-        enc["color"] = c_enc
+    if !isnothing(f.color.field)
+        enc["color"] = _nominal_enc(f.color)
+    elseif group_color && !isnothing(f.group.field)
+        enc["color"] = _set_sort!(Dict{String,Any}(
+            "field" => f.group.field, "type" => "nominal", "legend" => nothing), f.group.sort)
     end
-    if !isnothing(group_field) && !isnothing(offset_field)
-        enc[offset_key] = _interval_offset_encoding(offset_field, offset_sort)
-    end
-    enc
+    _add_interval_offset!(enc, f, offset)
 end
 
 # A fixed `visual(; color=…)` on an interval analysis colours its rules (and
@@ -108,26 +78,18 @@ function _interval_fixed_mark(layer::Layer, analysis::AbstractString, color_fiel
     isnothing(color_field) ? _fixed_color_mark_props(fixed_color) : Dict{String,Any}()
 end
 
-function _interval_point_layer(group_field, group_axis::String, offset_key::String;
-                                 point_field::String="__point__", value_axis::String="x",
-                                 group_sort=nothing, offset_field=nothing, offset_sort=nothing,
-                                 marker_field=nothing, marker_label=nothing, marker_sort=nothing, mark_opts...)
+function _interval_point_layer(f, offset; point_field::String, mark_opts...)
     pt_enc = Dict{String,Any}(
-        value_axis => Dict{String,Any}("field" => point_field, "type" => "quantitative"),
+        f.axes.value => Dict{String,Any}("field" => point_field, "type" => "quantitative"),
     )
-    if !isnothing(group_field)
-        g_enc = Dict{String,Any}("field" => group_field, "type" => "nominal")
-        _set_sort!(g_enc, group_sort)
-        pt_enc[group_axis] = g_enc
+    if !isnothing(f.group.field)
+        pt_enc[f.axes.group] = _set_sort!(
+            Dict{String,Any}("field" => f.group.field, "type" => "nominal"), f.group.sort)
     end
-    if !isnothing(offset_field) && !isnothing(group_field)
-        pt_enc[offset_key] = _interval_offset_encoding(offset_field, offset_sort)
-    end
-    if !isnothing(marker_field)
-        shape = Dict{String,Any}("field" => marker_field, "type" => "nominal")
-        !isnothing(marker_label) && (shape["title"] = marker_label)
-        _set_sort!(shape, marker_sort)
-        pt_enc["shape"] = shape
+    _add_interval_offset!(pt_enc, f, offset)
+    if !isnothing(f.marker.field)
+        pt_enc["shape"] = _set_sort!(Dict{String,Any}(
+            "field" => f.marker.field, "type" => "nominal", "title" => f.marker.label), f.marker.sort)
     end
     # White-filled median dot with a dark stroke. The stroke is load-bearing, not
     # cosmetic: the interval `rule` behind this dot collapses to nothing when its
@@ -136,42 +98,80 @@ function _interval_point_layer(group_field, group_axis::String, offset_key::Stri
     # bare white dot then vanishes. white-fill + dark-ring stays visible on ANY
     # background (fill covers dark, ring covers light). Callers may override via
     # mark_opts (splatted last).
-    mark = Dict{String,Any}("type" => "point", "filled" => true,
+    mark = Dict{String,Any}("type" => "point", "filled" => true, "color" => "white",
         "stroke" => "#333", "strokeWidth" => 1.5,
         (string(k) => v for (k,v) in pairs(mark_opts))...)
     Dict{String,Any}("mark" => mark, "encoding" => pt_enc)
 end
 
-function _add_interval_detail_fields!(detail_fields, group_field, color_field, facet_fields, fields...)
-    grouping_fields = [group_field, color_field, facet_fields..., detail_fields...]
-    for field in fields
-        if !isnothing(field) && !(field in grouping_fields)
-            push!(detail_fields, field)
-            push!(grouping_fields, field)
-        end
+# The drawing every interval analysis shares: one rule per band, widest first,
+# then the point over them. `bands` are the rows' `(lo, hi)` column pairs, each
+# with its style (`_interval_styles`). `titled=false` leaves the axis titles to
+# the marks the intervals lie on (`dotinterval()`'s dots).
+function _interval_layers(f, offset, bands, styles, fixed_mark; titled::Bool=true, rule_mark=fixed_mark,
+                          point_field::String="__point__", point_mark...)
+    layers = Dict{String,Any}[]
+    for ((lo, hi), style) in zip(bands, styles)
+        value = Dict{String,Any}("field" => lo, "type" => "quantitative")
+        titled && (value["title"] = f.value.label)
+        enc = Dict{String,Any}(f.axes.value => value, f.axes.value2 => Dict{String,Any}("field" => hi))
+        _apply_opacity!(enc, style.opacity)
+        _add_group_color_encoding!(enc, f, offset; show_axis_title=!titled, group_color=isempty(fixed_mark))
+        push!(layers, Dict{String,Any}(
+            "mark" => merge(Dict{String,Any}("type" => "rule", "strokeWidth" => style.stroke_width), rule_mark),
+            "encoding" => enc, _AOV_INTERVAL => true,
+        ))
     end
-    detail_fields
+    push!(layers, _interval_point_layer(f, offset; point_field, point_mark...))
+end
+
+# The summary rows of raw draws. They keep every field that splits or moves an
+# interval, so a marker shape or an explicit dodge survives the summary; the
+# fields no other key holds are returned with them.
+function _interval_summary(a, f)
+    details = string.(a.detail_fields)
+    keys = [f.group.field, f.color.field, f.facet_fields..., details...]
+    for field in (f.marker.field, f.dodge.field)
+        (isnothing(field) || field in keys) && continue
+        push!(details, field)
+        push!(keys, field)
+    end
+    rows = compute_interval_summary(f.table, f.value.field, f.group.field, a.probs, a.point;
+        color_field=f.color.field, f.facet_fields, detail_fields=details)
+    rows, details
+end
+
+# The columns `compute_interval_summary` writes, widest band first.
+_prob_bands(probs) = [(_vl_prob_field("lo", p), _vl_prob_field("hi", p)) for p in sort(probs; rev=true)]
+_band_columns(bands) = Tuple{String,String}[(string(lo), string(hi)) for (lo, hi) in bands]
+
+# The columns a `bands=` layer names must be in its table.
+function _check_band_columns(table, name, bands, columns::Pair...)
+    available = Set(string.(Tables.columnnames(table)))
+    for (role, col) in Iterators.flatten((columns, ("band" => c for b in bands for c in b)))
+        col in available || error("Pre-aggregated $name: $role column \"$col\" not found in table. Available: $(sort(collect(available)))")
+    end
 end
 
 # A color mapping identifies visual groups, but it does not necessarily request
 # dodging. Only auto-dodge when multiple color levels would otherwise occupy the
 # same group/facet position. A relevant `dodge_x`/`dodge_y` mapping is an
 # explicit override and always wins.
-function _interval_offset(rows, group_field, color_field, facet_fields,
-                          dodge_field, dodge_sort, color_sort)
-    isnothing(group_field) && return nothing, nothing
-    !isnothing(dodge_field) && return dodge_field, dodge_sort
-    isnothing(color_field) && return nothing, nothing
+function _interval_offset(rows, f)
+    centred = _mapped(nothing)
+    isnothing(f.group.field) && return centred
+    isnothing(f.dodge.field) || return f.dodge
+    isnothing(f.color.field) && return centred
 
-    position_fields = [group_field, facet_fields...]
+    position_fields = [f.group.field, f.facet_fields...]
     colors_by_position = Dict{Tuple,Set{Any}}()
     for row in rows
         position = Tuple(row[field] for field in position_fields)
         colors = get!(Set{Any}, colors_by_position, position)
-        push!(colors, row[color_field])
-        length(colors) > 1 && return color_field, color_sort
+        push!(colors, row[f.color.field])
+        length(colors) > 1 && return f.color
     end
-    nothing, nothing
+    centred
 end
 
 # An estimate and its interval as one tooltip row, `139.2 (134.8–144.4)`: all
@@ -349,185 +349,53 @@ function _apply_estimate_units!(spec::Dict)
     spec
 end
 _apply_estimate_units!(spec) = spec
-_interval_estimate(point_field, probs) =
-    (point_field, _vl_prob_field("lo", maximum(probs)), _vl_prob_field("hi", maximum(probs)))
-
-# The group and colour rows of an interval tooltip, titled with their mapping labels.
-function _interval_group_tooltips!(tt, group_field, color_field, group_label, color_label)
-    !isnothing(group_field) && push!(tt, _tooltip_entry(group_field, "nominal", group_label))
-    !isnothing(color_field) && color_field != group_field && push!(tt, _tooltip_entry(color_field, "nominal", color_label))
-    tt
-end
-
-# The group and colour rows, then the estimate with its widest interval as one row
-# titled `Change (%/yr): median (95% interval)` (`_push_estimate!` writes the text).
-function _interval_tooltips(value_label, group_field, color_field, probs;
-                              point_field::String="__point__", group_label=nothing, color_label=nothing,
-                              point::Symbol=:median)
+# The group and colour rows of an interval tooltip, titled with their mapping
+# labels, then the estimate with its widest interval as one row under `title`
+# (`_push_estimate!` writes the text).
+function _interval_tooltips(f, title)
     tt = Dict{String,Any}[]
-    _interval_group_tooltips!(tt, group_field, color_field, group_label, color_label)
-    push!(tt, _estimate_tooltip("$value_label: $point ($(round(Int, maximum(probs)*100))% interval)"))
-    tt
+    !isnothing(f.group.field) && push!(tt, _tooltip_entry(f.group.field, "nominal", f.group.label))
+    !isnothing(f.color.field) && f.color.field != f.group.field &&
+        push!(tt, _tooltip_entry(f.color.field, "nominal", f.color.label))
+    push!(tt, _estimate_tooltip(title))
 end
 
 # --- Analysis → Vega-Lite spec ---
 
-function analysis_to_vl(a::PointIntervalAnalysis, layer::Layer; is_sublayer=false)
-    (; table, value_field, value_label, group_field, group_label, group_sort,
-       color_field, color_label, color_sort, dodge_field, dodge_sort,
-       marker_field, marker_label, marker_sort, facet, facet_fields) = _extract_interval_fields(layer, a.orientation)
-    ax = _interval_axes(a.orientation)
-    detail_strs = string.(a.detail_fields)
-    _add_interval_detail_fields!(detail_strs, group_field, color_field, facet_fields,
-                                 marker_field, dodge_field)
-    summary = compute_interval_summary(table, value_field, group_field, a.probs, a.point; color_field, facet_fields, detail_fields=detail_strs)
-    offset_field, offset_sort = _interval_offset(summary, group_field, color_field, facet_fields,
-                                                 dodge_field, dodge_sort, color_sort)
-    fixed_mark = _interval_fixed_mark(layer, "pointinterval()", color_field; point_size=true)
+# Computed from draws: `Change (%/yr): median (95% interval)`.
+_computed_estimate_title(a, f) = "$(f.value.label): $(a.point) ($(round(Int, maximum(a.probs)*100))% interval)"
 
-    sorted_probs = sort(a.probs, rev=true)
-    stroke_widths = length(sorted_probs) == 1 ? [8.0] : range(1.5, 8, length=length(sorted_probs))
-
-    layers = Dict{String,Any}[]
-    for (i, prob) in enumerate(sorted_probs)
-        enc = Dict{String,Any}(
-            ax.value_axis => Dict{String,Any}("field" => _vl_prob_field("lo", prob), "type" => "quantitative", "title" => value_label),
-            ax.value2_axis => Dict{String,Any}("field" => _vl_prob_field("hi", prob)),
-        )
-        _add_group_color_encoding!(enc, group_field, color_field, ax.group_axis, ax.offset_key;
-                                    group_label, color_label, show_axis_title=false,
-                                    group_sort, color_sort, offset_field, offset_sort,
-                                    group_color=isempty(fixed_mark))
-        push!(layers, Dict{String,Any}(
-            "mark" => merge(Dict{String,Any}("type" => "rule", "strokeWidth" => stroke_widths[i]), fixed_mark),
-            "encoding" => enc, _AOV_INTERVAL => true,
-        ))
-    end
-
-    push!(layers, _interval_point_layer(group_field, ax.group_axis, ax.offset_key;
-                                         value_axis=ax.value_axis, group_sort, offset_field, offset_sort,
-                                         marker_field, marker_label, marker_sort,
-                                         _interval_point_size(layer, "pointinterval()", 80)..., color="white"))
-    _add_analysis_tooltips!(layers, _interval_tooltips(value_label, group_field, color_field, a.probs;
-        group_label, color_label, point=a.point); estimate=_interval_estimate("__point__", a.probs))
-
-    spec = Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => layers)
-    if !is_sublayer
-        spec["\$schema"] = VL_SCHEMA
-    end
-    _wrap_with_facet!(spec, facet)
-    spec
+function analysis_to_vl(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis}, layer::Layer; is_sublayer=false)
+    f = _extract_interval_fields(layer, a.orientation)
+    rows, _ = _interval_summary(a, f)
+    _intervals_to_vl(a, layer, f, rows, Dict{String,Any}("values" => rows), _prob_bands(a.probs);
+        title=_computed_estimate_title(a, f), is_sublayer)
 end
 
 function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublayer=false)
-    (; table, value_field, value_label, group_field, group_label, group_sort,
-       color_field, color_label, color_sort, dodge_field, dodge_sort,
-       marker_field, marker_label, marker_sort, facet, facet_fields) = _extract_interval_fields(layer, a.orientation)
-    ax = _interval_axes(a.orientation)
-
-    col_names = Set(string.(Tables.columnnames(table)))
-    value_field in col_names || error("Pre-aggregated pointinterval: point column \"$value_field\" not found in table. Available: $(sort(collect(col_names)))")
-    for (lo, hi) in a.bands
-        los, his = string(lo), string(hi)
-        los in col_names || error("Pre-aggregated pointinterval: band column \"$los\" not found in table. Available: $(sort(collect(col_names)))")
-        his in col_names || error("Pre-aggregated pointinterval: band column \"$his\" not found in table. Available: $(sort(collect(col_names)))")
-    end
-
+    f = _extract_interval_fields(layer, a.orientation)
+    bands = _band_columns(a.bands)
+    _check_band_columns(f.table, "pointinterval", bands, "point" => f.value.field)
     # The dataset is the table's own rows, written as a plain layer's
     # (`data_to_vl`): a page fills it by name, reads it from an address or binds
     # it to the browser's columns. Julia reads the same rows for the dodge.
-    rows = data_to_vl(table)
-    offset_field, offset_sort = _interval_offset(table_to_rows(table), group_field, color_field, facet_fields,
-                                                 dodge_field, dodge_sort, color_sort)
-    fixed_mark = _interval_fixed_mark(layer, "pointinterval()", color_field; point_size=true)
-    stroke_widths = length(a.bands) == 1 ? [8.0] : range(1.5, 8, length=length(a.bands))
-
-    layers = Dict{String,Any}[]
-    for (i, (lo, hi)) in enumerate(a.bands)
-        lo_col, hi_col = string(lo), string(hi)
-        enc = Dict{String,Any}(
-            ax.value_axis => Dict{String,Any}("field" => lo_col, "type" => "quantitative", "title" => value_label),
-            ax.value2_axis => Dict{String,Any}("field" => hi_col),
-        )
-        _add_group_color_encoding!(enc, group_field, color_field, ax.group_axis, ax.offset_key;
-                                    group_label, color_label, show_axis_title=false,
-                                    group_sort, color_sort, offset_field, offset_sort,
-                                    group_color=isempty(fixed_mark))
-        push!(layers, Dict{String,Any}(
-            "mark" => merge(Dict{String,Any}("type" => "rule", "strokeWidth" => stroke_widths[i]), fixed_mark),
-            "encoding" => enc, _AOV_INTERVAL => true,
-        ))
-    end
-
-    push!(layers, _interval_point_layer(group_field, ax.group_axis, ax.offset_key;
-                                         point_field=value_field, value_axis=ax.value_axis,
-                                         group_sort, offset_field, offset_sort,
-                                         marker_field, marker_label, marker_sort,
-                                         _interval_point_size(layer, "pointinterval()", 80)..., color="white"))
-
-    widest_lo = string(first(a.bands[1]))
-    widest_hi = string(last(a.bands[1]))
-    tt = Dict{String,Any}[]
-    _interval_group_tooltips!(tt, group_field, color_field, group_label, color_label)
     # The columns name the estimate and its bounds, `Change (%/yr): q50 (q025–q975)`,
     # unless the figure states them: `Change (%/yr): mean (95% interval)`.
-    push!(tt, _estimate_tooltip(_bands_estimate_title(value_label, value_field, widest_lo, widest_hi, a.probs, a.point)))
-    _add_analysis_tooltips!(layers, tt; estimate=(value_field, widest_lo, widest_hi))
-
-    spec = Dict{String,Any}("data" => rows, "layer" => layers)
-    if !is_sublayer
-        spec["\$schema"] = VL_SCHEMA
-    end
-    _wrap_with_facet!(spec, facet)
-    spec
+    _intervals_to_vl(a, layer, f, table_to_rows(f.table), data_to_vl(f.table), bands; point_field=f.value.field,
+        title=_bands_estimate_title(f.value.label, f.value.field, first(bands)..., a.probs, a.point), is_sublayer)
 end
 
-function analysis_to_vl(a::GradientIntervalAnalysis, layer::Layer; is_sublayer=false)
-    (; table, value_field, value_label, group_field, group_label, group_sort,
-       color_field, color_label, color_sort, dodge_field, dodge_sort,
-       marker_field, marker_label, marker_sort, facet, facet_fields) = _extract_interval_fields(layer, a.orientation)
-    ax = _interval_axes(a.orientation)
-    detail_strs = string.(a.detail_fields)
-    _add_interval_detail_fields!(detail_strs, group_field, color_field, facet_fields,
-                                 marker_field, dodge_field)
-    summary = compute_interval_summary(table, value_field, group_field, a.probs, a.point; color_field, facet_fields, detail_fields=detail_strs)
-    offset_field, offset_sort = _interval_offset(summary, group_field, color_field, facet_fields,
-                                                 dodge_field, dodge_sort, color_sort)
-    fixed_mark = _interval_fixed_mark(layer, "gradient_interval()", color_field; point_size=true)
+# The median point's area in px², smaller on a gradient's flat bands.
+_interval_point_area(_) = 80
+_interval_point_area(::Union{GradientIntervalAnalysis,DotIntervalAnalysis}) = 50
 
-    sorted_probs = sort(a.probs, rev=true)
-    opacities = range(0.2, 0.7, length=length(sorted_probs))
-
-    layers = Dict{String,Any}[]
-    for (i, prob) in enumerate(sorted_probs)
-        enc = Dict{String,Any}(
-            ax.value_axis => Dict{String,Any}("field" => _vl_prob_field("lo", prob), "type" => "quantitative", "title" => value_label),
-            ax.value2_axis => Dict{String,Any}("field" => _vl_prob_field("hi", prob)),
-            "opacity" => Dict{String,Any}("value" => opacities[i]),
-        )
-        _add_group_color_encoding!(enc, group_field, color_field, ax.group_axis, ax.offset_key;
-                                    group_label, color_label, show_axis_title=false,
-                                    group_sort, color_sort, offset_field, offset_sort,
-                                    group_color=isempty(fixed_mark))
-        push!(layers, Dict{String,Any}(
-            "mark" => merge(Dict{String,Any}("type" => "rule", "strokeWidth" => 14), fixed_mark),
-            "encoding" => enc, _AOV_INTERVAL => true,
-        ))
-    end
-
-    push!(layers, _interval_point_layer(group_field, ax.group_axis, ax.offset_key;
-                                         value_axis=ax.value_axis, group_sort, offset_field, offset_sort,
-                                         marker_field, marker_label, marker_sort,
-                                         _interval_point_size(layer, "gradient_interval()", 50)..., color="white"))
-    _add_analysis_tooltips!(layers, _interval_tooltips(value_label, group_field, color_field, a.probs;
-        group_label, color_label, point=a.point); estimate=_interval_estimate("__point__", a.probs))
-
-    spec = Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => layers)
-    if !is_sublayer
-        spec["\$schema"] = VL_SCHEMA
-    end
-    _wrap_with_facet!(spec, facet)
-    spec
+function _intervals_to_vl(a, layer, f, rows, data, bands; title, is_sublayer, point_field="__point__")
+    name = _tidybayes_name(a)
+    fixed_mark = _interval_fixed_mark(layer, name, f.color.field; point_size=true)
+    layers = _interval_layers(f, _interval_offset(rows, f), bands, _interval_styles(a, length(bands)), fixed_mark;
+        point_field, _interval_point_size(layer, name, _interval_point_area(a))...)
+    _add_analysis_tooltips!(layers, _interval_tooltips(f, title); estimate=(point_field, first(bands)...))
+    _analysis_spec(data, layers, f.facet; is_sublayer)
 end
 
 # A ribbon's x is a continuous axis, since its bands and line are drawn along it:
@@ -546,15 +414,15 @@ _bands_estimate_title(value, point_col, widest_lo, widest_hi, probs, point) =
 # x, colour, then the median with the widest band as one row: titled
 # `Level (cm): median (95% interval)` for computed bands, and for `bands=` by
 # the columns, `Level (cm): q50 (q025–q975)`, or as the figure states them.
-function _ribbon_tooltips(x_field, x_label, median_col, color_field, band_cols, band_labels; x_type::String,
-        color_label=nothing, y_label=nothing, stated=nothing)
+function _ribbon_tooltips(x_field, x_label, median_col, color, band_cols, band_labels; x_type::String,
+        y_label=nothing, stated=nothing)
     widest_lo, widest_hi = band_cols[1]
     value = something(y_label, median_col)
     title = !isnothing(stated) ? _bands_estimate_title(value, median_col, widest_lo, widest_hi, stated.probs, stated.point) :
         isnothing(band_labels) ? "$value: $median_col ($(widest_lo)–$(widest_hi))" :
         "$value: median ($(band_labels[1]) interval)"
     tt = Dict{String,Any}[_tooltip_entry(x_field, x_type, x_label)]
-    !isnothing(color_field) && push!(tt, _tooltip_entry(color_field, "nominal", color_label))
+    !isnothing(color.field) && push!(tt, _tooltip_entry(color.field, "nominal", color.label))
     push!(tt, _estimate_tooltip(title))
     tt
 end
@@ -571,9 +439,9 @@ end
 # A fixed ribbon colour (`fixed_mark`) colours the rules; the median point keeps
 # its white fill and dark ring. (decisions `1ipps5p`, `1liuv2o`.)
 function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
-        x_type::String, color_field=nothing, color_label=nothing, color_sort=nothing, filter_expr=nothing,
+        x_type::String, color=_mapped(nothing), filter_expr=nothing,
         fixed_mark::Dict{String,Any}=Dict{String,Any}())
-    stroke_widths = length(band_cols) == 1 ? [8.0] : range(1.5, 8, length=length(band_cols))
+    stroke_widths = _band_ramp(1.5, 8.0, length(band_cols))
     x_enc() = let e = Dict{String,Any}("field" => x_field, "type" => x_type)
         x_label != x_field && (e["title"] = x_label); e
     end
@@ -585,12 +453,9 @@ function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
             "y" => Dict{String,Any}("field" => lo_col, "type" => "quantitative", "title" => y_label),
             "y2" => Dict{String,Any}("field" => hi_col),
         )
-        if !isnothing(color_field)
-            c = Dict{String,Any}("field" => color_field, "type" => "nominal")
-            !isnothing(color_label) && color_label != color_field && (c["title"] = color_label)
-            _set_sort!(c, color_sort)
-            enc["color"] = c
-            enc["xOffset"] = Dict{String,Any}("field" => color_field, "type" => "nominal")
+        if !isnothing(color.field)
+            enc["color"] = _nominal_enc(color)
+            enc["xOffset"] = Dict{String,Any}("field" => color.field, "type" => "nominal")
         end
         mark = merge(Dict{String,Any}("type" => "rule", "strokeWidth" => stroke_widths[i]), fixed_mark)
         l = Dict{String,Any}("mark" => mark, "encoding" => enc, _AOV_INTERVAL => true)
@@ -601,7 +466,7 @@ function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
         "x" => x_enc(),
         "y" => Dict{String,Any}("field" => median_col, "type" => "quantitative", "title" => y_label),
     )
-    !isnothing(color_field) && (pt_enc["xOffset"] = Dict{String,Any}("field" => color_field, "type" => "nominal"))
+    !isnothing(color.field) && (pt_enc["xOffset"] = Dict{String,Any}("field" => color.field, "type" => "nominal"))
     pt = Dict{String,Any}(
         "mark" => Dict{String,Any}("type" => "point", "filled" => true, "size" => 60,
             "color" => "white", "stroke" => "#333", "strokeWidth" => 1.5),
@@ -651,10 +516,8 @@ end
 
 function _ribbon_templates(x_field, x_label, y_label, median_col, band_cols;
         x_type, fixed_mark, show_line=true, detail_fields=String[])
-    # range(...; length=1) rejects distinct endpoints, so a single band
-    # gets a fixed mid-gradient opacity (mirrors the stroke_widths idiom
-    # in _interval_to_vl above). Two-or-more bands keep the gradient.
-    opacities = length(band_cols) == 1 ? [0.4] : range(0.2, 0.6, length=length(band_cols))
+    # A single band gets the middle of the gradient.
+    opacities = _band_ramp(0.2, 0.6, length(band_cols); lone=0.4)
 
     detail_enc = if !isempty(detail_fields)
         length(detail_fields) == 1 ?
@@ -706,9 +569,7 @@ function _ribbon_to_vl(
     median_col::String,
     band_cols::Vector{Tuple{String,String}};
     x_type::String,
-    color_field::Union{String,Nothing}=nothing,
-    color_label::Union{String,Nothing}=nothing,
-    color_sort=nothing,
+    color=_mapped(nothing),
     detail_fields::Vector{String}=String[],
     facet=nothing, show_line::Bool=true, is_sublayer::Bool=false,
     band_labels::Union{Vector{String},Nothing}=nothing,
@@ -723,7 +584,7 @@ function _ribbon_to_vl(
     # A fixed `visual(; color=…)` colours every ribbon mark. A colour mapping
     # wins, as it does for plain marks (Vega-Lite encoding over mark property,
     # AoG mapping over visual attribute), so a coloured ribbon is unchanged.
-    fixed_mark = isnothing(color_field) ? _fixed_color_mark_props(fixed_color) : Dict{String,Any}()
+    fixed_mark = isnothing(color.field) ? _fixed_color_mark_props(fixed_color) : Dict{String,Any}()
     template_layers = _ribbon_templates(x_field, x_label, y_label, median_col, band_cols;
         x_type, fixed_mark, show_line, detail_fields)
     for unit in template_layers
@@ -731,16 +592,14 @@ function _ribbon_to_vl(
     end
 
     layers = Dict{String,Any}[]
-    if !isnothing(color_field)
-        color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-        !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
+    if !isnothing(color.field)
         # A sorter on the colour selector orders the legend and palette, as on
         # the interval analyses (whose drawing a ribbon's interval view is).
-        _set_sort!(color_enc, color_sort)
+        color_enc = _nominal_enc(color)
         # A `presorted` colour keeps the groups in the order the rows bring them;
         # its `"sort": null` follows the order of these layers.
-        color_vals = unique(_field_values(summary, color_field))
-        color_sort isa _DataOrder || sort!(color_vals)
+        color_vals = unique(_field_values(summary, color.field))
+        color.sort isa _DataOrder || sort!(color_vals)
         # Each group's layers carry `_lr_group`, so the runtime can add the
         # layers of a group that rows sent later bring (`AoV._regroupRibbons`).
         # With no group yet (an incremental plot's empty first render) the
@@ -755,7 +614,7 @@ function _ribbon_to_vl(
         # keeps it (snag `coloured-linerib-16df559b`, decision `05w7kaw`).
         for tl in template_layers
             for gval in color_vals
-                filter_expr = "datum[$(_vl_json(color_field))] === $(_vl_json(gval))"
+                filter_expr = "datum[$(_vl_json(color.field))] === $(_vl_json(gval))"
                 gl = deepcopy(tl)
                 gl["transform"] = [Dict{String,Any}("filter" => filter_expr)]
                 gl["encoding"]["color"] = copy(color_enc)
@@ -784,21 +643,21 @@ function _ribbon_to_vl(
     # rebuild (js_runtime `_aov.lineribbon`) preserves them untouched. (`1liuv2o`.)
     if single_x_glyph
         group_fields = String[]
-        !isnothing(color_field) && push!(group_fields, color_field)
+        !isnothing(color.field) && push!(group_fields, color.field)
         append!(group_fields, facet_fields)
         append!(group_fields, detail_fields)
         if _mark_single_x_groups!(summary, x_field, group_fields)
             isnothing(on_marked_rows) || on_marked_rows()
             append!(layers, _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
-                x_type, color_field, color_label, color_sort, filter_expr="datum.__single_x__", fixed_mark))
+                x_type, color, filter_expr="datum.__single_x__", fixed_mark))
         end
     end
 
-    _add_analysis_tooltips!(layers, _ribbon_tooltips(x_field, x_label, median_col, color_field, band_cols, band_labels;
-        x_type, color_label, y_label, stated); estimate=(median_col, band_cols[1]...))
+    _add_analysis_tooltips!(layers, _ribbon_tooltips(x_field, x_label, median_col, color, band_cols, band_labels;
+        x_type, y_label, stated); estimate=(median_col, band_cols[1]...))
 
     spec = Dict{String,Any}("data" => summary_data, "layer" => layers)
-    if !isnothing(color_field)
+    if !isnothing(color.field)
         aov = get!(Dict{String,Any}, spec, "_aov")
         aov["lineribbon"] = Dict{String,Any}("templateLayers" => template_layers)
     end
@@ -888,26 +747,20 @@ end
 
 function analysis_to_vl(a::LineRibbonAnalysis, layer::Layer; is_sublayer=false)
     table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "x"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "x"
-    y_field = length(layer.positional) >= 2 ? _field_name(layer.positional[2]) : "y"
-    y_label = length(layer.positional) >= 2 ? _field_label(layer.positional[2]) : "y"
-    group_field = haskey(layer.named, :group) ? _field_name(layer.named[:group]) : "draw"
-    color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-    color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    color_sort = haskey(layer.named, :color) ? _encoding_sort(layer.named[:color]) : nothing
+    x, y, color = _mapped(layer, 1, "x"), _mapped(layer, 2, "y"), _mapped(layer, :color)
+    group_field = something(_mapped(layer, :group).field, "draw")
     facet, facet_fields = _extract_facet_info(layer)
 
     detail_strs = string.(a.detail_fields)
-    summary = compute_ribbon_summary(table, x_field, y_field, group_field, a.probs; color_field, facet_fields, detail_fields=detail_strs)
+    summary = compute_ribbon_summary(table, x.field, y.field, group_field, a.probs; color_field=color.field, facet_fields, detail_fields=detail_strs)
 
     sorted_probs = sort(a.probs, rev=true)
-    band_cols = Tuple{String,String}[(_vl_prob_field("lo", p), _vl_prob_field("hi", p)) for p in sorted_probs]
+    band_cols = _prob_bands(a.probs)
     band_labels = String["$(round(Int, p*100))%" for p in sorted_probs]
 
-    _ribbon_to_vl(summary, x_field, x_label, y_label, "__median__", band_cols;
-        x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x_field))),
-        color_field, color_label, color_sort, detail_fields=detail_strs,
+    _ribbon_to_vl(summary, x.field, x.label, y.label, "__median__", band_cols;
+        x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x.field))),
+        color, detail_fields=detail_strs,
         facet, show_line=a.show_line, is_sublayer, band_labels,
         single_x_glyph=a.single_x_glyph, facet_fields,
         fixed_color=_analysis_fixed_color(layer, _ribbon_name(a)))
@@ -921,20 +774,11 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
     median_col = _field_name(layer.positional[2])
     y_label = _field_label(layer.positional[2])
     haskey(layer.named, :group) && error("Pre-aggregated lineribbon (bands=...) should not have group= in mapping — data is already aggregated")
-    color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-    color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-    color_sort = haskey(layer.named, :color) ? _encoding_sort(layer.named[:color]) : nothing
     facet, facet_fields = _extract_facet_info(layer)
     detail_strs = string.(a.detail_fields)
 
-    col_names = Set(string.(Tables.columnnames(table)))
-    x_field in col_names || error("Pre-aggregated lineribbon: x column \"$x_field\" not found in table. Available: $(sort(collect(col_names)))")
-    median_col in col_names || error("Pre-aggregated lineribbon: median column \"$median_col\" not found in table. Available: $(sort(collect(col_names)))")
-    for (lo, hi) in a.bands
-        los, his = string(lo), string(hi)
-        los in col_names || error("Pre-aggregated lineribbon: band column \"$los\" not found in table. Available: $(sort(collect(col_names)))")
-        his in col_names || error("Pre-aggregated lineribbon: band column \"$his\" not found in table. Available: $(sort(collect(col_names)))")
-    end
+    band_cols = _band_columns(a.bands)
+    _check_band_columns(table, "lineribbon", band_cols, "x" => x_field, "median" => median_col)
 
     # The dataset is the table's own rows, written as a plain layer's
     # (`data_to_vl`): a page fills it by name, reads it from an address or binds
@@ -944,14 +788,13 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
     rows = data_to_vl(table)
     values = get(rows, "values", nothing)
     summary = values isa AbstractVector{<:AbstractDict{String}} ? values : table_to_rows(table)
-    band_cols = Tuple{String,String}[(string(first(b)), string(last(b))) for b in a.bands]
     marked() = _refuse_by_url(table, "$(_tidybayes_name(a)) marks its rows in Julia (`__single_x__`) when a " *
         "group sits at a single x, for that group's point-and-interval glyph (`single_x_glyph=false` leaves " *
         "them as given)")
 
     _ribbon_to_vl(summary, x_field, x_label, y_label, median_col, band_cols;
         x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x_field))),
-        color_field, color_label, color_sort, detail_fields=detail_strs,
+        color=_mapped(layer, :color), detail_fields=detail_strs,
         facet, show_line=a.show_line, is_sublayer,
         stated=(; a.probs, a.point),
         single_x_glyph=a.single_x_glyph, facet_fields,
@@ -960,99 +803,46 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
 end
 
 function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
-    (; table, value_field, value_label, group_field, group_label, group_sort,
-       color_field, color_label, color_sort, dodge_field, dodge_sort,
-       marker_field, marker_label, marker_sort, facet, facet_fields) = _extract_interval_fields(layer, a.orientation)
-    ax = _interval_axes(a.orientation)
-    detail_strs = string.(a.detail_fields)
-    _add_interval_detail_fields!(detail_strs, group_field, color_field, facet_fields,
-                                 marker_field, dodge_field)
-
-    vals = Tables.getcolumn(table, Symbol(value_field))
-    key_fields = String[f for f in [group_field, color_field, facet_fields..., detail_strs...] if !isnothing(f)]
-    idx_groups = _group_indices(_key_columns(table; fields=key_fields), length(vals))
+    f = _extract_interval_fields(layer, a.orientation)
+    summary, details = _interval_summary(a, f)
+    offset = _interval_offset(summary, f)
+    # A fixed colour paints the dots and the rules, replacing the rules' default ink.
+    fixed_mark = _interval_fixed_mark(layer, _tidybayes_name(a), f.color.field)
 
     # Quantile dots, each row its keys and then its quantile (`compute_interval_summary`)
+    vals = Tables.getcolumn(f.table, Symbol(f.value.field))
+    key_fields = String[k for k in [f.group.field, f.color.field, f.facet_fields..., details...] if !isnothing(k)]
     dot_rows = _Row[]
-    for (key, idxs) in idx_groups
+    for (key, idxs) in _group_indices(_key_columns(f.table; fields=key_fields), length(vals))
         v = sort!(vals[idxs])
-        n = length(v)
-        ki_base = 0
-        gk = isnothing(group_field) ? nothing : key[ki_base += 1]
-        ck = isnothing(color_field) ? nothing : key[ki_base += 1]
         for i in 1:a.n_dots
-            q = quantile(v, (i - 0.5) / a.n_dots; sorted=true)
-            row = _Row()
-            !isnothing(gk) && (row[group_field] = gk)
-            !isnothing(ck) && (row[color_field] = ck)
-            ki = ki_base
-            for ff in facet_fields
-                row[ff] = key[ki += 1]
-            end
-            for ff in detail_strs
-                row[ff] = key[ki += 1]
-            end
-            row["quantile"] = q
+            row = _key_row(key_fields, key)
+            row["quantile"] = quantile(v, (i - 0.5) / a.n_dots; sorted=true)
             push!(dot_rows, row)
         end
     end
-
-    summary = compute_interval_summary(table, value_field, group_field, a.probs, a.point; color_field, facet_fields, detail_fields=detail_strs)
-    offset_field, offset_sort = _interval_offset(summary, group_field, color_field, facet_fields,
-                                                 dodge_field, dodge_sort, color_sort)
-    # A fixed colour paints the dots and the rules, replacing the rules' default ink.
-    fixed_mark = _interval_fixed_mark(layer, "dotinterval()", color_field)
-
-    # Dot layer
     dot_enc = Dict{String,Any}(
-        ax.value_axis => Dict{String,Any}("field" => "quantile", "type" => "quantitative", "title" => value_label,
-                                           "bin" => Dict{String,Any}("maxbins" => 40)),
+        f.axes.value => Dict{String,Any}("field" => "quantile", "type" => "quantitative", "title" => f.value.label,
+                                         "bin" => Dict{String,Any}("maxbins" => 40)),
         "size" => Dict{String,Any}("aggregate" => "count", "legend" => nothing),
     )
-    _add_group_color_encoding!(dot_enc, group_field, color_field, ax.group_axis, ax.offset_key;
-                                group_label, color_label, show_axis_title=false,
-                                group_sort, color_sort, offset_field, offset_sort,
-                                group_color=isempty(fixed_mark))
+    _add_group_color_encoding!(dot_enc, f, offset; show_axis_title=false, group_color=isempty(fixed_mark))
+
+    bands = _prob_bands(a.probs)
+    interval_layers = _interval_layers(f, offset, bands, _interval_styles(a, length(bands)), fixed_mark;
+        titled=false, rule_mark=isempty(fixed_mark) ? Dict{String,Any}("style" => _AOV_INK) : fixed_mark,
+        size=_interval_point_area(a))
+    _add_analysis_tooltips!(interval_layers, _interval_tooltips(f, _computed_estimate_title(a, f));
+        estimate=("__point__", first(bands)...))
 
     layers = Dict{String,Any}[
         Dict{String,Any}(
             "data" => Dict{String,Any}("values" => dot_rows),
             "mark" => merge(Dict{String,Any}("type" => "circle", "opacity" => 0.6, "size" => 30), fixed_mark),
             "encoding" => dot_enc,
-        )
+        ),
+        Dict{String,Any}("data" => Dict{String,Any}("values" => summary), "layer" => interval_layers),
     ]
-
-    # Interval sublayers
-    sorted_probs = sort(a.probs, rev=true)
-    stroke_widths = length(sorted_probs) == 1 ? [5.0] : range(1.5, 5, length=length(sorted_probs))
-    interval_layers = Dict{String,Any}[]
-    for (i, prob) in enumerate(sorted_probs)
-        enc = Dict{String,Any}(
-            ax.value_axis => Dict{String,Any}("field" => _vl_prob_field("lo", prob), "type" => "quantitative"),
-            ax.value2_axis => Dict{String,Any}("field" => _vl_prob_field("hi", prob)),
-        )
-        _add_group_color_encoding!(enc, group_field, color_field, ax.group_axis, ax.offset_key;
-                                    group_label, color_label, group_sort, color_sort,
-                                    offset_field, offset_sort, group_color=isempty(fixed_mark))
-        rule_color = isempty(fixed_mark) ? Dict{String,Any}("style" => _AOV_INK) : fixed_mark
-        push!(interval_layers, Dict{String,Any}(
-            "mark" => merge(Dict{String,Any}("type" => "rule", "strokeWidth" => stroke_widths[i]), rule_color),
-            "encoding" => enc, _AOV_INTERVAL => true,
-        ))
-    end
-
-    push!(interval_layers, _interval_point_layer(group_field, ax.group_axis, ax.offset_key;
-                                                   value_axis=ax.value_axis,
-                                                   group_sort, offset_field, offset_sort,
-                                                   marker_field, marker_label, marker_sort,
-                                                   size=50, color="white"))
-    _add_analysis_tooltips!(interval_layers, _interval_tooltips(value_label, group_field, color_field, a.probs;
-        group_label, color_label, point=a.point); estimate=_interval_estimate("__point__", a.probs))
-
-    push!(layers, Dict{String,Any}(
-        "data" => Dict{String,Any}("values" => summary),
-        "layer" => interval_layers,
-    ))
 
     spec = Dict{String,Any}("layer" => layers)
     if !is_sublayer
@@ -1061,7 +851,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
         # facet splits only the data its layers inherit: merge them into the
         # facet's one table (`_facet_source!`). A sublayer keeps them, since
         # `layers_to_vl` merges them with its sibling layers' tables.
-        if !isempty(facet)
+        if !isempty(f.facet)
             merged, seen = AbstractDict{String,Any}[], Dict{UInt,String}()
             for l in layers
                 vals = pop!(l, "data")["values"]
@@ -1070,8 +860,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
             spec["data"] = Dict{String,Any}("values" => merged)
         end
     end
-    _wrap_with_facet!(spec, facet)
-    spec
+    _wrap_with_facet!(spec, f.facet)
 end
 
 """
@@ -1100,21 +889,17 @@ makes it correct everywhere else.
 """
 _unstack_area!(encoding::Dict{String,Any}) = (encoding["y"]["stack"] = nothing; encoding)
 
-# Ridgeline: `y=` on `density()` already claims the facet operator (one panel per
-# level). Vega-Lite cannot nest two facet operators, so a sibling col=/row=/layout=
-# has nowhere to go; say so instead of dropping it silently. The static path
-# (`_ridgeline_rows`) draws the same panels and drops the same facets.
-function _warn_ridgeline_facets(layer::Layer)
-    dropped = [k for k in (:col, :row, :layout) if haskey(layer.named, k)]
-    isempty(dropped) && return nothing
-    @warn "AlgebraOfVega: density() ignores $(join(("`$k=`" for k in dropped), ", ")) when `y=$(_field_name(layer.named[:y]))` is given — `y=` already claims the facet operator (one panel per level) and Vega-Lite cannot nest two. Drop `y=` to facet by the other channel instead." maxlog=1
-end
+_refuse_ridgeline_by_url(layer) =
+    _refuse_by_url(extract_data(layer), "density() with `y=` computes its curves in Julia")
 
 function density_to_vl(layer::Layer; is_sublayer=false)
+    level = _ridgeline_level(layer)
+    if !isnothing(level)
+        _refuse_ridgeline_by_url(layer)
+        return _ridgeline_panels!(density_to_vl(_ridgeline_layer(layer, level, :layout); is_sublayer), 60)
+    end
     table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "value"
-    y_field = haskey(layer.named, :y) ? _field_name(layer.named[:y]) : nothing
+    x, color = _mapped(layer, 1, "value"), _mapped(layer, :color)
 
     # `col=`/`row=`/`layout=` — the same facet operator every other analysis uses.
     # Leaving these unread emitted a FLAT spec with a groupby-less density
@@ -1131,112 +916,59 @@ function density_to_vl(layer::Layer; is_sublayer=false)
         end
     end
 
-    if !isnothing(y_field)
-        _warn_ridgeline_facets(layer)
-        # Julia-side KDE, one curve per ridgeline level. The VL `density` transform
-        # this replaces was NOT merely coarse here — it was wrong: with a single
-        # inner sublayer Vega-Lite hoists the transform above the facet split, and
-        # since it also drops every field not in `groupby`, the level field was gone
-        # by the time the facet wanted to partition on it. Measured (headless Vega,
-        # two levels): ONE panel, carrying one KDE pooled over both levels. The
-        # halfeye/raincloud gallery entries escape this only because
-        # `_faceted_layers_to_vl` gives them several inner sublayers, which forces
-        # Vega-Lite to scope the transform per panel instead.
-        dens_layer = Dict{String,Any}(
-            "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
-            "encoding" => Dict{String,Any}(
-                "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x_label),
-                "y" => Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing),
-            ),
-        )
-        _unstack_area!(dens_layer["encoding"])
-        if isnothing(table)
-            # No data to preaggregate from — leave the transform in so the spec is
-            # still a valid density against whatever data is supplied downstream.
-            dens_layer["transform"] = [Dict{String,Any}("density" => x_field, "as" => ["val", "dens"])]
-            outer_data = nothing
-        else
-            _refuse_by_url(table, "density() with `y=` computes its curves in Julia")
-            outer_data = Dict{String,Any}("values" =>
-                compute_density_summary(table, x_field; group_fields=[y_field]))
-        end
-        spec = Dict{String,Any}(
-            "facet" => Dict{String,Any}("field" => y_field, "type" => "nominal",
-                                         "header" => Dict{String,Any}("title" => nothing, "labelFontSize" => 14)),
-            "columns" => 1,
-            "spec" => Dict{String,Any}(
-                "width" => 500, "height" => 60,
-                "layer" => [dens_layer],
-            ),
-        )
-        !isnothing(outer_data) && (spec["data"] = outer_data)
-        if !is_sublayer
-            spec["\$schema"] = VL_SCHEMA
-        end
-        return spec
-    else
-        # Check for color grouping
-        color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-        color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-        # Grouping key: colour first, then the facet fields, deduped —
-        # `mapping(:v; col=:p, color=:p)` is a normal spelling and VL rejects a
-        # repeated `groupby` field.
-        groupby = String[]
-        !isnothing(color_field) && push!(groupby, color_field)
-        for ff in facet_fields
-            ff in groupby || push!(groupby, ff)
-        end
-
-        encoding = Dict{String,Any}(
-            "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x_label),
-            "y" => Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing),
-        )
-        if !isnothing(color_field)
-            color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-            !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-            encoding["color"] = color_enc
-        end
-        _unstack_area!(encoding)
-
-        spec = Dict{String,Any}(
-            "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
-            "encoding" => encoding,
-        )
-        # FACETED → preaggregate in Julia; UNFACETED → keep the VL transform.
-        #
-        # The transform's `groupby` splits the KDEs correctly but the *extent* is
-        # computed once over the whole dataset, so every panel samples one shared
-        # grid. On a shared axis that is only coarse; on panels it is the bug the
-        # facet was for — measured, two groups on `N(0,1)` and `N(1000,50)` both
-        # span `[-2.62, 1136.16]`, and `resolve.scale.x = independent` does not help
-        # because the extent lives in the data, not the scale.
-        #
-        # Unfaceted stays on the transform deliberately: one shared axis wants one
-        # shared extent, and the curve keeps recomputing live under a brush
-        # selection or `update_data`, which precomputed rows cannot do.
-        if !isempty(facet) && !isnothing(table)
-            _refuse_by_url(table, "A faceted density() computes its curves in Julia")
-            spec["data"] = Dict{String,Any}("values" =>
-                compute_density_summary(table, x_field; group_fields=groupby))
-        else
-            density_transform = Dict{String,Any}("density" => x_field, "as" => ["val", "dens"])
-            !isempty(groupby) && (density_transform["groupby"] = groupby)
-            spec["transform"] = [density_transform]
-            !isnothing(table) && (spec["data"] = data_to_vl(table))
-        end
-        if !is_sublayer
-            spec["\$schema"] = VL_SCHEMA
-        end
-        _wrap_with_facet!(spec, facet)
-        return spec
+    # Grouping key: colour first, then the facet fields, deduped —
+    # `mapping(:v; col=:p, color=:p)` is a normal spelling and VL rejects a
+    # repeated `groupby` field.
+    groupby = String[]
+    !isnothing(color.field) && push!(groupby, color.field)
+    for ff in facet_fields
+        ff in groupby || push!(groupby, ff)
     end
+
+    encoding = Dict{String,Any}(
+        "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x.label),
+        "y" => Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing),
+    )
+    isnothing(color.field) || (encoding["color"] = _nominal_enc(color))
+    _unstack_area!(encoding)
+
+    spec = Dict{String,Any}(
+        "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
+        "encoding" => encoding,
+    )
+    # FACETED → preaggregate in Julia; UNFACETED → keep the VL transform.
+    #
+    # The transform's `groupby` splits the KDEs correctly but the *extent* is
+    # computed once over the whole dataset, so every panel samples one shared
+    # grid. On a shared axis that is only coarse; on panels it is the bug the
+    # facet was for — measured, two groups on `N(0,1)` and `N(1000,50)` both
+    # span `[-2.62, 1136.16]`, and `resolve.scale.x = independent` does not help
+    # because the extent lives in the data, not the scale.
+    #
+    # Unfaceted stays on the transform deliberately: one shared axis wants one
+    # shared extent, and the curve keeps recomputing live under a brush
+    # selection or `update_data`, which precomputed rows cannot do.
+    if !isempty(facet) && !isnothing(table)
+        _refuse_by_url(table, "A faceted density() computes its curves in Julia")
+        spec["data"] = Dict{String,Any}("values" =>
+            compute_density_summary(table, x.field; group_fields=groupby))
+    else
+        density_transform = Dict{String,Any}("density" => x.field, "as" => ["val", "dens"])
+        !isempty(groupby) && (density_transform["groupby"] = groupby)
+        spec["transform"] = [density_transform]
+        !isnothing(table) && (spec["data"] = data_to_vl(table))
+    end
+    if !is_sublayer
+        spec["\$schema"] = VL_SCHEMA
+    end
+    _wrap_with_facet!(spec, facet)
 end
 
-# A band's rows for one colour: the colour first, as the key it is, then the
-# band's own columns (`compute_interval_summary`); the colour's value wins a
-# column of the same name. Without a colour, the rows as they are.
-_keyed_rows(rows, _, ::Nothing) = rows
-_keyed_rows(rows, field, value) = [_Row(field => value, (k => v for (k, v) in row if k != field)...) for row in rows]
+# A band's rows for one group: the group's columns first (its panel and colour),
+# as the keys they are, then the band's own (`compute_interval_summary`); a
+# group's value wins a column of the same name.
+_keyed_rows(rows, fields, key) =
+    [_Row((f => k for (f, k) in zip(fields, key))..., (k => v for (k, v) in row if !(k in fields))...) for row in rows]
 
 """
     compute_linear_ci(xs, ys; npoints=200, interval=:confidence, level=0.95,
@@ -1311,19 +1043,21 @@ _fit_band(a::LinearAnalysis, xs, ys, interval) =
 _fit_band(a::SmoothAnalysis, xs, ys, _) =
     compute_smooth_ci(xs, ys; bandwidth=a.span, level=a.level)
 
-function _fit_rows(a, table, x, y, color, interval)
+# One band per group of `fields`: each colour in each panel, as Vega-Lite fits
+# the lines.
+function _fit_rows(a, table, x, y, fields, interval)
     xs = Tables.getcolumn(table, Symbol(x))
     ys = Tables.getcolumn(table, Symbol(y))
-    isnothing(color) && return _fit_band(a, xs, ys, interval)
+    isempty(fields) && return _fit_band(a, xs, ys, interval)
 
-    # Index once, then visit groups in the sorted colour order used for export.
-    # A fit has many observations per colour. Grow the index with the number
+    # Index once, then visit groups in the sorted key order used for export.
+    # A fit has many observations per group. Grow the index with the number
     # of fits instead of reserving a dictionary entry for every observation.
-    groups = _group_indices(_key_columns(table; fields=[color]), length(xs); group_hint=0)
+    groups = _group_indices(_key_columns(table; fields), length(xs); group_hint=0)
     rows = _Row[]
     for (key, idx) in sort!(groups; by=first)
         band = _fit_band(a, xs[idx], ys[idx], interval)
-        append!(rows, _keyed_rows(band, color, only(key)))
+        append!(rows, _keyed_rows(band, fields, key))
     end
     rows
 end
@@ -1349,6 +1083,7 @@ function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; i
         enc
     end
 
+    facet, facet_fields = _extract_facet_info(layer)
     transform = _fit_transform(a, x, y)
     mark = Dict{String,Any}("type" => "line")
     if isnothing(color)
@@ -1357,12 +1092,12 @@ function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; i
         transform["groupby"] = [color]
     end
     line = Dict{String,Any}("mark" => mark, "transform" => [transform], "encoding" => encoding(x, y))
-    isnothing(table) && return line
+    isnothing(table) && return _wrap_with_facet!(line, facet)
 
     spec = line
     interval = _resolved_band_interval(a)
     if !isnothing(interval)
-        rows = _fit_rows(a, table, x, y, color, interval)
+        rows = _fit_rows(a, table, x, y, unique(String[facet_fields; something(color, String[])]), interval)
         enc = encoding("x", "y_lo")
         enc["y2"] = vl_enc("y_hi")
         band = Dict{String,Any}(
@@ -1374,7 +1109,7 @@ function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; i
         spec = Dict{String,Any}("layer" => [band, line])
     end
     spec["data"] = data_to_vl(table)
-    spec
+    _wrap_with_facet!(spec, facet)
 end
 
 # The attributes that place and size a `BarPlot`'s bars. A bar analysis
@@ -1729,7 +1464,8 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
     # a `rule` mark (true 1D vertical from y=0 to y=1) instead. Bypasses
     # the window transforms entirely -- duplicate rows in the data are
     # harmless because the rule paints the same pixels.
-    degen_keys, normal_keys = _ecdf_partition_groups(table, x_field, groupby_fields)
+    facet, facet_fields = _extract_facet_info(layer)
+    degen_keys, normal_keys = _ecdf_partition_groups(table, x_field, unique(String[facet_fields; groupby_fields]))
     all_degen   = !isempty(degen_keys) && isempty(normal_keys)
     has_normal  = !isempty(normal_keys)
     has_degen   = !isempty(degen_keys)
@@ -1811,7 +1547,7 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
             infer_types!(enc, table)
         end
     end
-    spec
+    _wrap_with_facet!(spec, facet)
 end
 
 # Inspect `table` and return (degenerate_keys, normal_keys) where the

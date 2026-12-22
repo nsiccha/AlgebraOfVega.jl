@@ -48,28 +48,10 @@ function _size_cfg(spec::Dict, path::Tuple, default::Float64)
     isnothing(n) ? default : Float64(n)
 end
 
-# Collect every embedded `data.values` row across the spec (top-level + nested
-# `spec` + every `layer` sublayer), so facet/category cardinality can be counted
-# even when data is attached per-sublayer (multi-source specs) rather than at
-# the top level.
-function _size_collect_rows!(rows::Vector{Any}, node)
-    d = _as_dict(node)
-    isnothing(d) && return rows
-    data = _as_dict(get(d, "data", nothing))
-    if !isnothing(data)
-        vals = get(data, "values", nothing)
-        vals isa AbstractVector && append!(rows, vals)
-    end
-    _size_collect_rows!(rows, get(d, "spec", nothing))
-    layers = get(d, "layer", nothing)
-    if layers isa AbstractVector
-        for sub in layers
-            _size_collect_rows!(rows, sub)
-        end
-    end
-    rows
-end
-_size_collect_rows(spec::Dict) = _size_collect_rows!(Any[], spec)
+# Every embedded `data.values` row of the spec, its layers and inner spec, so
+# facet/category cardinality is counted even when data is attached per sublayer
+# (multi-source specs) rather than at the top level.
+_size_collect_rows(spec::Dict) = Any[row for rows in _inline_row_sets(spec) for row in rows]
 
 # Number of distinct present values of `field` across the collected rows. A
 # self-contained spec always embeds its facet/category field, so this mirrors
@@ -162,6 +144,29 @@ function _size_child(child::AbstractDict, parent::Dict)
     plot_size(effective)
 end
 
+# The size of a concatenation, from its children's own sizes. An `hconcat` (per-
+# column Y scales) is one row and a `vconcat` one column, each child at its own
+# size; a wrapped `concat` (per-panel Y scales on a `layout=` facet) puts
+# `columns` panels to a row, every cell as large as the largest panel
+# (Vega-Lite's `align: "all"`). Each panel's axes and title are in its own size.
+function _concat_size(top::Dict, kind::String, children)
+    sizes = [_size_child(c, top) for c in children if c isa AbstractDict]
+    isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
+    n = length(sizes)
+    widths, heights = [s.width for s in sizes], [s.height for s in sizes]
+    columns = something(_as_number(get(top, "columns", nothing)), n)
+    ncols = kind == "hconcat" ? n : kind == "vconcat" ? 1 : clamp(round(Int, columns), 1, n)
+    nrows = cld(n, ncols)
+    given = get(top, "spacing", nothing)
+    default = _size_cfg(top, ("config", "concat", "spacing"), _VL_FACET_SPACING)
+    spacing(dim) = Float64(something(_as_number(given isa AbstractDict ? get(given, dim, nothing) : given), default))
+    width = kind == "hconcat" ? sum(widths) : ncols * maximum(widths)
+    height = kind == "vconcat" ? sum(heights) : nrows * maximum(heights)
+    title = haskey(top, "title") ? _SIZE_TITLE_OVERHEAD : 0.0
+    (; width = Float64(width + (ncols - 1) * spacing("column")),
+       height = Float64(height + (nrows - 1) * spacing("row") + title))
+end
+
 """
     plot_size(spec) → (; width, height)
 
@@ -172,50 +177,9 @@ using it to paginate a report.
 """
 function plot_size(spec::AbstractDict)
     top::Dict = spec isa Dict ? spec : Dict{String,Any}(string(k) => v for (k, v) in spec)
-    # hconcat of per-column facet views (per-column Y scales): size each child
-    # (a normal faceted spec) and sum horizontally. Children share row facet +
-    # panel heights, so the max height is the figure height; widths add.
-    children = get(top, "hconcat", nothing)
-    if children isa AbstractVector && !isempty(children)
-        sizes = [_size_child(c, top) for c in children if c isa AbstractDict]
-        isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
-        sp = _as_number(get(top, "spacing", nothing))
-        sp = isnothing(sp) ? _size_cfg(top, ("config", "concat", "spacing"), _VL_FACET_SPACING) : Float64(sp)
-        width = sum(s.width for s in sizes) + (length(sizes) - 1) * sp
-        height = maximum(s.height for s in sizes) + (haskey(top, "title") ? _SIZE_TITLE_OVERHEAD : 0.0)
-        return (; width = Float64(width), height = Float64(height))
-    end
-    # A `vconcat` stack: panels one above the other, one width.
-    stacked = get(top, "vconcat", nothing)
-    if stacked isa AbstractVector && !isempty(stacked)
-        sizes = [_size_child(c, top) for c in stacked if c isa AbstractDict]
-        isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
-        sp = _as_number(get(top, "spacing", nothing))
-        sp = isnothing(sp) ? _size_cfg(top, ("config", "concat", "spacing"), _VL_FACET_SPACING) : Float64(sp)
-        height = sum(s.height for s in sizes) + (length(sizes) - 1) * sp + (haskey(top, "title") ? _SIZE_TITLE_OVERHEAD : 0.0)
-        return (; width = Float64(maximum(s.width for s in sizes)), height = Float64(height))
-    end
-    # A wrapped `concat` (per-panel Y scales on a `layout=` facet): `columns`
-    # panels to a row, every cell as large as the largest panel (Vega-Lite's
-    # `align: "all"`), each panel with its own axes and title (counted in its
-    # own size).
-    wrapped = get(top, "concat", nothing)
-    if wrapped isa AbstractVector && !isempty(wrapped)
-        sizes = [_size_child(c, top) for c in wrapped if c isa AbstractDict]
-        isempty(sizes) && return (width = _VL_CONTINUOUS_LEN, height = _VL_CONTINUOUS_LEN)
-        n = length(sizes)
-        c = _as_number(get(top, "columns", nothing))
-        ncols = isnothing(c) ? n : clamp(round(Int, c), 1, n)
-        nrows = cld(n, ncols)
-        sp = get(top, "spacing", nothing)
-        sp = sp isa AbstractDict ? (_as_number(get(sp, "row", nothing)), _as_number(get(sp, "column", nothing))) :
-            (_as_number(sp), _as_number(sp))
-        fallback = _size_cfg(top, ("config", "concat", "spacing"), _VL_FACET_SPACING)
-        rsp, csp = something(sp[1], fallback), something(sp[2], fallback)
-        cellw, cellh = maximum(s.width for s in sizes), maximum(s.height for s in sizes)
-        width = ncols * cellw + (ncols - 1) * csp
-        height = nrows * cellh + (nrows - 1) * rsp + (haskey(top, "title") ? _SIZE_TITLE_OVERHEAD : 0.0)
-        return (; width = Float64(width), height = Float64(height))
+    for kind in ("hconcat", "vconcat", "concat")
+        children = get(top, kind, nothing)
+        children isa AbstractVector && !isempty(children) && return _concat_size(top, kind, children)
     end
     rows    = _size_collect_rows(top)
     step    = _size_cfg(top, ("config", "view", "step"), _VL_DISCRETE_STEP)

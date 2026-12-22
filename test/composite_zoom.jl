@@ -71,6 +71,26 @@ end
     @test zooms(to_vegalite(rule + pts)) == [("point", "grid", ["x", "y"])]
 end
 
+# Vega-Lite cannot project a selection on an aggregated channel ("Cannot project
+# a selection on encoding channel y as it uses an aggregate function"). Only an
+# unfaceted figure checked for one, so a faceted layered figure of counts or
+# means logged that warning.
+@testitem "a counted or averaged axis takes no zoom, faceted or not" setup=[AoVCompositeZoomFixtures] tags=[:translation, :interactive, :facet, :regression] begin
+    for facet in ((;), (; col=:class), (; layout=:class), (; row=:class))
+        means = data(obs) * mapping(:class, :video; facet...) * (expectation() + visual(Scatter))
+        counts = data(obs) * mapping(:class; facet...) * frequency() + data((; v=[2.0])) * mapping(:v) * visual(HLines)
+        @test isempty(zooms(to_vegalite(means)))
+        @test isempty(zooms(to_vegalite(counts)))
+    end
+    # A plain quantity beside the aggregated one still zooms.
+    unit = Dict{String,Any}("mark" => "bar", "encoding" => Dict{String,Any}(
+        "x" => Dict{String,Any}("field" => "window", "type" => "quantitative"),
+        "y" => Dict{String,Any}("aggregate" => "count", "type" => "quantitative")))
+    for view in (unit, Dict{String,Any}("layer" => Any[unit]))
+        @test AlgebraOfVega._zoom_channels(view) == ["x"]
+    end
+end
+
 @testitem "a figure with a composite layer zooms in the browser with an empty console" setup=[AoVChrome, AoVCompositeZoomFixtures] tags=[:regression, :browser, :interactive] begin
     using HTMX, HTMXObjects
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))

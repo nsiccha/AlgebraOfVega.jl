@@ -290,6 +290,42 @@ function explorer_js(; namespace="", plot_selector="#explorer-plot", spec_select
                 if (logX && xType === 'quantitative') { encoding.x.scale = Object.assign({}, encoding.x.scale, {type: 'log'}); }
                 if (logY && yType === 'quantitative') { encoding.y.scale = Object.assign({}, encoding.y.scale, {type: 'log'}); }
 
+                var facetFields = [facetCol, facetRow].filter(function(f) { return f; });
+                // The figure drawing `view` (a mark or layers) over `rows`: one
+                // view, or one panel per value of the facet columns.
+                function figure(rows, view) {
+                    if (facetFields.length === 0) {
+                        return Object.assign({data: {values: rows}}, view, {width: $js_width, height: $height});
+                    }
+                    var facet = {};
+                    if (facetCol) facet.column = {field: facetCol, type: 'nominal'};
+                    if (facetRow) facet.row = {field: facetRow, type: 'nominal'};
+                    var plotEl = document.querySelector('$plot_selector');
+                    var availWidth = plotEl ? plotEl.clientWidth : 800;
+                    var cellWidth = 250;
+                    var aovHint = {fitWidth: true};
+                    if (facetCol) {
+                        var nCols = new Set(rows.map(function(r) { return r[facetCol]; })).size;
+                        if (nCols > 0) cellWidth = Math.max(100, Math.floor((availWidth - 60) / nCols));
+                        aovHint.nFacetCols = nCols;
+                    } else {
+                        cellWidth = Math.max(250, availWidth - 60);
+                    }
+                    var faceted = {
+                        data: {values: rows},
+                        facet: facet,
+                        spec: Object.assign({}, view, {width: cellWidth, height: 200}),
+                        _aov: aovHint,
+                    };
+                    if (indepX || indepY) {
+                        var resolve = {scale: {}, axis: {}};
+                        if (indepX) { resolve.scale.x = 'independent'; resolve.axis.x = 'independent'; }
+                        if (indepY) { resolve.scale.y = 'independent'; resolve.axis.y = 'independent'; }
+                        faceted.resolve = resolve;
+                    }
+                    return faceted;
+                }
+
                 var ribbonEl = document.getElementById('ex-ribbon-levels-label');
                 if (ribbonEl) ribbonEl.style.display = (mark === 'line+ribbon') ? '' : 'none';
 
@@ -300,8 +336,8 @@ function explorer_js(; namespace="", plot_selector="#explorer-plot", spec_select
                     var groups = {};
                     for (var i = 0; i < data.length; i++) {
                         var row = data[i];
-                        var key = color ? row[x] + '|||' + row[color] : String(row[x]);
-                        if (!groups[key]) groups[key] = {xv: row[x], cv: color ? row[color] : null, ys: []};
+                        var key = JSON.stringify([row[x], color ? row[color] : null].concat(facetFields.map(function(f) { return row[f]; })));
+                        if (!groups[key]) groups[key] = {xv: row[x], cv: color ? row[color] : null, row: row, ys: []};
                         var yVal = parseFloat(row[y]);
                         if (!isNaN(yVal)) groups[key].ys.push(yVal);
                     }
@@ -318,6 +354,7 @@ function explorer_js(; namespace="", plot_selector="#explorer-plot", spec_select
                         g.ys.sort(function(a, b) { return a - b; });
                         var sr = {_x: g.xv, _median: _quantile(g.ys, 0.5)};
                         if (g.cv !== null) sr._color = g.cv;
+                        facetFields.forEach(function(f) { sr[f] = g.row[f]; });
                         levels.forEach(function(p) {
                             var lo = (1 - p) / 2, hi = 1 - lo;
                             sr['_lo_' + p] = _quantile(g.ys, lo);
@@ -348,68 +385,9 @@ function explorer_js(; namespace="", plot_selector="#explorer-plot", spec_select
                     }
                     layers.push({mark: 'line', encoding: lineEnc});
 
-                    if (facetCol || facetRow) {
-                        var facet = {};
-                        if (facetCol) facet.column = {field: facetCol, type: 'nominal'};
-                        if (facetRow) facet.row = {field: facetRow, type: 'nominal'};
-                        var plotEl = document.querySelector('$plot_selector');
-                        var availWidth = plotEl ? plotEl.clientWidth : 800;
-                        var cellWidth = 250;
-                        if (facetCol) {
-                            var uniqueCols = {};
-                            for (var i = 0; i < summaryData.length; i++) { uniqueCols[summaryData[i][facetCol]] = true; }
-                            var nCols = Object.keys(uniqueCols).length;
-                            if (nCols > 0) cellWidth = Math.max(100, Math.floor((availWidth - 60) / nCols));
-                        } else {
-                            cellWidth = Math.max(250, availWidth - 60);
-                        }
-                        var aovHint = facetCol ? {nFacetCols: nCols, fitWidth: true} : {fitWidth: true};
-                        spec = {data: {values: summaryData}, facet: facet, spec: {layer: layers, width: cellWidth, height: 200}, _aov: aovHint};
-                        if (indepX || indepY) {
-                            var resolve = {scale: {}, axis: {}};
-                            if (indepX) { resolve.scale.x = 'independent'; resolve.axis.x = 'independent'; }
-                            if (indepY) { resolve.scale.y = 'independent'; resolve.axis.y = 'independent'; }
-                            spec.resolve = resolve;
-                        }
-                    } else {
-                        spec = {data: {values: summaryData}, layer: layers, width: $js_width, height: $height};
-                    }
-                } else if (facetCol || facetRow) {
-                    var facet = {};
-                    if (facetCol) facet.column = {field: facetCol, type: 'nominal'};
-                    if (facetRow) facet.row = {field: facetRow, type: 'nominal'};
-                    var plotEl = document.querySelector('$plot_selector');
-                    var availWidth = plotEl ? plotEl.clientWidth : 800;
-                    var cellWidth = 250;
-                    if (facetCol) {
-                        var uniqueCols = {};
-                        for (var i = 0; i < data.length; i++) { uniqueCols[data[i][facetCol]] = true; }
-                        var nCols = Object.keys(uniqueCols).length;
-                        if (nCols > 0) cellWidth = Math.max(100, Math.floor((availWidth - 60) / nCols));
-                    } else {
-                        cellWidth = Math.max(250, availWidth - 60);
-                    }
-                    var aovHint = facetCol ? {nFacetCols: nCols, fitWidth: true} : {fitWidth: true};
-                    spec = {
-                        data: {values: data},
-                        facet: facet,
-                        spec: {mark: mark, encoding: encoding, width: cellWidth, height: 200},
-                        _aov: aovHint,
-                    };
-                    if (indepX || indepY) {
-                        var resolve = {scale: {}, axis: {}};
-                        if (indepX) { resolve.scale.x = 'independent'; resolve.axis.x = 'independent'; }
-                        if (indepY) { resolve.scale.y = 'independent'; resolve.axis.y = 'independent'; }
-                        spec.resolve = resolve;
-                    }
+                    spec = figure(summaryData, {layer: layers});
                 } else {
-                    spec = {
-                        data: {values: data},
-                        mark: mark,
-                        encoding: encoding,
-                        width: $js_width,
-                        height: $height,
-                    };
+                    spec = figure(data, {mark: mark, encoding: encoding});
                 }
 $spec_line
 

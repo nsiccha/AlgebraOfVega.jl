@@ -112,17 +112,38 @@ end
 
 # Every primitive unit of a lowered spec (a node with a mark and no children).
 function _each_frame_unit(f, node::AbstractDict)
-    children = Any[]
-    haskey(node, "spec") && push!(children, node["spec"])
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        append!(children, something(_as_vec(get(node, key, nothing)), Any[]))
-    end
-    if isempty(children)
-        haskey(node, "mark") && f(node)
-    else
-        foreach(c -> _each_frame_unit(f, c), children)
-    end
+    children = _child_views(node)
+    isempty(children) && haskey(node, "mark") && f(node)
+    foreach(c -> _each_frame_unit(f, c), children)
     node
+end
+
+# Draw only the rows that pass `filter`, which reads the top-level parameter
+# `name`: a filter first in every unit's transforms, and the parameter with its
+# initial value. The runtime sets the parameter on the live view.
+function _filter_by_param!(spec::Dict, filter::String, name::String, value)
+    _each_frame_unit(spec) do unit
+        rest = something(_as_vec(get(unit, "transform", nothing)), Any[])
+        unit["transform"] = Any[Dict{String,Any}("filter" => filter); rest...]
+    end
+    params = something(_as_vec(get(spec, "params", nothing)), Any[])
+    spec["params"] = Any[params...; Dict{String,Any}("name" => name, "value" => value)]
+    spec
+end
+
+# Refuse a layer that has the column but draws marks AoV computes in Julia,
+# which a row filter cannot reach. `to` says what the column is for, `all` what
+# a layer without it does.
+function _check_filtered_layers(layers, field::String, option::String; to::String, all::String)
+    for l in layers
+        isnothing(_frame_table(l, field)) && continue
+        what = _frame_unsupported(l)
+        isnothing(what) || throw(ArgumentError(
+            "$option: one layer is $what, whose marks AoV computes in Julia and " *
+            "which therefore carry no $field to $to. Summarise per $field yourself " *
+            "and draw the summary with the `bands=` form (`lineribbon(bands=…)`, `pointinterval(bands=…)`), " *
+            "or drop the $field column from that layer's table to $all."))
+    end
 end
 
 """
@@ -139,28 +160,16 @@ otherwise switch off.
 """
 function _apply_frame!(spec::Dict, drawable, opts::FrameOptions)
     layers = _frame_layers(drawable)
-    for l in layers
-        isnothing(_frame_table(l, opts.field)) && continue
-        what = _frame_unsupported(l)
-        isnothing(what) || throw(ArgumentError(
-            "config(frame=:$(opts.field)): one layer is $what, whose marks AoV computes in Julia and " *
-            "which therefore carry no $(opts.field) to step through. Summarise per $(opts.field) yourself " *
-            "and draw the summary with the `bands=` form (`lineribbon(bands=…)`, `pointinterval(bands=…)`), " *
-            "or drop the $(opts.field) column from that layer's table to show it in every frame."))
-    end
+    _check_filtered_layers(layers, opts.field, "config(frame=:$(opts.field))";
+        to="step through", all="show it in every frame")
     vals = _frame_values(layers, opts.field, opts.order)
     temporal = all(v -> v isa TimeType, vals)
     start = _frame_start(vals, opts.start)
     f = _vl_json(opts.field)
     test = temporal ? "time(datum[$f]) === time($_FRAME_PARAM)" : "datum[$f] === $_FRAME_PARAM"
     filter = "!isValid(datum[$f]) || $test"
-    _each_frame_unit(spec) do unit
-        rest = something(_as_vec(get(unit, "transform", nothing)), Any[])
-        unit["transform"] = Any[Dict{String,Any}("filter" => filter); rest...]
-    end
     wire = Any[_vl_safe(v) for v in vals]
-    params = something(_as_vec(get(spec, "params", nothing)), Any[])
-    spec["params"] = Any[params...; Dict{String,Any}("name" => _FRAME_PARAM, "value" => wire[start + 1])]
+    _filter_by_param!(spec, filter, _FRAME_PARAM, wire[start + 1])
     aov = get!(spec, "_aov", Dict{String,Any}())
     aov["frame"] = Dict{String,Any}("field" => opts.field, "values" => wire,
         "temporal" => temporal, "interval" => round(Int, 1000 * opts.interval),

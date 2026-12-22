@@ -383,17 +383,17 @@ _resolved_interval_value(::Nothing) = nothing
 _resolved_interval_value(::Automatic) = nothing
 _resolved_interval_value(x) = x
 
-_analysis_probs(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis,DotIntervalAnalysis}) = a.probs
-_analysis_probs(_) = _DEFAULT_PROBS
-
-# Per-prob interval-style descriptors. Gradient analyses set an opacity ramp
-# with fixed stroke width; non-gradient analyses ramp the stroke width with no
-# opacity override. Replaces the old `_is_gradient` Bool predicate + paired
-# if/else branches; the loop body just walks the precomputed styles.
-_interval_styles(::GradientIntervalAnalysis, sorted_probs) =
-    [(opacity=op, stroke_width=14) for op in range(0.2, 0.7, length=length(sorted_probs))]
-_interval_styles(_, sorted_probs) =
-    [(opacity=nothing, stroke_width=sw) for sw in range(1.5, 8, length=length(sorted_probs))]
+# One style per interval band, widest first. A gradient ramps the opacity of
+# wide rules; the others ramp the rules' stroke width.
+_interval_styles(::GradientIntervalAnalysis, n) =
+    [(; opacity, stroke_width=14) for opacity in _band_ramp(0.2, 0.7, n)]
+_interval_styles(a, n) =
+    [(; opacity=nothing, stroke_width) for stroke_width in _band_ramp(1.5, _widest_stroke(a), n)]
+_widest_stroke(_) = 8.0
+_widest_stroke(::DotIntervalAnalysis) = 5.0
+# `range` refuses one step between two ends; a lone band takes the narrowest's
+# look unless its analysis gives it another (`lone`).
+_band_ramp(lo, hi, n; lone=hi) = n == 1 ? [lone] : range(lo, hi; length=n)
 
 _apply_opacity!(_enc, ::Nothing) = nothing
 _apply_opacity!(enc, op) = (enc["opacity"] = Dict{String,Any}("value" => op); nothing)
@@ -418,15 +418,6 @@ _vl_prob_field(prefix, prob) = "$(prefix)_$(replace(string(prob), "." => "_"))_"
 
 # --- Facet helpers for TidybayesAnalysis ---
 
-"""Build the VL facet-channel encoding for one facet field
-(`{field, type[, title][, sort]}`)."""
-function _facet_channel_enc(field, label, sort=nothing)
-    enc = Dict{String,Any}("field" => field, "type" => "nominal")
-    !isnothing(label) && label != field && (enc["title"] = label)
-    _set_sort!(enc, sort)
-    enc
-end
-
 """
 Extract `:col`/`:row`/`:layout` from a layer's named mappings, returning a VL facet dict
 and the list of facet field names.
@@ -447,35 +438,27 @@ here, preaggregation (`compute_ribbon_summary` / `compute_interval_summary`) poo
 panels and drops the column entirely.
 """
 function _extract_facet_info(layer)
-    col_field = haskey(layer.named, :col) ? _field_name(layer.named[:col]) : nothing
-    col_label = haskey(layer.named, :col) ? _field_label(layer.named[:col]) : nothing
-    col_sort = haskey(layer.named, :col) ? _encoding_sort(layer.named[:col]) : nothing
-    row_field = haskey(layer.named, :row) ? _field_name(layer.named[:row]) : nothing
-    row_label = haskey(layer.named, :row) ? _field_label(layer.named[:row]) : nothing
-    row_sort = haskey(layer.named, :row) ? _encoding_sort(layer.named[:row]) : nothing
-    layout_field = haskey(layer.named, :layout) ? _field_name(layer.named[:layout]) : nothing
-    layout_label = haskey(layer.named, :layout) ? _field_label(layer.named[:layout]) : nothing
-    layout_sort = haskey(layer.named, :layout) ? _encoding_sort(layer.named[:layout]) : nothing
     facet = Dict{String,Any}()
-    !isnothing(col_field) && (facet["column"] = _facet_channel_enc(col_field, col_label, col_sort))
-    !isnothing(row_field) && (facet["row"] = _facet_channel_enc(row_field, row_label, row_sort))
     facet_fields = String[]
-    !isnothing(col_field) && push!(facet_fields, col_field)
-    !isnothing(row_field) && push!(facet_fields, row_field)
-    if !isnothing(layout_field)
-        lay_enc = _facet_channel_enc(layout_field, layout_label, layout_sort)
-        if isempty(facet)
-            merge!(facet, lay_enc)              # wrap form: facet: {field, type}
-        elseif !haskey(facet, "column")
-            facet["column"] = lay_enc
-        elseif !haskey(facet, "row")
-            facet["row"] = lay_enc
-        else
-            @warn "AlgebraOfVega: `layout=$layout_field` ignored — `col=` and `row=` already occupy both facet dimensions." maxlog=1
-            layout_field = nothing
-        end
-        !isnothing(layout_field) && push!(facet_fields, layout_field)
+    for (key, channel) in ((:col, "column"), (:row, "row"))
+        m = _mapped(layer, key)
+        isnothing(m.field) && continue
+        facet[channel] = _nominal_enc(m)
+        push!(facet_fields, m.field)
     end
+    layout = _mapped(layer, :layout)
+    isnothing(layout.field) && return facet, facet_fields
+    if isempty(facet)
+        merge!(facet, _nominal_enc(layout))     # wrap form: facet: {field, type}
+    elseif !haskey(facet, "column")
+        facet["column"] = _nominal_enc(layout)
+    elseif !haskey(facet, "row")
+        facet["row"] = _nominal_enc(layout)
+    else
+        @warn "AlgebraOfVega: `layout=$(layout.field)` ignored — `col=` and `row=` already occupy both facet dimensions." maxlog=1
+        return facet, facet_fields
+    end
+    push!(facet_fields, layout.field)
     facet, facet_fields
 end
 
@@ -523,6 +506,13 @@ function _wrap_with_facet!(spec, facet)
     spec["facet"] = facet
     spec["spec"] = inner
     spec
+end
+
+# An analysis' finished spec: its layers over the rows they draw, faceted.
+function _analysis_spec(data, layers, facet; is_sublayer)
+    spec = Dict{String,Any}("data" => data, "layer" => layers)
+    is_sublayer || (spec["\$schema"] = VL_SCHEMA)
+    _wrap_with_facet!(spec, facet)
 end
 
 """Add tooltip encoding to each sublayer in `layers`, built from the given fields."""
@@ -574,7 +564,8 @@ function _group_indices_impl(tcols::Tuple, group_hint)
         push!(ordered, last_key => last_vec)
         for i in 2:n
             key = map(c -> c[i], tcols)
-            if key == last_key
+            # As the `Dict` compares them: `==` is `missing` for a missing key.
+            if isequal(key, last_key)
                 push!(last_vec, i)
             else
                 vec = get(groups, key, nothing)
@@ -609,6 +600,8 @@ end
 # columns in its rows' order (`AoV._rowColumns`), and a `Dict` row's order is
 # its hash order, which changes with the set of columns and between Julia
 # versions (§R8 of the primer).
+_key_row(fields, key) = _Row(f => k for (f, k) in zip(fields, key))
+
 function compute_interval_summary(table, x_field::String, group_field::Union{String,Nothing}, probs::Vector{Float64}, point::Symbol; color_field::Union{String,Nothing}=nothing, facet_fields::Vector{String}=String[], detail_fields::Vector{String}=String[])
     vals = Tables.getcolumn(table, Symbol(x_field))
     key_fields = String[f for f in [group_field, color_field, facet_fields..., detail_fields...] if !isnothing(f)]
@@ -621,16 +614,7 @@ function compute_interval_summary(table, x_field::String, group_field::Union{Str
         n = length(v)
         n == 0 && continue
         pt = point === :mean ? sum(v) / n : quantile(v, 0.5; sorted=true)
-        row = _Row()
-        ki = 0
-        !isnothing(group_field) && (row[group_field] = key[ki += 1])
-        !isnothing(color_field) && (row[color_field] = key[ki += 1])
-        for ff in facet_fields
-            row[ff] = key[ki += 1]
-        end
-        for ff in detail_fields
-            row[ff] = key[ki += 1]
-        end
+        row = _key_row(key_fields, key)
         row["__point__"] = pt
         for prob in probs
             lo = (1 - prob) / 2
@@ -704,22 +688,8 @@ function compute_ribbon_summary(table, x_field::String, y_field::String, group_f
         end
         sort!(buf)
 
-        row = _Row()
+        row = _key_row(key_fields, key)
         sizehint!(row, row_size)
-        ki = 1
-        row[x_field] = key[ki]
-        if color_field !== nothing
-            ki += 1
-            row[color_field] = key[ki]
-        end
-        for ff in facet_fields
-            ki += 1
-            row[ff] = key[ki]
-        end
-        for ff in detail_fields
-            ki += 1
-            row[ff] = key[ki]
-        end
         push!(rows, _ribbon_quantiles!(row, buf, bands, "__median__"))
     end
     rows
@@ -809,10 +779,7 @@ function compute_density_summary(table, x_field::String; group_fields::Vector{St
                 z = (x - buf[k]) * inv_h
                 acc += exp(-0.5 * z * z)
             end
-            row = _Row()
-            for (ki, f) in enumerate(group_fields)
-                row[f] = key[ki]
-            end
+            row = _key_row(group_fields, key)
             row["val"] = x
             row["dens"] = acc * scale
             push!(rows, row)

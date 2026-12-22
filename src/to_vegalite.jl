@@ -151,30 +151,7 @@ _scale_type_takes_zero(_) = true
 # share, following Vega-Lite's default resolution: layer and facet children
 # share a scale unless `resolve.scale.<ch>` is "independent", while
 # concatenated views each get their own unless it is "shared".
-_shared_scale_groups(spec, ch) = _collect_scale_groups!(Vector{Dict}[Dict[]], 1, spec, ch)
-_collect_scale_groups!(groups, g, _, ch) = groups
-function _collect_scale_groups!(groups, g, node::Dict, ch)
-    enc = get(node, "encoding", nothing)
-    c = enc isa Dict ? get(enc, ch, nothing) : nothing
-    c isa Dict && get(c, "type", nothing) == "quantitative" && push!(groups[g], c)
-    resolve = get(node, "resolve", nothing)
-    scale_resolve = resolve isa Dict ? get(resolve, "scale", nothing) : nothing
-    mode = scale_resolve isa Dict ? get(scale_resolve, ch, nothing) : nothing
-    layers = get(node, "layer", nothing)
-    layers isa AbstractVector && for sub in layers
-        _collect_scale_groups!(groups, mode == "independent" ? _new_scale_group!(groups) : g, sub, ch)
-    end
-    _collect_scale_groups!(groups, g, get(node, "spec", nothing), ch)
-    for key in ("hconcat", "vconcat", "concat")
-        views = get(node, key, nothing)
-        views isa AbstractVector || continue
-        for sub in views
-            _collect_scale_groups!(groups, mode == "shared" ? g : _new_scale_group!(groups), sub, ch)
-        end
-    end
-    groups
-end
-_new_scale_group!(groups) = (push!(groups, Dict[]); length(groups))
+_shared_scale_groups(spec, ch) = [Dict[enc for (enc, _, _) in group] for group in _shared_scale_units(spec, ch)]
 
 # Bars on a log value axis start at half the smallest positive value they draw,
 # Makie's `barplot` default there (`smart_log_fillto`, Makie 0.24), so
@@ -746,11 +723,7 @@ function _apply_listed_ticks!(node::Dict)
             isnothing(count) || (axis["tickCount"] = count)
         end
     end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        subs = get(node, key, nothing)
-        subs isa AbstractVector && foreach(_apply_listed_ticks!, subs)
-    end
-    _apply_listed_ticks!(get(node, "spec", nothing))
+    foreach(_apply_listed_ticks!, _child_views(node))
     node
 end
 # Vega-Lite asks for one axis tick per 40 px (ceil(size / 40)), so a plot
@@ -847,12 +820,7 @@ function _each_unit_rows(f, node::Dict, rows=nothing)
     data = get(node, "data", nothing)
     data isa Dict && (rows = get(data, "values", nothing) isa AbstractVector ? data["values"] : nothing)
     haskey(node, "mark") && f(node, rows)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        subs = get(node, key, nothing)
-        subs isa AbstractVector && foreach(s -> _each_unit_rows(f, s, rows), subs)
-    end
-    _each_unit_rows(f, get(node, "spec", nothing), rows)
-    nothing
+    foreach(v -> _each_unit_rows(f, v, rows), _child_views(node))
 end
 # `visual(...; label="Observed")`: as in AoG, each labelled layer gets a legend
 # entry drawn in its own style, in an untitled legend after the mapped scales'
@@ -1542,15 +1510,6 @@ function _merge_pad_details!(node)
         _merge_pad_detail!(enc)
     end
     return
-end
-
-function _unit_is_composite(unit::AbstractDict)
-    m = get(unit, "mark", nothing)
-    m isa AbstractString && return m in _COMPOSITE_MARKS
-    md = _as_dict(m)
-    isnothing(md) && return false
-    t = get(md, "type", nothing)
-    return t isa AbstractString && t in _COMPOSITE_MARKS
 end
 
 """First x/y field pair among the candidate encodings (the positional fields
@@ -2565,23 +2524,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
     colfield = _vl_field_name(coldef["field"])
     rowdef = _as_dict(get(facet, "row", nothing))
 
-    # Column chrome the facet form rendered and the concat must keep. Sizes
-    # consult the spec's own `config.header` first (so `font_scale` applies),
-    # then the column def's header (channel-near wins, matching VL
-    # precedence), defaulting to VL's header sizes (10px labels, 11px bold
-    # titles — verified against a headless facet render, not a bare title).
-    cheader_raw = get(coldef, "header", :absent)
-    header_off = cheader_raw === nothing
-    cheader = header_off ? nothing : _as_dict(cheader_raw)
-    labels_off = header_off ||
-        (!isnothing(cheader) && get(cheader, "labels", true) === false)
-    htitle_raw = isnothing(cheader) ? :absent : get(cheader, "title", :absent)
-    ctitle_raw = get(coldef, "title", :absent)
-    title_off = header_off || htitle_raw === nothing || ctitle_raw === nothing
-    field_title = htitle_raw isa AbstractString ? string(htitle_raw) :
-        ctitle_raw isa AbstractString ? string(ctitle_raw) : colfield
-    cfg = _as_dict(get(spec, "config", nothing))
-    cfg_header = isnothing(cfg) ? nothing : _as_dict(get(cfg, "header", nothing))
+    chrome = _panel_chrome(spec, coldef, colfield)
 
     colvals = _facet_column_values(spec, coldef)
     isempty(colvals) && error("AlgebraOfVega: per-column Y scales found no values for column facet field `$colfield`.")
@@ -2665,13 +2608,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         if !isnothing(rowdef) && _independent_y(resolve)
             child["align"] = "none"
         end
-        if !labels_off
-            ct = Dict{String,Any}("text" => _vl_header_label(v),
-                                  "fontSize" => 10, "fontWeight" => "normal")
-            _map_header_props!(ct, cfg_header, "label")
-            _map_header_props!(ct, cheader, "label")
-            child["title"] = ct
-        end
+        chrome.labels_off || (child["title"] = _panel_header_title(_vl_header_label(v), chrome, "label"))
         push!(children, child)
     end
 
@@ -2682,49 +2619,8 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         "\$schema" => VL_SCHEMA,
         "hconcat" => children,
     )
-    for keep in ("data", "params", "config", "spacing", "usermeta", "description")
-        haskey(spec, keep) && (newspec[keep] = spec[keep])
-    end
-    if title_off
-        # Only a figure title the user explicitly set survives; the derived
-        # field title stays dropped.
-        haskey(spec, "title") && (newspec["title"] = spec["title"])
-    else
-        ft = Dict{String,Any}("text" => field_title,
-                              "fontSize" => 11, "fontWeight" => "bold")
-        _map_header_props!(ft, cfg_header, "title")
-        _map_header_props!(ft, cheader, "title")
-        if !haskey(spec, "title") || spec["title"] === nothing
-            # An explicit null figure title suppresses only the FIGURE title —
-            # the facet form still showed the field title, so the concat does.
-            newspec["title"] = ft
-        else
-            ut = spec["title"]
-            ud = _as_dict(ut)
-            if isnothing(ud)
-                newspec["title"] = Dict{String,Any}(
-                    "text" => ut isa AbstractString ? ut : string(ut),
-                    "subtitle" => ft["text"])
-            elseif !haskey(ud, "subtitle")
-                merged = deepcopy(ud)
-                merged["subtitle"] = ft["text"]
-                newspec["title"] = merged
-            else
-                # An explicit subtitle (even null) wins; the field title drops
-                # rather than clobbering user content.
-                newspec["title"] = ut
-            end
-        end
-    end
-    aov = _as_dict(get(spec, "_aov", nothing))
-    if !isnothing(aov)
-        newspec["_aov"] = merge!(deepcopy(aov), Dict{String,Any}("nFacetCols" => length(children)))
-    else
-        newspec["_aov"] = Dict{String,Any}("nFacetCols" => length(children))
-    end
-    empty!(spec)
-    merge!(spec, newspec)
-    spec
+    haskey(spec, "spacing") && (newspec["spacing"] = spec["spacing"])
+    _finish_panel_concat!(spec, newspec, chrome; aov=("nFacetCols" => length(children),))
 end
 
 # The facet channel a per-panel Y scale `Dict` is keyed by: the column facet
@@ -2757,12 +2653,12 @@ function _per_panel_y_concat!(spec::Dict, yscales::Dict)
         "For one Y scale write the value itself, as in `scales(Y=(; scale=log10, domain=(lo, hi)))`."))
 end
 
-# The facet chrome a per-panel lowering keeps from the facet channel `def`
-# (as for the column lowering): whether the panel titles (header labels) and
-# the facet field's title are drawn, that title's text, and the header
-# configs that style them (the spec's `config.header`, then the channel's own
-# `header`, which wins). `header: null` drops both, `labels: false` the panel
-# titles, a null or empty channel/header title the field title.
+# The facet chrome a per-panel lowering keeps from the facet channel `def`:
+# whether the panel titles (header labels) and the facet field's title are
+# drawn, that title's text, and the header configs that style them (the spec's
+# `config.header`, so `font_scale` applies, then the channel's own `header`,
+# which wins as in Vega-Lite). `header: null` drops both, `labels: false` the
+# panel titles, a null or empty channel/header title the field title.
 function _panel_chrome(spec::Dict, def::Dict, field::AbstractString)
     header_raw = get(def, "header", :absent)
     header_off = header_raw === nothing
@@ -2779,8 +2675,9 @@ function _panel_chrome(spec::Dict, def::Dict, field::AbstractString)
 end
 
 # A facet-header-styled title: a panel's value (`part = "label"`, 10 px
-# regular) or the facet field's title (`"title"`, 11 px bold), the header
-# configs applied; `props` places it (a row header sits on the left).
+# regular) or the facet field's title (`"title"`, 11 px bold), the sizes a
+# headless facet render draws its headers at, with the header configs applied;
+# `props` places it (a row header sits on the left).
 function _panel_header_title(text, chrome, part::AbstractString, props::Pair...)
     t = Dict{String,Any}("text" => text, props...,
         "fontSize" => part == "label" ? 10 : 11, "fontWeight" => part == "label" ? "normal" : "bold")
@@ -2906,13 +2803,16 @@ function _facet_spacing(spec::Dict, pick=nothing)
     spacing isa Real ? spacing : 20
 end
 
+# One readout entry per panel, which marks the concat for the runtime's sizing,
+# readout and picker (`_aov.panels`).
+_panel_readouts(panels) = "panels" => Any[Dict{String,Any}("readout" => nothing) for _ in panels]
+
 # Replace a facet `spec` by the concat `newspec` of its panels: the figure-
 # level keys move over (its `description`, the plot's accessible name, too),
 # the facet field's title becomes the figure title (or
 # its subtitle under an authored one, which is never clobbered; an explicit
-# subtitle, even null, wins), and `_aov` gains a readout entry per panel
-# (`_aov.panels`) plus `aov`'s keys.
-function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, npanels::Integer, title_props::Pair...; aov=())
+# subtitle, even null, wins), and `_aov` gains `aov`'s keys.
+function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, title_props::Pair...; aov=())
     for keep in ("data", "params", "config", "usermeta", "description")
         haskey(spec, keep) && (newspec[keep] = spec[keep])
     end
@@ -2931,7 +2831,6 @@ function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, npanels::Integ
         end
     end
     meta = deepcopy(something(_as_dict(get(spec, "_aov", nothing)), Dict{String,Any}()))
-    meta["panels"] = Any[Dict{String,Any}("readout" => nothing) for _ in 1:npanels]
     for (k, v) in aov
         meta[k] = v
     end
@@ -2986,7 +2885,7 @@ function _per_row_y_vconcat!(spec::Dict, yrows::Dict)
     newspec = Dict{String,Any}("\$schema" => VL_SCHEMA, "vconcat" => children,
         "spacing" => _facet_spacing(spec, "row"), "bounds" => "flush",
         "resolve" => Dict{String,Any}("scale" => Dict{String,Any}("x" => x_independent ? "independent" : "shared")))
-    _finish_panel_concat!(spec, newspec, chrome, length(children), left...)
+    _finish_panel_concat!(spec, newspec, chrome, left...; aov=(_panel_readouts(children),))
 end
 
 """Re-lower a wrapped `layout=` facet into a `concat` of one panel per wrap
@@ -3036,7 +2935,8 @@ function _per_wrap_y_concat!(spec::Dict, ypanels::Dict)
         "spacing" => _facet_spacing(spec),
         "resolve" => Dict{String,Any}("scale" => Dict{String,Any}(
             "x" => x_independent ? "independent" : "shared")))
-    _finish_panel_concat!(spec, newspec, chrome, length(children); aov=auto ? ("autoColumns" => true,) : ())
+    _finish_panel_concat!(spec, newspec, chrome;
+        aov=(_panel_readouts(children), (auto ? ("autoColumns" => true,) : ())...))
 end
 
 # The attributes AlgebraOfGraphics accepts on a `Color` scale: categorical
@@ -3254,18 +3154,9 @@ end
 
 """Call `f(encoding)` on every node's `encoding` dict, recursing through layered, faceted,
 and concatenated sublayers, each node before its children."""
-function _foreach_encoding_dict(f, spec::Dict)
-    enc = _as_dict(get(spec, "encoding", nothing))
+_foreach_encoding_dict(f, spec::Dict) = _each_view(spec) do view
+    enc = _as_dict(get(view, "encoding", nothing))
     isnothing(enc) || f(enc)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        subs = get(spec, key, nothing)
-        subs isa AbstractVector || continue
-        for sub in subs; sub isa Dict && _foreach_encoding_dict(f, sub); end
-    end
-    if haskey(spec, "spec") && spec["spec"] isa Dict
-        _foreach_encoding_dict(f, spec["spec"])
-    end
-    return
 end
 
 function _merge_scale_props!(col::Dict, props::Dict)
@@ -4204,11 +4095,7 @@ function _fit_gradient_labels!(spec::Dict, shared::Dict)
                 merge(guides, Dict{String,Any}("labels" => merge(labels, Dict{String,Any}("dx" => dx))))))
         end
     end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(c -> _fit_gradient_labels!(c, shared), children)
-    end
-    _fit_gradient_labels!(get(spec, "spec", nothing), shared)
+    foreach(v -> _fit_gradient_labels!(v, shared), _child_views(spec))
     spec
 end
 
@@ -4260,16 +4147,8 @@ end
 
 # Whether this unit, or one inside it, got a stroke.
 function _stroke_heatmap_cells!(d::AbstractDict)
-    stroked = _stroke_heatmap_unit!(d)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(d, key, nothing)
-        children isa AbstractVector || continue
-        for c in children
-            c isa AbstractDict && (stroked |= _stroke_heatmap_cells!(c))
-        end
-    end
-    inner = get(d, "spec", nothing)
-    inner isa AbstractDict && (stroked |= _stroke_heatmap_cells!(inner))
+    stroked = false
+    _each_view(v -> stroked |= _stroke_heatmap_unit!(v), d)
     stroked
 end
 
@@ -4309,11 +4188,7 @@ function _one_paint_guide!(spec::Dict)
         !isnothing(color) && !isnothing(stroke) && haskey(color, "field") && !haskey(stroke, "legend") &&
             _color_kind(color) === :continuous && _paints_alike(color, stroke) && (stroke["legend"] = nothing)
     end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(_one_paint_guide!, children)
-    end
-    _one_paint_guide!(get(spec, "spec", nothing))
+    foreach(_one_paint_guide!, _child_views(spec))
     spec
 end
 # Two colour encodings equal in every key but `legend`.
@@ -4407,11 +4282,7 @@ function _legend_units!(out, node::Dict; data=nothing, encoding=Dict{String,Any}
         scope=1, scopes=Ref(1), channel="color")
     data = get(node, "data", data)
     enc = merge(encoding, get(node, "encoding", Dict{String,Any}()))
-    children = Any[]
-    haskey(node, "spec") && push!(children, node["spec"])
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        append!(children, get(node, key, Any[]))
-    end
+    children = _child_views(node)
     if isempty(children)
         haskey(node, "mark") && push!(out, (; unit=node, data, encoding=enc, scope))
     else
@@ -4424,12 +4295,7 @@ function _legend_units!(out, node::Dict; data=nothing, encoding=Dict{String,Any}
     out
 end
 
-function _has_vl_params(node::Dict)
-    haskey(node, "params") && return true
-    haskey(node, "spec") && _has_vl_params(node["spec"]) && return true
-    any(key -> any(_has_vl_params, get(node, key, Any[])),
-        ("layer", "hconcat", "vconcat", "concat"))
-end
+_has_vl_params(node::Dict) = _any_view(v -> haskey(v, "params"), node)
 
 # Clear only our own generated definitions. Required when a later lowering or
 # the channel picker copies/remaps units; explicit user parameters are untouched.
@@ -4615,6 +4481,31 @@ function _zoom_owner(layers::AbstractVector, channels)
     best
 end
 
+# The channels a view's zoom takes: each of x and y that the view, or the first of
+# its layers to do so, draws as a quantity. An aggregate (a count, a mean) is
+# left out: Vega-Lite cannot project a selection on one.
+_zoom_channels(view::Dict) = filter(["x", "y"]) do ch
+    own = _as_dict(get(view, "encoding", nothing))
+    encs = !isnothing(own) && haskey(own, ch) ? Any[own] :
+        Any[get(l, "encoding", nothing) for l in something(_as_vec(get(view, "layer", nothing)), Any[])]
+    defs = (_as_dict(get(e, ch, nothing)) for e in encs if e isa AbstractDict)
+    def = Iterators.peel(Iterators.filter(d -> !isnothing(d) && get(d, "type", nothing) == "quantitative", defs))
+    !isnothing(def) && !_vl_agg(first(def))
+end
+
+# Gives a view (a figure, or a facet's cell) its zoom and pan. A layered view's
+# goes on one of its layers (`_zoom_owner`): on the view, Vega-Lite would repeat
+# the selection's signals per layer and fail.
+function _add_auto_zoom!(view::Dict)
+    channels = _zoom_channels(view)
+    layers = something(_as_vec(get(view, "layer", nothing)), Any[])
+    owner = isempty(channels) ? nothing : isempty(layers) ? (view, channels) : _zoom_owner(layers, channels)
+    isnothing(owner) && return
+    unit, chs = owner
+    push!(get!(unit, "params", Dict{String,Any}[]), _auto_zoom_param(chs))
+    _keep_own_clips!(view)
+end
+
 # Vega-Lite's default wheel! consumes even a sideways swipe and sets a zoom
 # extent at factor 1. Filter before consumption so the browser can scroll the
 # frame. A trackpad pinch arrives as a Ctrl-wheel and always belongs to zoom.
@@ -4740,118 +4631,25 @@ function add_auto_interactivity!(spec::Dict{String,Any})
     # consumer that edits the lowered Dict passes it on) already carries its
     # zoom in a sublayer: a second one would sit beside it in the same unit.
     _has_auto_zoom(spec) && return spec
-    # Don't add interactivity if user already defined params (via config)
-    has_user_params = haskey(spec, "params")
-
-    # For faceted specs, add zoom/pan inside "spec" (per-cell), not at facet level
-    if haskey(spec, "facet")
-        inner = get(spec, "spec", nothing)
-        if !isnothing(inner) && !haskey(inner, "params")
-            # Find quantitative axes in inner sublayers
-            inner_layers = get(inner, "layer", nothing)
-            inner_enc = get(inner, "encoding", nothing)
-            zoom_ch = String[]
-            for ch in ("x", "y")
-                is_quant = false
-                if !isnothing(inner_enc) && haskey(inner_enc, ch)
-                    is_quant = get(inner_enc[ch], "type", "") == "quantitative"
-                elseif !isnothing(inner_layers)
-                    for sl in inner_layers
-                        sl_enc = get(sl, "encoding", nothing)
-                        isnothing(sl_enc) && continue
-                        if haskey(sl_enc, ch) && get(sl_enc[ch], "type", "") == "quantitative"
-                            is_quant = true
-                            break
-                        end
-                    end
-                end
-                is_quant && push!(zoom_ch, ch)
-            end
-            owner = isempty(zoom_ch) ? nothing :
-                !isnothing(inner_layers) && !isempty(inner_layers) ? _zoom_owner(inner_layers, zoom_ch) :
-                _unit_is_composite(inner) ? nothing : (inner, zoom_ch)
-            if !isnothing(owner)
-                unit, chs = owner
-                push!(get!(unit, "params", Dict{String,Any}[]), _auto_zoom_param(chs))
-                _keep_own_clips!(inner)
-            end
-        end
-        return spec
-    end
-
-    has_user_params && return spec
-
-    # Find the encoding — may be top-level or in sublayers
-    enc = get(spec, "encoding", nothing)
-    sublayers = get(spec, "layer", nothing)
-    mark = get(spec, "mark", nothing)
-    mark_type = _mark_type(mark)
-
-    # A figure that is one composite mark (boxplot, errorbar, errorband) has no
-    # unit that can hold a selection. In a layered figure the zoom goes on
-    # another layer (`_zoom_owner`).
-    _unit_is_composite(spec) && return spec
-
-    # Check for aggregate encodings (count, mean, etc.) — zoom can't project on those
-    function _has_aggregate(enc_dict, ch)
-        isnothing(enc_dict) && return false
-        d = _as_dict(get(enc_dict, ch, nothing))
-        !isnothing(d) && haskey(d, "aggregate")
-    end
-
-    params = Dict{String,Any}[]
-
-    # Zoom (scroll) + pan (drag) — only on quantitative non-aggregate axes
-    zoom_encodings = String[]
-    for ch in ("x", "y")
-        is_quant = false
-        has_agg = false
-        if !isnothing(enc) && haskey(enc, ch)
-            is_quant = get(enc[ch], "type", "") == "quantitative"
-            has_agg = _has_aggregate(enc, ch)
-        elseif !isnothing(sublayers)
-            for sl in sublayers
-                sl_enc = get(sl, "encoding", nothing)
-                isnothing(sl_enc) && continue
-                if haskey(sl_enc, ch) && get(sl_enc[ch], "type", "") == "quantitative"
-                    is_quant = true
-                    has_agg = _has_aggregate(sl_enc, ch)
-                    break
-                end
-            end
-        end
-        is_quant && !has_agg && push!(zoom_encodings, ch)
-    end
-    if !isempty(zoom_encodings)
-        if !isnothing(sublayers) && !isempty(sublayers)
-            # For layered specs, put bind:scales on one sublayer to avoid
-            # VL duplicate signal error (grid_tuple created per view in layer array)
-            owner = _zoom_owner(sublayers, zoom_encodings)
-            if !isnothing(owner)
-                unit, chs = owner
-                push!(get!(unit, "params", Dict{String,Any}[]), _auto_zoom_param(chs))
-                _keep_own_clips!(spec)
-            end
-        else
-            push!(params, _auto_zoom_param(zoom_encodings))
-            _keep_own_clips!(spec)
-        end
-    end
+    # A facet zooms per cell, whatever parameters the figure itself has.
+    faceted = haskey(spec, "facet")
+    view = faceted ? _as_dict(get(spec, "spec", nothing)) : spec
+    # No interactivity beside parameters the user defined (via config), nor on a
+    # figure that is one composite mark (boxplot, errorbar, errorband), which has
+    # no unit that can hold a selection.
+    (isnothing(view) || haskey(view, "params") || _unit_is_composite(view)) && return spec
+    _add_auto_zoom!(view)
 
     # Nearest-point tooltip for point marks only.
     # VL doesn't support "nearest" for line or area marks. Its Voronoi overlay
     # would answer the pointer for a layer that lets it through.
-    if mark_type == "point" && !_is_passive_mark(mark) && !isnothing(enc) && haskey(enc, "tooltip")
-        push!(params, Dict{String,Any}(
+    mark, enc = get(view, "mark", nothing), get(view, "encoding", nothing)
+    if !faceted && _mark_type(mark) == "point" && !_is_passive_mark(mark) && !isnothing(enc) && haskey(enc, "tooltip")
+        push!(get!(spec, "params", Dict{String,Any}[]), Dict{String,Any}(
             "name" => "hover_nearest",
             "select" => Dict{String,Any}("type" => "point", "on" => "pointerover", "nearest" => true),
         ))
     end
-
-    if !isempty(params)
-        spec["params"] = params
-    end
-
     spec
 end
 

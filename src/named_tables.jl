@@ -23,37 +23,24 @@
 # it, are equal. So `_name_tables!` gives an unnamed table whose rows equal a
 # named one's a name of its own, and checks that one name labels one table.
 
-struct NamedColumns{C} <: Tables.AbstractColumns
+struct NamedColumns{C} <: AnnotatedColumns
     columns::C
     name::String
 end
 
-# Field access goes through `getfield`: `Tables.AbstractColumns` turns
-# `getproperty` into column lookups.
-_named_inner(c::NamedColumns) = getfield(c, :columns)
 _table_name(c::NamedColumns) = getfield(c, :name)
 _table_name(_) = nothing
 
-Tables.istable(::Type{<:NamedColumns}) = true
-Tables.columnaccess(::Type{<:NamedColumns}) = true
-Tables.columns(c::NamedColumns) = c
-Tables.columnnames(c::NamedColumns) = Tables.columnnames(_named_inner(c))
-Tables.getcolumn(c::NamedColumns, i::Int) = Tables.getcolumn(_named_inner(c), i)
-Tables.getcolumn(c::NamedColumns, nm::Symbol) = Tables.getcolumn(_named_inner(c), nm)
-Tables.getcolumn(c::NamedColumns, ::Type{T}, i::Int, nm::Symbol) where {T} =
-    Tables.getcolumn(_named_inner(c), T, i, nm)
-Tables.schema(c::NamedColumns) = Tables.schema(_named_inner(c))
-
-Base.show(io::IO, c::NamedColumns) = print(io, "NamedColumns(\"", _table_name(c), "\", ", _named_inner(c), ")")
+Base.show(io::IO, c::NamedColumns) = print(io, "NamedColumns(\"", _table_name(c), "\", ", _inner_columns(c), ")")
 
 # What the named table is besides its name: read from an address, or rows a
 # page computes in the browser.
-_is_by_url(c::NamedColumns) = _is_by_url(_named_inner(c))
-_by_url_address(c::NamedColumns) = _by_url_address(_named_inner(c))
-_by_url_columns(c::NamedColumns) = _by_url_columns(_named_inner(c))
-_bound_binding(c::NamedColumns) = _bound_binding(_named_inner(c))
+_is_by_url(c::NamedColumns) = _is_by_url(_inner_columns(c))
+_by_url_address(c::NamedColumns) = _by_url_address(_inner_columns(c))
+_by_url_columns(c::NamedColumns) = _by_url_columns(_inner_columns(c))
+_bound_binding(c::NamedColumns) = _bound_binding(_inner_columns(c))
 
-data_to_vl(c::NamedColumns) = (d = data_to_vl(_named_inner(c)); d["name"] = _table_name(c); d)
+data_to_vl(c::NamedColumns) = (d = data_to_vl(_inner_columns(c)); d["name"] = _table_name(c); d)
 
 # A name lands in the page's script as a quoted JavaScript string
 # (`update_data`'s `AoV.updateData(…, '<name>')`) and names a Vega dataset

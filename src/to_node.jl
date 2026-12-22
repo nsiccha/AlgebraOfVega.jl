@@ -267,16 +267,7 @@ function _md_walk!(views, encs, datas, d::Dict)
     dat = _as_dict(get(d, "data", nothing))
     isnothing(dat) || push!(datas, dat)
     haskey(d, "mark") && push!(views, d)
-    for key in ("layer", "concat", "hconcat", "vconcat")
-        sub = get(d, key, nothing)
-        sub isa AbstractVector || continue
-        for s in sub
-            sd = _as_dict(s)
-            isnothing(sd) || _md_walk!(views, encs, datas, sd)
-        end
-    end
-    inner = _as_dict(get(d, "spec", nothing))
-    isnothing(inner) || _md_walk!(views, encs, datas, inner)
+    foreach(v -> _md_walk!(views, encs, datas, v), _child_views(d))
     return views, encs, datas
 end
 

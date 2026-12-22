@@ -15,6 +15,27 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.191
+
+- `linear()`, `smooth()` and `visual(ECDFPlot)` follow their layer's `col=`,
+  `row=` and `layout=`. Alone, they drew one figure over every panel's rows.
+  Beside a faceted layer, each panel's line had a confidence band computed over
+  all panels. A panel with too few rows for a `linear()` band is refused, as a
+  colour already was.
+- Layers beside a ridgeline (`density()` with `y=`: a half-eye or a raincloud)
+  keep their colour, `bands=`, `point=:mean`, quantile dots, labels and own
+  table. The curves fit their panels, and the median point has the size of any
+  other interval's. The curves are computed in Julia, as a ridgeline's alone
+  are, so such a figure refuses `data(by_url(…))`.
+- The channel picker keeps a layered figure's `layout=` wrap, and a chosen row
+  or column takes its place. Fitted curves, densities and ECDFs regroup by the
+  chosen colour, and a faceted histogram takes it. The confidence bands of
+  `linear()` and `smooth()` do not follow a pick yet.
+- `gradient_interval()` takes a single probability. Interval, ribbon and
+  `preaggregate` summaries take a group column with `missing` values.
+- The explorer summarises a faceted line and ribbon per panel. A faceted figure
+  of counts or means no longer logs a zoom warning in the browser console.
+
 ## 0.2.190
 
 - The readout works by finger and from the keyboard. A finger sliding

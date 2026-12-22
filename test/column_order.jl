@@ -132,7 +132,7 @@ end
     @test has(data(xy) * mapping(:x, :y) * linear(interval=:confidence), ["x", "y_hat", "y_lo", "y_hi"])
     # A colour that shares a band column's name still sets that column, as before.
     keyed = AlgebraOfVega._keyed_rows(AlgebraOfVega.compute_linear_ci([1.0, 2.0, 3.0], [1.0, 2.5, 2.9]; npoints=3),
-        "x", "k")
+        ["x"], ("k",))
     @test all(r -> collect(keys(r)) == ["x", "y_hat", "y_lo", "y_hi"] && r["x"] == "k", keyed)
 
     # Pregrouped data: x, then y.

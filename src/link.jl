@@ -210,14 +210,7 @@ function _apply_select_group!(spec::Dict, drawable, opts::SelectGroupOptions)
     isempty(tables) && throw(ArgumentError(
         "$what: no layer's table has a `$field` column. `field` names the column whose value a click on the " *
         "group's map selects, the same value the map's `config(link=(; group, key, on=:click))` keys its items by."))
-    for l in layers
-        isnothing(_frame_table(l, field)) && continue
-        why = _frame_unsupported(l)
-        isnothing(why) || throw(ArgumentError(
-            "$what: one layer is $why, whose marks AoV computes in Julia and which therefore carry no $field " *
-            "to select by. Summarise per $field yourself and draw the summary with the `bands=` form " *
-            "(`lineribbon(bands=…)`, `pointinterval(bands=…)`), or drop the $field column from that layer's table to draw it for every key."))
-    end
+    _check_filtered_layers(layers, field, what; to="select by", all="draw it for every key")
     for t in tables
         T = Base.nonmissingtype(eltype(Tables.getcolumn(t, Symbol(field))))
         T <: Union{AbstractFloat,TimeType} && throw(ArgumentError(
@@ -225,12 +218,7 @@ function _apply_select_group!(spec::Dict, drawable, opts::SelectGroupOptions)
     end
     f = _vl_json(field)
     filter = "!isValid(datum[$f]) || indexof($_SELECT_PARAM, toString(datum[$f])) >= 0"
-    _each_frame_unit(spec) do unit
-        rest = something(_as_vec(get(unit, "transform", nothing)), Any[])
-        unit["transform"] = Any[Dict{String,Any}("filter" => filter); rest...]
-    end
-    params = something(_as_vec(get(spec, "params", nothing)), Any[])
-    spec["params"] = Any[params...; Dict{String,Any}("name" => _SELECT_PARAM, "value" => copy(opts.initial))]
+    _filter_by_param!(spec, filter, _SELECT_PARAM, copy(opts.initial))
     sel = Dict{String,Any}("field" => field, "group" => opts.group, "initial" => copy(opts.initial),
         "param" => _SELECT_PARAM)
     keyed = _keyed_by_url!(spec, layers, opts)

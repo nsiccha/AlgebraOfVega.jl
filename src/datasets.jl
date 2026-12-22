@@ -230,31 +230,15 @@ function preaggregate(table;
     ct = Tables.columntable(table)
     ys = Tables.getcolumn(ct, y)
     key_cols = [Tables.getcolumn(ct, k) for k in group_keys]
-    nk = length(group_keys)
-
-    groups = Dict{Any,Vector{Int}}()
-    for i in eachindex(ys)
-        key = nk == 0 ? () :
-              nk == 1 ? key_cols[1][i] :
-              Tuple(kc[i] for kc in key_cols)
-        push!(get!(Vector{Int}, groups, key), i)
-    end
-
-    sorted_keys = sort!(collect(keys(groups)))
+    groups = isempty(ys) ? Pair{Tuple,Vector{Int}}[] : _group_indices(collect(AbstractVector, key_cols), length(ys))
+    sort!(groups; by=first)
     out_keys = [Vector{eltype(col)}() for col in key_cols]
     colnames = Symbol.(_quantile_colname.(probs))
     out_qs = [Float64[] for _ in probs]
 
-    for key in sorted_keys
-        idxs = groups[key]
+    for (key, idxs) in groups
         v = sort(ys[idxs])
-        if nk == 1
-            push!(out_keys[1], key)
-        elseif nk > 1
-            for (j, k) in enumerate(key)
-                push!(out_keys[j], k)
-            end
-        end
+        foreach(push!, out_keys, key)
         for (j, p) in enumerate(probs)
             push!(out_qs[j], quantile(v, p))
         end

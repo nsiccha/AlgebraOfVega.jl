@@ -79,17 +79,12 @@ _mark_type(m::String) = m
 _mark_type(m::Dict) = get(m, "type", "")
 _mark_type(_) = ""
 
-_layer_mark_type(sl::Dict) = _mark_type(get(sl, "mark", nothing))
+_layer_mark_type(sl::AbstractDict) = _mark_type(get(sl, "mark", nothing))
 _layer_mark_type(_) = ""
+_unit_is_composite(unit) = _layer_mark_type(unit) in _COMPOSITE_MARKS
 
-function _is_composite_mark(vl::Dict)
-    _mark_type(get(vl, "mark", nothing)) in _COMPOSITE_MARKS && return true
-    # Check sublayers for composite marks (e.g. layered boxplots)
-    for sl in get(vl, "layer", [])
-        _layer_mark_type(sl) in _COMPOSITE_MARKS && return true
-    end
-    false
-end
+# A composite mark, or a layered figure with one directly among its layers.
+_is_composite_mark(vl::Dict) = _unit_is_composite(vl) || any(_unit_is_composite, get(vl, "layer", []))
 
 # --- AoG aesthetic name → Vega-Lite channel ---
 
@@ -296,6 +291,23 @@ end
 _set_sort!(enc::AbstractDict, ::Nothing) = enc
 _set_sort!(enc::AbstractDict, ::_DataOrder) = (enc["sort"] = nothing; enc)
 _set_sort!(enc::AbstractDict, s) = (enc["sort"] = s; enc)
+
+# A mapped selector as the analyses read it: its field, display label and
+# category order (`_encoding_sort`), all `nothing` for an aesthetic the layer
+# does not map. An analysis draws rows it computed, so it rebuilds its
+# encodings from these instead of lowering the selector itself.
+_mapped(::Nothing) = (; field=nothing, label=nothing, sort=nothing)
+_mapped(sel) = (; field=_field_name(sel), label=_field_label(sel), sort=_encoding_sort(sel))
+_mapped(layer, key::Symbol) = _mapped(get(layer.named, key, nothing))
+_mapped(layer, i::Integer, default=nothing) = _mapped(get(layer.positional, i, default))
+
+# The nominal encoding of such a selector, titled only by a label that is not
+# the field's own name.
+function _nominal_enc(m)
+    enc = Dict{String,Any}("field" => m.field, "type" => "nominal")
+    m.label != m.field && (enc["title"] = m.label)
+    _set_sort!(enc, m.sort)
+end
 # And read one back: `"sort": null` is `_DataOrder()`, no `sort` is `nothing`.
 _encoded_sort(enc::AbstractDict) =
     haskey(enc, "sort") ? something(enc["sort"], _DataOrder()) : nothing

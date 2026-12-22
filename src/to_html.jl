@@ -83,13 +83,10 @@ const _PAN_ZOOM_CLIP_JS = "function (vg) { " *
     "})(vg, 'width', 'height', null); return vg; }"
 # Whether the spec carries AoV's automatic pan/zoom (`add_auto_interactivity!`):
 # the x/y selection bound to the scales, or a map's zoom.
-_uses_pan_zoom(_) = false
-_uses_pan_zoom(v::AbstractVector) = any(_uses_pan_zoom, v)
-function _uses_pan_zoom(d::AbstractDict)
+_uses_pan_zoom(spec) = _any_view(spec) do d
     ps = get(d, "params", nothing)
     ps isa AbstractVector && any(p -> p isa AbstractDict && ((_is_auto_zoom_name(get(p, "name", nothing)) &&
-        get(p, "bind", nothing) == "scales") || get(p, "name", nothing) == _AOV_ZOOM), ps) && return true
-    any(k -> haskey(d, k) && _uses_pan_zoom(d[k]), ("layer", "spec", "hconcat", "vconcat", "concat"))
+        get(p, "bind", nothing) == "scales") || get(p, "name", nothing) == _AOV_ZOOM), ps)
 end
 # A bare map's wheel, by the runtime's rule: a turn the map cannot follow (out
 # at the fitted view, in at the closest zoom, a sideways swipe) scrolls the

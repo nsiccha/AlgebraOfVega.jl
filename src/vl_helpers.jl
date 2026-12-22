@@ -45,6 +45,29 @@ _as_row(_) = nothing
 _as_str(s::AbstractString) = s
 _as_str(_) = nothing
 
+# The views directly inside a Vega-Lite view: its layers, its concatenated views
+# and the `spec` of a facet. Every walk over a figure steps through these, so
+# data, config and AoV's own metadata, which can hold spec-shaped dictionaries
+# too, are never taken for views.
+function _child_views(node::AbstractDict)
+    views = Any[]
+    for key in ("layer", "spec", "hconcat", "vconcat", "concat")
+        inside = get(node, key, nothing)
+        append!(views, Iterators.filter(v -> v isa AbstractDict, inside isa AbstractVector ? inside : (inside,)))
+    end
+    views
+end
+
+# `f(view)` for `node` and every view inside it, each before its own children.
+_each_view(f, _) = nothing
+function _each_view(f, node::AbstractDict)
+    f(node)
+    foreach(v -> _each_view(f, v), _child_views(node))
+end
+# Whether `test(view)` holds for `node` or a view inside it.
+_any_view(test, _) = false
+_any_view(test, node::AbstractDict) = test(node) || any(v -> _any_view(test, v), _child_views(node))
+
 # Encoding-faceted? A single view faceted through its encoding — `encoding.row` /
 # `encoding.column` (single-layer `row=`/`col=`) or the wrap channel
 # `encoding.facet` (single-layer `layout=`) — has NO top-level `facet` operator

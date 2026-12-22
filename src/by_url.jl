@@ -25,11 +25,23 @@ struct ByURL{T}
     end
 end
 
-# The columns AoG stores in `Layer.data` for a `by_url` table: the rows' own
-# columns, plus the address the browser reads them from. Field access goes
-# through `getfield`: `Tables.AbstractColumns` turns `getproperty` into column
-# lookups.
-struct AddressedColumns{C} <: Tables.AbstractColumns
+# A layer's table that carries a fact about itself beside its `columns`: the
+# address the browser reads them from (`AddressedColumns`, below) or the name a
+# page replaces them by (`NamedColumns`, src/named_tables.jl). It reads as those
+# columns. Field access goes through `getfield`: `Tables.AbstractColumns` turns
+# `getproperty` into column lookups.
+abstract type AnnotatedColumns <: Tables.AbstractColumns end
+_inner_columns(c::AnnotatedColumns) = getfield(c, :columns)
+
+Tables.columnnames(c::AnnotatedColumns) = Tables.columnnames(_inner_columns(c))
+Tables.getcolumn(c::AnnotatedColumns, i::Int) = Tables.getcolumn(_inner_columns(c), i)
+Tables.getcolumn(c::AnnotatedColumns, nm::Symbol) = Tables.getcolumn(_inner_columns(c), nm)
+Tables.getcolumn(c::AnnotatedColumns, ::Type{T}, i::Int, nm::Symbol) where {T} =
+    Tables.getcolumn(_inner_columns(c), T, i, nm)
+Tables.schema(c::AnnotatedColumns) = Tables.schema(_inner_columns(c))
+
+# The columns AoG stores in `Layer.data` for a `by_url` table.
+struct AddressedColumns{C} <: AnnotatedColumns
     columns::C
     url::String
 end
@@ -59,22 +71,12 @@ by_url(rows, url) = throw(ArgumentError(
 
 _by_url_address(b::ByURL) = getfield(b, :url)
 _by_url_address(c::AddressedColumns) = getfield(c, :url)
-_by_url_columns(c::AddressedColumns) = getfield(c, :columns)
+_by_url_columns(c::AddressedColumns) = _inner_columns(c)
 
 Tables.istable(::Type{<:ByURL}) = true
 Tables.columnaccess(::Type{<:ByURL}) = true
 Tables.columns(b::ByURL) = AddressedColumns(Tables.columns(getfield(b, :rows)), _by_url_address(b))
 Tables.schema(b::ByURL) = Tables.schema(Tables.columns(b))
-
-Tables.istable(::Type{<:AddressedColumns}) = true
-Tables.columnaccess(::Type{<:AddressedColumns}) = true
-Tables.columns(c::AddressedColumns) = c
-Tables.columnnames(c::AddressedColumns) = Tables.columnnames(_by_url_columns(c))
-Tables.getcolumn(c::AddressedColumns, i::Int) = Tables.getcolumn(_by_url_columns(c), i)
-Tables.getcolumn(c::AddressedColumns, nm::Symbol) = Tables.getcolumn(_by_url_columns(c), nm)
-Tables.getcolumn(c::AddressedColumns, ::Type{T}, i::Int, nm::Symbol) where {T} =
-    Tables.getcolumn(_by_url_columns(c), T, i, nm)
-Tables.schema(c::AddressedColumns) = Tables.schema(_by_url_columns(c))
 
 Base.show(io::IO, b::ByURL) = print(io, "by_url(", typeof(getfield(b, :rows)), ", \"", _by_url_address(b), "\")")
 Base.show(io::IO, c::AddressedColumns) = print(io, "AddressedColumns(\"", _by_url_address(c), "\")")

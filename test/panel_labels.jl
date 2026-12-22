@@ -24,7 +24,7 @@ using TestItemRunner
         if haskey(get(u, "encoding", Dict()), ch) && get(u["encoding"][ch], "axis", nothing) isa Dict &&
            haskey(u["encoding"][ch]["axis"], "title")]
     title_exprs(vl, ch="y") = unique([t["expr"] for t in axis_titles(vl, ch) if t isa Dict])
-    rows(vl) = AlgebraOfVega._inline_row_sets!(Any[], vl)
+    rows(vl) = AlgebraOfVega._inline_row_sets(vl)
 
     # Bruno web-sim's dose figure (`dose_figure`, web-sim/src/views.jl): one panel
     # per output and quantity over a log dose axis, its median and intervals

@@ -217,7 +217,7 @@ spec rearranged since (a `vconcat` of lowered panels)."""
 _tie_paint_scales!(spec) = spec
 function _tie_paint_scales!(spec::Dict)
     tied = Any[]
-    _each_paint_unit(spec) do unit
+    _foreach_mark_unit(spec) do unit
         enc = _as_dict(get(unit, "encoding", nothing))
         stroke = isnothing(enc) ? nothing : _as_dict(get(enc, "stroke", nothing))
         isnothing(stroke) && return
@@ -261,15 +261,4 @@ function _tie_paint_scales!(spec::Dict)
         end
     end
     spec
-end
-
-# Each unit (a view with a `mark`) of `node`, depth first.
-function _each_paint_unit(f, node)
-    node isa AbstractDict || return
-    haskey(node, "mark") && f(node)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        views = get(node, key, nothing)
-        views isa AbstractVector && foreach(v -> _each_paint_unit(f, v), views)
-    end
-    _each_paint_unit(f, get(node, "spec", nothing))
 end
