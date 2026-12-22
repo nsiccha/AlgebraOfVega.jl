@@ -58,7 +58,7 @@ subdir = "CairoMakie"
 
 [sources.Cairo_jll]
 url = "https://github.com/nsiccha/Cairo_jll.jl.git"
-rev = "37c9bc74c9c935164913e0f9046e54ead03a6356"
+rev = "24ea1f3c1a30adf30f192ccdd0ee2938be04f253"
 
 [sources.ComputePipeline]
 url = "https://github.com/nsiccha/Makie.jl.git"
@@ -83,7 +83,7 @@ rev = "269ebebfbbbeff3871a3b6beef69a17763c9e224"
 
 [sources.HarfBuzz_jll]
 url = "https://github.com/nsiccha/HarfBuzz_jll.jl.git"
-rev = "0c09f4583c81168e5862417b38e421fa537876a9"
+rev = "ba24645d75a7fc84b023449e4a973c2bacbd5453"
 
 [sources.ImageCore]
 url = "https://github.com/nsiccha/ImageCore.jl.git"
@@ -112,7 +112,7 @@ rev = "8598c27819069d39494ac6f4c5b3858e6f6ecf8e"
 
 [sources.Pango_jll]
 url = "https://github.com/nsiccha/Pango_jll.jl.git"
-rev = "70989e56b94b3e7d709a21e1ce437122346c9916"
+rev = "4492af2e45b467507fe155757dfa7925393966e7"
 
 [sources.QOI]
 url = "https://github.com/nsiccha/QOI.jl.git"

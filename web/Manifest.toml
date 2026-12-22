@@ -92,7 +92,7 @@ version = "0.13.2"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "OrderedCollections", "SHA", "Statistics", "StatsBase", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.175"
+version = "0.2.192"
 weakdeps = ["AlgebraOfGraphics", "Makie"]
 
     [deps.AlgebraOfVega.extensions]
@@ -188,11 +188,11 @@ version = "0.15.17"
 
 [[deps.Cairo_jll]]
 deps = ["Artifacts", "Bzip2_jll", "CompilerSupportLibraries_jll", "Fontconfig_jll", "FreeType2_jll", "Glib_jll", "JLLWrappers", "Libdl", "Pixman_jll", "Xorg_libXext_jll", "Xorg_libXrender_jll", "Zlib_jll", "libpng_jll"]
-git-tree-sha1 = "584874e7315d38ac3a51d0513fc7601171b08073"
-repo-rev = "37c9bc74c9c935164913e0f9046e54ead03a6356"
+git-tree-sha1 = "87b1305c220984d6e40b8551cd2b1b5976f23a05"
+repo-rev = "24ea1f3c1a30adf30f192ccdd0ee2938be04f253"
 repo-url = "https://github.com/nsiccha/Cairo_jll.jl.git"
 uuid = "83423d85-b0ee-5818-9007-b63ccbeb887a"
-version = "1.18.9+0"
+version = "1.18.601+0"
 
 [[deps.ChainRulesCore]]
 deps = ["LinearAlgebra"]
@@ -671,12 +671,12 @@ uuid = "cd3eb016-35fb-5094-929b-558a96fad6f3"
 version = "2.17.1"
 
 [[deps.HarfBuzz_jll]]
-deps = ["Artifacts", "Cairo_jll", "Fontconfig_jll", "FreeType2_jll", "Glib_jll", "Graphite2_jll", "JLLWrappers", "Libdl", "Libffi_jll"]
-git-tree-sha1 = "9ab3a734e85fb3f062bebfed5a13cc49f4c7fc56"
-repo-rev = "0c09f4583c81168e5862417b38e421fa537876a9"
+deps = ["Artifacts", "Cairo_jll", "Fontconfig_jll", "FreeType2_jll", "Glib_jll", "Graphite2_jll", "JLLWrappers", "Libdl"]
+git-tree-sha1 = "9aa637561d0bf4c5055c67edd0c5e1d9c970d0eb"
+repo-rev = "ba24645d75a7fc84b023449e4a973c2bacbd5453"
 repo-url = "https://github.com/nsiccha/HarfBuzz_jll.jl.git"
 uuid = "2e76f6c2-a576-52d4-95c1-20adfe4de566"
-version = "100.15002.1+0"
+version = "100.15002.50+0"
 
 [[deps.HashArrayMappedTries]]
 git-tree-sha1 = "2eaa69a7cab70a52b9687c8bf950a5a93ec895ae"
@@ -1237,11 +1237,11 @@ version = "0.5.12"
 
 [[deps.Pango_jll]]
 deps = ["Artifacts", "Cairo_jll", "Fontconfig_jll", "FreeType2_jll", "FriBidi_jll", "Glib_jll", "HarfBuzz_jll", "JLLWrappers", "Libdl"]
-git-tree-sha1 = "041a9fb21f71d05cf232ea92b37e07cd6a43f6b2"
-repo-rev = "70989e56b94b3e7d709a21e1ce437122346c9916"
+git-tree-sha1 = "6a0737706e280c15651f45e8205f2e2340b9cc04"
+repo-rev = "4492af2e45b467507fe155757dfa7925393966e7"
 repo-url = "https://github.com/nsiccha/Pango_jll.jl.git"
 uuid = "36c8627f-9965-5494-a995-c6b170f724f3"
-version = "1.58.3+0"
+version = "1.58.301+0"
 
 [[deps.Parsers]]
 deps = ["Dates", "PrecompileTools"]
