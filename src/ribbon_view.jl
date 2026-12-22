@@ -261,17 +261,7 @@ end
 function _each_encoded(f, d::Dict, chain=Any[])
     chain = Any[chain..., d]
     haskey(d, "encoding") && f(d, chain)
-    for key in ("layer", "concat", "hconcat", "vconcat")
-        sub = get(d, key, nothing)
-        sub isa AbstractVector || continue
-        for s in sub
-            sd = _as_dict(s)
-            isnothing(sd) || _each_encoded(f, sd, chain)
-        end
-    end
-    inner = _as_dict(get(d, "spec", nothing))
-    isnothing(inner) || _each_encoded(f, inner, chain)
-    nothing
+    foreach(v -> _each_encoded(f, v, chain), _child_views(d))
 end
 
 # The rows a spec in `chain` draws: the nearest inline data, narrowed to its
@@ -549,53 +539,30 @@ function _x_label_angle_configured(spec::Dict)
     end
 end
 
-function _add_x_scale_binding!(d::Dict)
-    ps = get(d, "params", nothing)
-    if ps isa AbstractVector
-        for p in ps
-            pd = _as_dict(p)
-            (isnothing(pd) || get(pd, "bind", nothing) != "scales") && continue
-            sel = _as_dict(get(pd, "select", nothing))
-            encs = isnothing(sel) ? nothing : get(sel, "encodings", nothing)
-            encs isa AbstractVector && !("x" in encs) && (sel["encodings"] = Any["x", encs...])
+# The selections of the view `d` that zoom its scales.
+_scale_bindings(d::Dict) = [p for p in something(_as_vec(get(d, "params", nothing)), Any[])
+    if p isa Dict && get(p, "bind", nothing) == "scales" &&
+       get(something(_as_dict(get(p, "select", nothing)), Dict()), "encodings", nothing) isa AbstractVector]
+
+function _add_x_scale_binding!(spec::Dict)
+    _each_view(spec) do d
+        for p in _scale_bindings(d)
+            encs = p["select"]["encodings"]
+            "x" in encs || (p["select"]["encodings"] = Any["x", encs...])
         end
     end
-    for key in ("layer", "concat", "hconcat", "vconcat")
-        sub = get(d, key, nothing)
-        sub isa AbstractVector || continue
-        foreach(s -> (sd = _as_dict(s); isnothing(sd) || _add_x_scale_binding!(sd)), sub)
-    end
-    inner = _as_dict(get(d, "spec", nothing))
-    isnothing(inner) || _add_x_scale_binding!(inner)
-    d
+    spec
 end
 
-function _drop_x_scale_binding!(d::Dict)
-    ps = get(d, "params", nothing)
-    if ps isa AbstractVector
-        for p in ps
-            pd = _as_dict(p)
-            (isnothing(pd) || get(pd, "bind", nothing) != "scales") && continue
-            sel = _as_dict(get(pd, "select", nothing))
-            encs = isnothing(sel) ? nothing : get(sel, "encodings", nothing)
-            encs isa AbstractVector && (sel["encodings"] = filter(!=("x"), encs))
-        end
-        filter!(ps) do p
-            pd = _as_dict(p)
-            sel = isnothing(pd) ? nothing : _as_dict(get(pd, "select", nothing))
-            encs = isnothing(sel) ? nothing : get(sel, "encodings", nothing)
-            !(get(something(pd, Dict()), "bind", nothing) == "scales" && encs isa AbstractVector && isempty(encs))
-        end
-        isempty(ps) && delete!(d, "params")
+function _drop_x_scale_binding!(spec::Dict)
+    _each_view(spec) do d
+        bound = _scale_bindings(d)
+        isempty(bound) && return
+        foreach(p -> p["select"]["encodings"] = filter(!=("x"), p["select"]["encodings"]), bound)
+        filter!(p -> !any(b -> b === p && isempty(b["select"]["encodings"]), bound), d["params"])
+        isempty(d["params"]) && delete!(d, "params")
     end
-    for key in ("layer", "concat", "hconcat", "vconcat")
-        sub = get(d, key, nothing)
-        sub isa AbstractVector || continue
-        foreach(s -> (sd = _as_dict(s); isnothing(sd) || _drop_x_scale_binding!(sd)), sub)
-    end
-    inner = _as_dict(get(d, "spec", nothing))
-    isnothing(inner) || _drop_x_scale_binding!(inner)
-    d
+    spec
 end
 
 # How far the colour groups' outer bands overlap, as a share of the y range: in

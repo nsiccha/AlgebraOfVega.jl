@@ -68,20 +68,7 @@ plot_summary_table(spec::Union{VegaSpec,Layer,Layers}; kwargs...) =
 # Every `data.values` of a Vega-Lite tree, in the order Vega-Lite numbers its
 # sources (`source_0`, `source_1`, …), which is the order the runtime looks
 # through them. `_aov` holds another lowering of the figure, not more data.
-function _inline_datasets(vl::AbstractDict, found=Any[])
-    d = get(vl, "data", nothing)
-    if d isa AbstractDict
-        values = get(d, "values", nothing)
-        values isa AbstractVector && !isempty(values) && push!(found, values)
-    end
-    for k in ("layer", "hconcat", "vconcat", "concat")
-        children = get(vl, k, nothing)
-        children isa AbstractVector && foreach(c -> c isa AbstractDict && _inline_datasets(c, found), children)
-    end
-    inner = get(vl, "spec", nothing)
-    inner isa AbstractDict && _inline_datasets(inner, found)
-    found
-end
+_inline_datasets(vl::AbstractDict) = filter!(!isempty, _inline_row_sets(vl))
 
 # A dataset's summary tables, one for each source that has a summary. The
 # `__aov_pad` rows are not data: they only keep a sparse facet grid's panels.

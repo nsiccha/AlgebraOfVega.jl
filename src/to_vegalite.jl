@@ -151,30 +151,7 @@ _scale_type_takes_zero(_) = true
 # share, following Vega-Lite's default resolution: layer and facet children
 # share a scale unless `resolve.scale.<ch>` is "independent", while
 # concatenated views each get their own unless it is "shared".
-_shared_scale_groups(spec, ch) = _collect_scale_groups!(Vector{Dict}[Dict[]], 1, spec, ch)
-_collect_scale_groups!(groups, g, _, ch) = groups
-function _collect_scale_groups!(groups, g, node::Dict, ch)
-    enc = get(node, "encoding", nothing)
-    c = enc isa Dict ? get(enc, ch, nothing) : nothing
-    c isa Dict && get(c, "type", nothing) == "quantitative" && push!(groups[g], c)
-    resolve = get(node, "resolve", nothing)
-    scale_resolve = resolve isa Dict ? get(resolve, "scale", nothing) : nothing
-    mode = scale_resolve isa Dict ? get(scale_resolve, ch, nothing) : nothing
-    layers = get(node, "layer", nothing)
-    layers isa AbstractVector && for sub in layers
-        _collect_scale_groups!(groups, mode == "independent" ? _new_scale_group!(groups) : g, sub, ch)
-    end
-    _collect_scale_groups!(groups, g, get(node, "spec", nothing), ch)
-    for key in ("hconcat", "vconcat", "concat")
-        views = get(node, key, nothing)
-        views isa AbstractVector || continue
-        for sub in views
-            _collect_scale_groups!(groups, mode == "shared" ? g : _new_scale_group!(groups), sub, ch)
-        end
-    end
-    groups
-end
-_new_scale_group!(groups) = (push!(groups, Dict[]); length(groups))
+_shared_scale_groups(spec, ch) = [Dict[enc for (enc, _, _) in group] for group in _shared_scale_units(spec, ch)]
 
 # Bars on a log value axis start at half the smallest positive value they draw,
 # Makie's `barplot` default there (`smart_log_fillto`, Makie 0.24), so
@@ -720,11 +697,7 @@ function _apply_listed_ticks!(node::Dict)
             isnothing(count) || (axis["tickCount"] = count)
         end
     end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        subs = get(node, key, nothing)
-        subs isa AbstractVector && foreach(_apply_listed_ticks!, subs)
-    end
-    _apply_listed_ticks!(get(node, "spec", nothing))
+    foreach(_apply_listed_ticks!, _child_views(node))
     node
 end
 # Vega-Lite asks for one axis tick per 40 px (ceil(size / 40)), so a plot
@@ -821,12 +794,7 @@ function _each_unit_rows(f, node::Dict, rows=nothing)
     data = get(node, "data", nothing)
     data isa Dict && (rows = get(data, "values", nothing) isa AbstractVector ? data["values"] : nothing)
     haskey(node, "mark") && f(node, rows)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        subs = get(node, key, nothing)
-        subs isa AbstractVector && foreach(s -> _each_unit_rows(f, s, rows), subs)
-    end
-    _each_unit_rows(f, get(node, "spec", nothing), rows)
-    nothing
+    foreach(v -> _each_unit_rows(f, v, rows), _child_views(node))
 end
 # `visual(...; label="Observed")`: as in AoG, each labelled layer gets a legend
 # entry drawn in its own style, in an untitled legend after the mapped scales'
@@ -3008,18 +2976,9 @@ end
 
 """Call `f(encoding)` on every node's `encoding` dict, recursing through layered, faceted,
 and concatenated sublayers, each node before its children."""
-function _foreach_encoding_dict(f, spec::Dict)
-    enc = _as_dict(get(spec, "encoding", nothing))
+_foreach_encoding_dict(f, spec::Dict) = _each_view(spec) do view
+    enc = _as_dict(get(view, "encoding", nothing))
     isnothing(enc) || f(enc)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        subs = get(spec, key, nothing)
-        subs isa AbstractVector || continue
-        for sub in subs; sub isa Dict && _foreach_encoding_dict(f, sub); end
-    end
-    if haskey(spec, "spec") && spec["spec"] isa Dict
-        _foreach_encoding_dict(f, spec["spec"])
-    end
-    return
 end
 
 function _merge_scale_props!(col::Dict, props::Dict)
@@ -3958,11 +3917,7 @@ function _fit_gradient_labels!(spec::Dict, shared::Dict)
                 merge(guides, Dict{String,Any}("labels" => merge(labels, Dict{String,Any}("dx" => dx))))))
         end
     end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(c -> _fit_gradient_labels!(c, shared), children)
-    end
-    _fit_gradient_labels!(get(spec, "spec", nothing), shared)
+    foreach(v -> _fit_gradient_labels!(v, shared), _child_views(spec))
     spec
 end
 
@@ -4014,16 +3969,8 @@ end
 
 # Whether this unit, or one inside it, got a stroke.
 function _stroke_heatmap_cells!(d::AbstractDict)
-    stroked = _stroke_heatmap_unit!(d)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(d, key, nothing)
-        children isa AbstractVector || continue
-        for c in children
-            c isa AbstractDict && (stroked |= _stroke_heatmap_cells!(c))
-        end
-    end
-    inner = get(d, "spec", nothing)
-    inner isa AbstractDict && (stroked |= _stroke_heatmap_cells!(inner))
+    stroked = false
+    _each_view(v -> stroked |= _stroke_heatmap_unit!(v), d)
     stroked
 end
 
@@ -4063,11 +4010,7 @@ function _one_paint_guide!(spec::Dict)
         !isnothing(color) && !isnothing(stroke) && haskey(color, "field") && !haskey(stroke, "legend") &&
             _color_kind(color) === :continuous && _paints_alike(color, stroke) && (stroke["legend"] = nothing)
     end
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(_one_paint_guide!, children)
-    end
-    _one_paint_guide!(get(spec, "spec", nothing))
+    foreach(_one_paint_guide!, _child_views(spec))
     spec
 end
 # Two colour encodings equal in every key but `legend`.
@@ -4160,11 +4103,7 @@ function _legend_units!(out, node::Dict; data=nothing, encoding=Dict{String,Any}
         scope=1, scopes=Ref(1))
     data = get(node, "data", data)
     enc = merge(encoding, get(node, "encoding", Dict{String,Any}()))
-    children = Any[]
-    haskey(node, "spec") && push!(children, node["spec"])
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        append!(children, get(node, key, Any[]))
-    end
+    children = _child_views(node)
     if isempty(children)
         haskey(node, "mark") && push!(out, (; unit=node, data, encoding=enc, scope))
     else
@@ -4177,12 +4116,7 @@ function _legend_units!(out, node::Dict; data=nothing, encoding=Dict{String,Any}
     out
 end
 
-function _has_vl_params(node::Dict)
-    haskey(node, "params") && return true
-    haskey(node, "spec") && _has_vl_params(node["spec"]) && return true
-    any(key -> any(_has_vl_params, get(node, key, Any[])),
-        ("layer", "hconcat", "vconcat", "concat"))
-end
+_has_vl_params(node::Dict) = _any_view(v -> haskey(v, "params"), node)
 
 # Clear only our own generated definitions. Required when a later lowering or
 # the channel picker copies/remaps units; explicit user parameters are untouched.

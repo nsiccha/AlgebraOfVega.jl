@@ -744,17 +744,9 @@ function _apply_layer_visuals!(units::AbstractVector, layers::AbstractVector)
     _apply_layer_intervals!(units, layers)
 end
 
-# Visit every node with a mark, through only the composition children. Data,
-# config and AoV metadata can contain mark-shaped dictionaries too; they are
-# not drawing units. Unlike `_each_frame_unit`, this includes marked parents.
-_foreach_mark_unit(f, x) = nothing
+# Visit every view with a mark. Unlike `_each_frame_unit`, this includes marked parents.
+_foreach_mark_unit(f, x) = _each_view(d -> haskey(d, "mark") && f(d), x)
 _foreach_mark_unit(f, v::AbstractVector) = foreach(u -> _foreach_mark_unit(f, u), v)
-function _foreach_mark_unit(f, d::AbstractDict)
-    haskey(d, "mark") && f(d)
-    for k in ("layer", "spec", "hconcat", "vconcat", "concat")
-        haskey(d, k) && _foreach_mark_unit(f, d[k])
-    end
-end
 # Replace each mark with `f(mark)`; the traversal itself does not copy nodes.
 _map_marks!(f, x) = _foreach_mark_unit(d -> (d["mark"] = f(d["mark"])), x)
 _mark_passive!(x) = _map_marks!(_passive_mark, x)

@@ -67,19 +67,15 @@ _view_facet_fields(view::Dict) = unique!([_vl_field_name(d["field"]) for (_, d) 
 
 # Every inline row set of a lowered spec: `data.values` here and in its layers,
 # inner spec and concat children.
-function _inline_row_sets!(out, node::AbstractDict)
-    data = _as_dict(get(node, "data", nothing))
-    vals = isnothing(data) ? nothing : get(data, "values", nothing)
-    vals isa AbstractVector && push!(out, vals)
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        kids = get(node, key, nothing)
-        kids isa AbstractVector && foreach(k -> k isa AbstractDict && _inline_row_sets!(out, k), kids)
+function _inline_row_sets(spec)
+    out = Any[]
+    _each_view(spec) do view
+        data = get(view, "data", nothing)
+        vals = data isa AbstractDict ? get(data, "values", nothing) : nothing
+        vals isa AbstractVector && push!(out, vals)
     end
-    inner = _as_dict(get(node, "spec", nothing))
-    isnothing(inner) || _inline_row_sets!(out, inner)
     out
 end
-_inline_row_sets!(out, _) = out
 
 # How a value reads as a panel key: a facet field holds the same value in the
 # Julia table and, written by `_vl_safe`, in the lowered rows.
@@ -231,7 +227,7 @@ function _apply_panel_labels!(vl::Dict, v::VegaSpec)
     opts = _panel_label_opts(v)
     isempty(opts) && return vl
     tables = _panel_label_tables(v)
-    row_sets = _inline_row_sets!(Any[], vl)
+    row_sets = _inline_row_sets(vl)
     _is_panel_concat(vl) && return _panel_labels_stack!(vl, opts, tables, row_sets)
     children = get(vl, "hconcat", nothing)
     views = children isa AbstractVector ?

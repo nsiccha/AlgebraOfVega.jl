@@ -112,16 +112,9 @@ end
 
 # Every primitive unit of a lowered spec (a node with a mark and no children).
 function _each_frame_unit(f, node::AbstractDict)
-    children = Any[]
-    haskey(node, "spec") && push!(children, node["spec"])
-    for key in ("layer", "hconcat", "vconcat", "concat")
-        append!(children, something(_as_vec(get(node, key, nothing)), Any[]))
-    end
-    if isempty(children)
-        haskey(node, "mark") && f(node)
-    else
-        foreach(c -> _each_frame_unit(f, c), children)
-    end
+    children = _child_views(node)
+    isempty(children) && haskey(node, "mark") && f(node)
+    foreach(c -> _each_frame_unit(f, c), children)
     node
 end
 

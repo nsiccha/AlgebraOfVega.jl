@@ -67,12 +67,7 @@ function _literal_fields!(spec::AbstractDict, seen=Base.IdSet{Any}())
     end
     transforms = get(spec, "transform", nothing)
     transforms isa AbstractVector && foreach(t -> _literal_transform!(t, seen), transforms)
-    for key in ("layer", "concat", "hconcat", "vconcat")
-        children = get(spec, key, nothing)
-        children isa AbstractVector && foreach(s -> _literal_fields!(s, seen), children)
-    end
-    child = get(spec, "spec", nothing)
-    child isa AbstractDict && _literal_fields!(child, seen)
+    foreach(v -> _literal_fields!(v, seen), _child_views(spec))
     aov = get(spec, "_aov", nothing)
     ribbon = aov isa AbstractDict ? get(aov, "lineribbon", nothing) : nothing
     templates = ribbon isa AbstractDict ? get(ribbon, "templateLayers", nothing) : nothing
