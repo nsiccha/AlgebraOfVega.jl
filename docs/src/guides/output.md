@@ -142,6 +142,34 @@ because `source=:inline` includes the scripts in the file.
 
 The node form above uses the AoV runtime. The bare `to_html(plot)` form uses Vega-Embed directly and retains Vega's default appearance. Use the node form when the figure should follow its host page's theme.
 
+## Documentation sites
+
+A VitePress site, such as one built with DocumenterVitepress, loads the same
+scripts through the `head` list of its `config.mts`. `write_vitepress_head`
+copies the runtime and stylesheet into the site's public folder and writes a
+module with the list entries. Call it in `docs/make.jl` before `makedocs`; the
+temporary folder here stands for `docs/src`.
+
+```@example output
+site = mktempdir()
+written = write_vitepress_head(joinpath(site, ".vitepress", "vega-head.mts"), joinpath(site, "public"))
+print(read(written.head, String))
+```
+
+Add the entries in `config.mts`, with the site's base path:
+
+```ts
+import vegaHead from './vega-head.mts'
+
+export default defineConfig({
+  base: '/Package.jl/dev/',
+  head: [...vegaHead('/Package.jl/dev/')],
+})
+```
+
+`source=:vendor` copies the Vega scripts too, for a site that loads nothing
+from a CDN. This site uses it.
+
 ## Specifications
 
 ```@example output
