@@ -2378,23 +2378,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
     colfield = _vl_field_name(coldef["field"])
     rowdef = _as_dict(get(facet, "row", nothing))
 
-    # Column chrome the facet form rendered and the concat must keep. Sizes
-    # consult the spec's own `config.header` first (so `font_scale` applies),
-    # then the column def's header (channel-near wins, matching VL
-    # precedence), defaulting to VL's header sizes (10px labels, 11px bold
-    # titles — verified against a headless facet render, not a bare title).
-    cheader_raw = get(coldef, "header", :absent)
-    header_off = cheader_raw === nothing
-    cheader = header_off ? nothing : _as_dict(cheader_raw)
-    labels_off = header_off ||
-        (!isnothing(cheader) && get(cheader, "labels", true) === false)
-    htitle_raw = isnothing(cheader) ? :absent : get(cheader, "title", :absent)
-    ctitle_raw = get(coldef, "title", :absent)
-    title_off = header_off || htitle_raw === nothing || ctitle_raw === nothing
-    field_title = htitle_raw isa AbstractString ? string(htitle_raw) :
-        ctitle_raw isa AbstractString ? string(ctitle_raw) : colfield
-    cfg = _as_dict(get(spec, "config", nothing))
-    cfg_header = isnothing(cfg) ? nothing : _as_dict(get(cfg, "header", nothing))
+    chrome = _panel_chrome(spec, coldef, colfield)
 
     colvals = _facet_column_values(spec, coldef)
     isempty(colvals) && error("AlgebraOfVega: per-column Y scales found no values for column facet field `$colfield`.")
@@ -2478,13 +2462,7 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         if !isnothing(rowdef) && _independent_y(resolve)
             child["align"] = "none"
         end
-        if !labels_off
-            ct = Dict{String,Any}("text" => _vl_header_label(v),
-                                  "fontSize" => 10, "fontWeight" => "normal")
-            _map_header_props!(ct, cfg_header, "label")
-            _map_header_props!(ct, cheader, "label")
-            child["title"] = ct
-        end
+        chrome.labels_off || (child["title"] = _panel_header_title(_vl_header_label(v), chrome, "label"))
         push!(children, child)
     end
 
@@ -2495,49 +2473,8 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         "\$schema" => VL_SCHEMA,
         "hconcat" => children,
     )
-    for keep in ("data", "params", "config", "spacing", "usermeta", "description")
-        haskey(spec, keep) && (newspec[keep] = spec[keep])
-    end
-    if title_off
-        # Only a figure title the user explicitly set survives; the derived
-        # field title stays dropped.
-        haskey(spec, "title") && (newspec["title"] = spec["title"])
-    else
-        ft = Dict{String,Any}("text" => field_title,
-                              "fontSize" => 11, "fontWeight" => "bold")
-        _map_header_props!(ft, cfg_header, "title")
-        _map_header_props!(ft, cheader, "title")
-        if !haskey(spec, "title") || spec["title"] === nothing
-            # An explicit null figure title suppresses only the FIGURE title —
-            # the facet form still showed the field title, so the concat does.
-            newspec["title"] = ft
-        else
-            ut = spec["title"]
-            ud = _as_dict(ut)
-            if isnothing(ud)
-                newspec["title"] = Dict{String,Any}(
-                    "text" => ut isa AbstractString ? ut : string(ut),
-                    "subtitle" => ft["text"])
-            elseif !haskey(ud, "subtitle")
-                merged = deepcopy(ud)
-                merged["subtitle"] = ft["text"]
-                newspec["title"] = merged
-            else
-                # An explicit subtitle (even null) wins; the field title drops
-                # rather than clobbering user content.
-                newspec["title"] = ut
-            end
-        end
-    end
-    aov = _as_dict(get(spec, "_aov", nothing))
-    if !isnothing(aov)
-        newspec["_aov"] = merge!(deepcopy(aov), Dict{String,Any}("nFacetCols" => length(children)))
-    else
-        newspec["_aov"] = Dict{String,Any}("nFacetCols" => length(children))
-    end
-    empty!(spec)
-    merge!(spec, newspec)
-    spec
+    haskey(spec, "spacing") && (newspec["spacing"] = spec["spacing"])
+    _finish_panel_concat!(spec, newspec, chrome; aov=("nFacetCols" => length(children),))
 end
 
 # The facet channel a per-panel Y scale `Dict` is keyed by: the column facet
@@ -2570,12 +2507,12 @@ function _per_panel_y_concat!(spec::Dict, yscales::Dict)
         "For one Y scale write the value itself, as in `scales(Y=(; scale=log10, domain=(lo, hi)))`."))
 end
 
-# The facet chrome a per-panel lowering keeps from the facet channel `def`
-# (as for the column lowering): whether the panel titles (header labels) and
-# the facet field's title are drawn, that title's text, and the header
-# configs that style them (the spec's `config.header`, then the channel's own
-# `header`, which wins). `header: null` drops both, `labels: false` the panel
-# titles, a null or empty channel/header title the field title.
+# The facet chrome a per-panel lowering keeps from the facet channel `def`:
+# whether the panel titles (header labels) and the facet field's title are
+# drawn, that title's text, and the header configs that style them (the spec's
+# `config.header`, so `font_scale` applies, then the channel's own `header`,
+# which wins as in Vega-Lite). `header: null` drops both, `labels: false` the
+# panel titles, a null or empty channel/header title the field title.
 function _panel_chrome(spec::Dict, def::Dict, field::AbstractString)
     header_raw = get(def, "header", :absent)
     header_off = header_raw === nothing
@@ -2592,8 +2529,9 @@ function _panel_chrome(spec::Dict, def::Dict, field::AbstractString)
 end
 
 # A facet-header-styled title: a panel's value (`part = "label"`, 10 px
-# regular) or the facet field's title (`"title"`, 11 px bold), the header
-# configs applied; `props` places it (a row header sits on the left).
+# regular) or the facet field's title (`"title"`, 11 px bold), the sizes a
+# headless facet render draws its headers at, with the header configs applied;
+# `props` places it (a row header sits on the left).
 function _panel_header_title(text, chrome, part::AbstractString, props::Pair...)
     t = Dict{String,Any}("text" => text, props...,
         "fontSize" => part == "label" ? 10 : 11, "fontWeight" => part == "label" ? "normal" : "bold")
@@ -2719,13 +2657,16 @@ function _facet_spacing(spec::Dict, pick=nothing)
     spacing isa Real ? spacing : 20
 end
 
+# One readout entry per panel, which marks the concat for the runtime's sizing,
+# readout and picker (`_aov.panels`).
+_panel_readouts(panels) = "panels" => Any[Dict{String,Any}("readout" => nothing) for _ in panels]
+
 # Replace a facet `spec` by the concat `newspec` of its panels: the figure-
 # level keys move over (its `description`, the plot's accessible name, too),
 # the facet field's title becomes the figure title (or
 # its subtitle under an authored one, which is never clobbered; an explicit
-# subtitle, even null, wins), and `_aov` gains a readout entry per panel
-# (`_aov.panels`) plus `aov`'s keys.
-function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, npanels::Integer, title_props::Pair...; aov=())
+# subtitle, even null, wins), and `_aov` gains `aov`'s keys.
+function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, title_props::Pair...; aov=())
     for keep in ("data", "params", "config", "usermeta", "description")
         haskey(spec, keep) && (newspec[keep] = spec[keep])
     end
@@ -2744,7 +2685,6 @@ function _finish_panel_concat!(spec::Dict, newspec::Dict, chrome, npanels::Integ
         end
     end
     meta = deepcopy(something(_as_dict(get(spec, "_aov", nothing)), Dict{String,Any}()))
-    meta["panels"] = Any[Dict{String,Any}("readout" => nothing) for _ in 1:npanels]
     for (k, v) in aov
         meta[k] = v
     end
@@ -2799,7 +2739,7 @@ function _per_row_y_vconcat!(spec::Dict, yrows::Dict)
     newspec = Dict{String,Any}("\$schema" => VL_SCHEMA, "vconcat" => children,
         "spacing" => _facet_spacing(spec, "row"), "bounds" => "flush",
         "resolve" => Dict{String,Any}("scale" => Dict{String,Any}("x" => x_independent ? "independent" : "shared")))
-    _finish_panel_concat!(spec, newspec, chrome, length(children), left...)
+    _finish_panel_concat!(spec, newspec, chrome, left...; aov=(_panel_readouts(children),))
 end
 
 """Re-lower a wrapped `layout=` facet into a `concat` of one panel per wrap
@@ -2849,7 +2789,8 @@ function _per_wrap_y_concat!(spec::Dict, ypanels::Dict)
         "spacing" => _facet_spacing(spec),
         "resolve" => Dict{String,Any}("scale" => Dict{String,Any}(
             "x" => x_independent ? "independent" : "shared")))
-    _finish_panel_concat!(spec, newspec, chrome, length(children); aov=auto ? ("autoColumns" => true,) : ())
+    _finish_panel_concat!(spec, newspec, chrome;
+        aov=(_panel_readouts(children), (auto ? ("autoColumns" => true,) : ())...))
 end
 
 # The attributes AlgebraOfGraphics accepts on a `Color` scale: categorical
