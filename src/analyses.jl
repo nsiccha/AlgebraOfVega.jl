@@ -564,7 +564,8 @@ function _group_indices_impl(tcols::Tuple, group_hint)
         push!(ordered, last_key => last_vec)
         for i in 2:n
             key = map(c -> c[i], tcols)
-            if key == last_key
+            # As the `Dict` compares them: `==` is `missing` for a missing key.
+            if isequal(key, last_key)
                 push!(last_vec, i)
             else
                 vec = get(groups, key, nothing)

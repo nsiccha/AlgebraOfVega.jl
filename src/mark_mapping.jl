@@ -79,17 +79,12 @@ _mark_type(m::String) = m
 _mark_type(m::Dict) = get(m, "type", "")
 _mark_type(_) = ""
 
-_layer_mark_type(sl::Dict) = _mark_type(get(sl, "mark", nothing))
+_layer_mark_type(sl::AbstractDict) = _mark_type(get(sl, "mark", nothing))
 _layer_mark_type(_) = ""
+_unit_is_composite(unit) = _layer_mark_type(unit) in _COMPOSITE_MARKS
 
-function _is_composite_mark(vl::Dict)
-    _mark_type(get(vl, "mark", nothing)) in _COMPOSITE_MARKS && return true
-    # Check sublayers for composite marks (e.g. layered boxplots)
-    for sl in get(vl, "layer", [])
-        _layer_mark_type(sl) in _COMPOSITE_MARKS && return true
-    end
-    false
-end
+# A composite mark, or a layered figure with one directly among its layers.
+_is_composite_mark(vl::Dict) = _unit_is_composite(vl) || any(_unit_is_composite, get(vl, "layer", []))
 
 # --- AoG aesthetic name → Vega-Lite channel ---
 

@@ -1325,15 +1325,6 @@ function _merge_pad_details!(node)
     return
 end
 
-function _unit_is_composite(unit::AbstractDict)
-    m = get(unit, "mark", nothing)
-    m isa AbstractString && return m in _COMPOSITE_MARKS
-    md = _as_dict(m)
-    isnothing(md) && return false
-    t = get(md, "type", nothing)
-    return t isa AbstractString && t in _COMPOSITE_MARKS
-end
-
 """First x/y field pair among the candidate encodings (the positional fields
 whose validity decides whether a row survives Vega-Lite's hoisted invalid
 filter), or `String[]` when no unit carries both (then every row counts as
