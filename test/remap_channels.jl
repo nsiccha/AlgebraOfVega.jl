@@ -1,0 +1,43 @@
+using TestItemRunner
+
+# The picker sends every channel on each change, unassigned ones empty, so a
+# figure keeps what its picker does not hold: a wrap (`layout=`) stays through a
+# recolour, and a chosen row or column takes its place, as `layers_to_vl` has it.
+@testitem "picker remaps keep a wrap and follow a swapped axis" tags=[:auto_remap, :facet, :regression] begin
+    using AlgebraOfVega, JSON
+    node = Sys.which("node")
+    if isnothing(node)
+        @test_skip "node is not installed"
+    else
+        rows = [(; p, g, k=x < 2 ? "low" : "high", x, y=x * (g == "a" ? 1.0 : 2.0) * 10.0^(p == "p1" ? 0 : 1))
+                for p in ["p1", "p2", "p3"] for g in ["a", "b"] for x in [1.0, 2.0, 3.0]]
+        base = data(rows) * mapping(:x, :y; color=:g, layout=:p)
+        wrap = to_vegalite(base * (visual(Lines) + visual(Scatter)) * config(columns=2))
+        panels = to_vegalite(base * (visual(Lines) + visual(Scatter)) *
+            config(scales=scales(Y=(; scale=Dict("p1" => identity, "p2" => log10, "p3" => log10)))))
+        pick(; kw...) = merge(Dict{String,Any}("color" => "", "row" => "", "column" => "", "_dimensions" => String[]),
+            Dict{String,Any}(string(k) => v for (k, v) in kw))
+        cases = [(; spec=wrap, mapping=pick()), (; spec=wrap, mapping=pick(color="k")),
+                 (; spec=wrap, mapping=pick(row="g")), (; spec=wrap, mapping=pick(column="g")),
+                 (; spec=panels, mapping=pick(color="g", x="y", _comboTitles=Dict("y" => "Response")))]
+        actual = mktempdir() do dir
+            input = joinpath(dir, "fixtures.json")
+            write(input, JSON.json(cases))
+            JSON.parse(read(`$node $(joinpath(@__DIR__, "remap_channels.js")) $(joinpath(@__DIR__, "..", "vendor")) $input`, String))
+        end
+        for a in actual[1:2]
+            @test a["facet"]["field"] == "p"
+            @test a["columns"] == 2
+            @test issubset(["p1", "p2", "p3"], a["headers"])
+        end
+        # Before, these left `field` beside `row`, which Vega-Lite cannot draw.
+        for (a, ch) in zip(actual[3:4], ["row", "column"])
+            @test collect(keys(a["facet"])) == [ch]
+            @test a["facet"][ch]["field"] == "g"
+            @test isnothing(a["columns"])
+            @test !any(contains("facet"), a["warnings"])
+        end
+        @test !isempty(actual[5]["tooltips"])
+        @test all(t -> "y" in t && !("x" in t), actual[5]["tooltips"])
+    end
+end
