@@ -126,6 +126,13 @@ jobs:
           echo "$dir/bin" >> "$GITHUB_PATH"
       - name: Run tests
         run: |
+          # Say where a stalled job is stuck, and fail it, before `timeout-minutes`
+          # cancels it. The script has no Windows version.
+          if [ "$RUNNER_OS" != Windows ]; then
+            bash .github/stall-report.sh 2700 &
+            stall_report=$!
+            trap 'kill "$stall_report" 2>/dev/null || true' EXIT
+          fi
           julia --project=. -e '
             using Pkg
             # Export tests skip when Julia cannot find vl-convert on PATH.
