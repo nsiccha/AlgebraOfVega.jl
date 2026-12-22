@@ -184,12 +184,12 @@
                     check(m.drawing <= m.budget + 1, t + ': drawing ' + m.drawing + ' in ' + m.budget);
                 };
 
-                // Unauthored side legend with very long title: moves above, anchors left, breaks title.
+                // Unauthored side legend with very long title: moves above, where it starts at the figure's left edge, and breaks its title.
                 let m = await drawNarrow('side_long', renderer, 281);
                 fits(tag('side_long', 281), m);
                 check(m.orient === 'top', tag('side_long', 281) + ': orient ' + m.orient);
                 check(m.lines.length >= 2 && m.text === texts.very_long_title, tag('side_long', 281) + ': lines ' + JSON.stringify(m.lines));
-                check(m.remedies.legendTop && m.remedies.legendLeft && m.remedies.legendTitleBreak,
+                check(m.remedies.legendTop && !m.remedies.legendLeft && m.remedies.legendTitleBreak,
                     tag('side_long', 281) + ': remedies ' + JSON.stringify(m.remedies));
 
                 // Widening the same plot restores the unbroken 1-line side legend.

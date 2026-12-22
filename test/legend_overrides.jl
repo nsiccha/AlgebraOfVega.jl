@@ -143,11 +143,13 @@ end
     using AlgebraOfVega
     import AlgebraOfGraphics, Makie
     d = data((; x=[1.0, 2], y=[1.0, 2]))
-    entries(spec) = only(b for b in sdraw(spec).figure.content if b isa Makie.Legend).entrygroups[][1][2]
     dot = d * mapping(:x, :y) * visual(Scatter; markersize=5, label="Dot", legend=(; markersize=15, color=:ink))
-    el = only(only(entries(dot)).elements)
-    @test Makie.to_value(el.attributes[:markersize]) == 15
-    @test Makie.to_value(el.attributes[:markercolor]) == AlgebraOfVega._static_color(:ink)
+    figure = Makie.Figure()
+    AlgebraOfGraphics.legend!(figure[1, 2], sdraw!(figure[1, 1], dot))
+    key = only(b for b in figure.content if b isa Makie.Legend)
+    element = only(only(only(key.entrygroups[])[2]).elements)
+    @test Makie.to_value(element.attributes[:markersize]) == 15
+    @test Makie.to_color(Makie.to_value(element.attributes[:markercolor])) == Makie.to_color(AlgebraOfVega._static_color(:ink))
 end
 
 @testitem "legend overrides and a key at the figure's left edge in the browser" setup=[AoVChrome] tags=[:legend, :browser] begin
