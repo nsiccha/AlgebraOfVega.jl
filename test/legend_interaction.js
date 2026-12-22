@@ -7,6 +7,8 @@
         checks++;
         if (!ok) failures.push(message);
     }
+    // Chrome's log then shows how far a page got that never finished.
+    const progress = step => console.log('legend test: ' + step + ' at ' + Math.round(performance.now()) + ' ms');
     const pause = () => new Promise(resolve => setTimeout(resolve, 10));
     function marks(view) {
         const out = [];
@@ -50,6 +52,7 @@
                 const container = path === 'caption' ? document.getElementById([mode, name, path].join('-')) :
                     document.createElement('div');
                 container.id = [mode, name, path].join('-');
+                progress(container.id);
                 if (path !== 'caption') document.body.append(container);
                 let view;
                 try {
@@ -192,6 +195,7 @@
     }
     const both = values => ({line: values, symbol: values});
     async function mount(id, spec, path) {
+        progress(id);
         const container = path === 'caption' ? document.getElementById(id) : document.createElement('div');
         container.id = id;
         if (path !== 'caption') document.body.append(container);
@@ -254,5 +258,6 @@
     result.id = 'aov-legend-results';
     result.textContent = JSON.stringify({checks, failures});
     document.body.append(result);
+    progress('finished');
     document.title = failures.length ? 'FAIL' : 'PASS';
 })();

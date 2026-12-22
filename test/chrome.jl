@@ -17,7 +17,8 @@ const LIMIT = 300
 What `cmd`, a headless Chrome or a Node driver of one, prints to stdout. Its
 stderr goes to the file `log`. If `cmd` fails or is not done after `limit`
 seconds, throw an error that names the running test and ends with the last lines
-of `log`. A `cmd` that is not done is stopped along with its child processes.
+of `log`. A `cmd` that is not done is stopped along with its child processes;
+the error then also says how much it had printed and what its processes did.
 """
 function chrome_output(cmd, log; limit=LIMIT)
     out = Pipe()
@@ -27,14 +28,17 @@ function chrome_output(cmd, log; limit=LIMIT)
     proc = run(pipeline(Sys.isunix() ? detach(cmd) : cmd; stdout=out, stderr=log); wait=false)
     pid = getpid(proc)  # also the group's id; not available once `cmd` has exited
     close(out.in)
-    text = @async read(out, String)
+    printed = IOBuffer()
+    text = @async (write(printed, out); String(take!(printed)))
     done = false
+    state = ""
     try
         done = timedwait(() -> istaskdone(text) && process_exited(proc), limit; pollint=0.05) === :ok
+        done || (state = processes(pid, printed.size))
     finally
         done || stop(proc, pid, out)
     end
-    done || error("Chrome was stopped because it was not done after $limit s", where(log))
+    done || error("Chrome was stopped because it was not done after $limit s", where(log), state)
     success(proc) || error("Chrome failed (exit code $(proc.exitcode), signal $(proc.termsignal))", where(log))
     return fetch(text)
 end
@@ -47,6 +51,23 @@ function stop(proc, pid, out)
     end
     timedwait(() -> process_exited(proc), 10)
     close(out)
+end
+
+# What a hung Chrome was doing. A page that computes for ever uses CPU time
+# between the two readings; one that waits does not. A dump that has begun shows
+# that the page itself was done.
+function processes(group, printed)
+    Sys.isunix() || return ""
+    # Columns: process, group, state, CPU time, command line.
+    list() = filter(split(read(`ps -axww -o pid= -o pgid= -o stat= -o time= -o command=`, String), '\n')) do line
+        fields = split(line)
+        length(fields) > 1 && fields[2] == string(group)
+    end
+    short(line) = first(replace(line, r"^(\s*(?:\S+\s+){4})(\S*/)?(\S+)(?:.*?(\s--type=\S+))?.*$" => s"\1\3\4"), 160)
+    before = list()
+    sleep(3)
+    return "\nIt had printed $printed bytes. Its processes (process, group, state, CPU time, command):\n" *
+        join(short.(before), '\n') * "\n3 s later:\n" * join(short.(list()), '\n')
 end
 
 function where(log)
@@ -93,8 +114,10 @@ end
                 @test 2 <= seconds < 30
                 @test occursin("not done after 2 s", text)
                 @test occursin(item, text)
-                @test endswith(text, "End of chrome.log:\nstand-in started")
+                @test occursin("End of chrome.log:\nstand-in started\nIt had printed 0 bytes.", text)
                 pid = parse(Int, readchomp(child))
+                # The hung process is listed in both readings, with its CPU time.
+                @test count(Regex("^ *$pid +\\d+ +\\S+ +[\\d:.]+ +sleep", "m"), text) == 2
                 @test timedwait(() -> ended(pid), 10) === :ok
             end
 

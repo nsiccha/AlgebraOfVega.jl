@@ -221,7 +221,7 @@ end
                 ";" * driver * "</script></body>"
             path = joinpath(dir, "test.html")
             write(path, html)
-            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu --user-data-dir=$profile --virtual-time-budget=15000 --dump-dom $("file://" * path)`,
+            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu --user-data-dir=$profile --enable-logging=stderr --virtual-time-budget=15000 --dump-dom $("file://" * path)`,
                 joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
