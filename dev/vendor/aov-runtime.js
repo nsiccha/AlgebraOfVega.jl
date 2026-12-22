@@ -3022,9 +3022,9 @@ window.AoV = window.AoV || {
     // lowering. Restore their recorded opacity/filter before electing one
     // owner per colour legend; explicit user params and encodings survive
     // unchanged. Mirrors `_add_auto_legend_interactivity!` (to_vegalite.jl).
+    _markType: function(u) { return typeof u.mark === 'string' ? u.mark : u.mark.type; },
     _compositeUnit: function(u) {
-        var m = typeof u.mark === 'string' ? u.mark : u.mark.type;
-        return ['boxplot', 'errorbar', 'errorband'].indexOf(m) !== -1;
+        return ['boxplot', 'errorbar', 'errorband'].indexOf(this._markType(u)) !== -1;
     },
     // The categorical field a unit draws a colour legend for, or null.
     // Mirrors `_legend_color_field` (to_vegalite.jl).
@@ -8548,8 +8548,8 @@ window.AoV = window.AoV || {
         var dimmed = name + ' !== null && !aovHighlighted(' + name + ', datum)';
         self._legendUnits(spec).forEach(function(info) {
             var u = info.unit, enc = info.encoding;
-            var mark = typeof u.mark === 'string' ? u.mark : u.mark.type;
-            if (['boxplot', 'errorbar', 'errorband'].indexOf(mark) !== -1) return;
+            if (self._compositeUnit(u)) return;
+            var mark = self._markType(u);
             var op = enc.opacity, next;
             if (op === undefined) {
                 var base = self._markOpacity(id, spec, u, mark, enc);
@@ -9093,9 +9093,9 @@ window.AoV = window.AoV || {
         var el = self._elOf(id), ink = (el && self._themeOn(spec) && getComputedStyle(el).color) || '#333';
         self._legendUnits(spec).forEach(function(info) {
             var u = info.unit, enc = info.encoding;
-            var mark = typeof u.mark === 'string' ? u.mark : u.mark.type;
+            var mark = self._markType(u);
             var style = typeof u.mark === 'object' ? [].concat(u.mark.style || []) : [];
-            if (style.indexOf('aov-passive') !== -1 || ['text', 'boxplot', 'errorbar', 'errorband'].indexOf(mark) !== -1) return;
+            if (style.indexOf('aov-passive') !== -1 || mark === 'text' || self._compositeUnit(u)) return;
             var path = ['line', 'area', 'trail', 'rule'].indexOf(mark) !== -1, extra = {};
             // Drawn last, so no neighbour paints over the outline. Vega-Lite
             // sorts bars' stacks and paths' points by `order`, so only marks
@@ -11875,6 +11875,10 @@ window.AoV = window.AoV || {
         return spec;
     },
 
+    // The counts AoV's own transforms write for the marks they compute: an
+    // ECDF's (`ecdf_to_vl`) and a faceted histogram's (`histogram_to_vl`).
+    _MARK_COUNTS: ['__cumulative_count__', '__total_count__', '__ecdf_unique__', '__count__'],
+
     // The spec `remapEncoding` embeds: the stored original with `mapping`
     // applied. Embeds nothing.
     _remappedSpec: function(id, mapping) {
@@ -11895,6 +11899,97 @@ window.AoV = window.AoV || {
             else if (spec.spec && spec.spec.data) spec.spec.data = mapping._comboData;
         }
 
+        // Picker labels, for legend, axis and facet header titles.
+        var _titles = mapping._comboTitles || {};
+        function _fieldTitle(f) { var name = self._fieldName(f); return _titles[name] || name; }
+        function _inferType(v) {
+            if (typeof v === 'number') return 'quantitative';
+            if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return 'temporal';
+            return 'nominal';
+        }
+        // The picker's detail channel: fields Vega-Lite groups by without
+        // giving them a visual property. `_dimensions` is its full contents.
+        function _remapDetail(layers) {
+            if (!mapping._dimensions) return;
+            var detail = mapping._dimensions.map(function(f) { return {field: f, type: 'nominal'}; });
+            layers.forEach(function(l) {
+                if (!l || !l.encoding) return;
+                if (detail.length) l.encoding.detail = self._cloneSpec(detail.length === 1 ? detail[0] : detail, false);
+                else delete l.encoding.detail;
+            });
+        }
+        // A fitted curve, a density, an ECDF and a faceted histogram's bars are
+        // computed in the layer's transforms once per mark, so they group by the
+        // columns that tell its marks apart. `_ungroup` takes those out before
+        // the channels change, and `_regroup` puts in the new ones.
+        function _markFields(l) {
+            var enc = l && l.encoding || {}, fields = [];
+            ['color', 'detail', 'strokeDash', 'shape'].forEach(function(ch) {
+                [].concat(enc[ch] || []).forEach(function(d) {
+                    if (d && d.field !== undefined && d.type !== 'quantitative' && fields.indexOf(d.field) === -1) fields.push(d.field);
+                });
+            });
+            return fields;
+        }
+        function _markTransforms(l) {
+            // One fit over all rows in a fixed colour stays one fit.
+            if (!l || l._keep_color || self._fixedMarkColor(l)) return [];
+            return (Array.isArray(l.transform) ? l.transform : []).filter(function(t) {
+                return t && (t.density || t.regression || t.loess ||
+                    [].concat(t.window || [], t.joinaggregate || [], t.aggregate || []).some(function(o) {
+                        return o && self._MARK_COUNTS.indexOf(o.as) !== -1;
+                    }));
+            });
+        }
+        function _ungroup(l) {
+            var fields = _markFields(l);
+            _markTransforms(l).forEach(function(t) {
+                t.groupby = (t.groupby || []).filter(function(f) { return fields.indexOf(f) === -1; });
+            });
+        }
+        function _regroup(l) {
+            var fields = _markFields(l);
+            _markTransforms(l).forEach(function(t) {
+                t.groupby = (t.groupby || []).concat(fields);
+                if (!t.groupby.length) delete t.groupby;
+            });
+        }
+        // Each axis swap rewrites the encoding's field, re-infers its type from
+        // a sample value, and refreshes the axis title and any tooltip entry
+        // naming the old field. An empty field keeps the axis. Layers tagged
+        // `_no_axis_remap` (value axes bound to computed columns) are skipped.
+        function _remapAxis(axis, layers) {
+            var newField = mapping[axis];
+            if (!newField) return;
+            var host = spec.data && Array.isArray(spec.data.values) ? spec : spec.spec;
+            var vals = host && host.data && Array.isArray(host.data.values) ? host.data.values : [];
+            var name = self._fieldName(newField);
+            var row = vals.find(function(r) { return r && r[name] !== undefined && r[name] !== null; });
+            var newType = row ? _inferType(row[name]) : null;
+            layers.forEach(function(l) {
+                if (!l || l._no_axis_remap) return;
+                var enc = l.encoding && l.encoding[axis];
+                if (!enc || typeof enc !== 'object' || enc.field === undefined) return;
+                var oldField = enc.field;
+                if (newType) {
+                    enc.type = newType;
+                    // A log/sqrt/pow scale makes no sense on a category axis, and
+                    // Vega-Lite would ignore it with a warning.
+                    if (newType !== 'quantitative' && enc.scale &&
+                        ['log', 'sqrt', 'pow'].indexOf(enc.scale.type) !== -1) delete enc.scale.type;
+                }
+                self._clearRemappedAxisDomain(enc, newField);
+                enc.field = newField;
+                enc.title = _fieldTitle(newField);
+                [].concat(l.encoding.tooltip || []).forEach(function(t) {
+                    if (!t || t.field !== oldField) return;
+                    t.field = newField;
+                    t.title = _fieldTitle(newField);
+                    if (newType) t.type = newType;
+                });
+            });
+        }
+
         // Per-panel-Y concat (`scales(Y=(; scale=Dict(...)))`): an `hconcat`
         // of per-column facet views, or the panels of a row facet's stack
         // (`vconcat`) or a wrap's `concat`, whose children record
@@ -11908,16 +12003,13 @@ window.AoV = window.AoV || {
         var stackC = !!panelsC;
         var kidsC = (spec.hconcat && Array.isArray(spec.hconcat)) ? spec.hconcat : panelsC;
         if (kidsC) {
-            // Local title lookup — the shared `_titles`/`_fieldTitle` pair is
-            // declared further down, so at this point the hoisted `var` is
-            // still undefined (proven live: `_titles[f]` TypeError).
-            var _titlesC = mapping._comboTitles || {};
-            function _fieldTitleC(f) { var name = self._fieldName(f); return _titlesC[name] || name; }
             // A child's layers: a facet view's inner ones, a stack panel's own.
             function _kidLayersC(child) {
                 var layersC = child && (stackC ? child.layer : child.spec && child.spec.layer);
                 return Array.isArray(layersC) ? layersC : null;
             }
+            var layersC = [].concat.apply([], kidsC.map(function(child) { return _kidLayersC(child) || []; }));
+            layersC.forEach(_ungroup);
             if ('column' in mapping) {
                 console.info(stackC ?
                     'AoV.remapEncoding: column remap is not supported on per-panel-scale (stacked or wrapped) figures; keeping the authored panels.' :
@@ -11935,7 +12027,7 @@ window.AoV = window.AoV || {
                         if (!l || !l.encoding || l._keep_color || self._fixedMarkColor(l)) return;
                         if (cfC) {
                             l.encoding.color = self._swatchColor(l._aovSwatch,
-                                self._remappedColor(l.encoding.color, cfC, _fieldTitleC(cfC)));
+                                self._remappedColor(l.encoding.color, cfC, _fieldTitle(cfC)));
                         } else {
                             delete l.encoding.color;
                         }
@@ -11947,74 +12039,16 @@ window.AoV = window.AoV || {
                 spec.hconcat.forEach(function(child) {
                     if (!child || !child.facet) return;
                     if (rfC) {
-                        child.facet.row = {field: rfC, type: 'nominal', title: _fieldTitleC(rfC)};
+                        child.facet.row = {field: rfC, type: 'nominal', title: _fieldTitle(rfC)};
                     } else {
                         delete child.facet.row;
                     }
                 });
             }
-            if (mapping._dimensions) {
-                var detailFieldsC = mapping._dimensions;
-                kidsC.forEach(function(child) {
-                    var layersC = _kidLayersC(child);
-                    if (!layersC) return;
-                    layersC.forEach(function(l) {
-                        if (!l || !l.encoding) return;
-                        if (detailFieldsC.length > 0) {
-                            l.encoding.detail = detailFieldsC.length === 1 ?
-                                {field: detailFieldsC[0], type: 'nominal'} :
-                                detailFieldsC.map(function(f) { return {field: f, type: 'nominal'}; });
-                        } else {
-                            delete l.encoding.detail;
-                        }
-                    });
-                });
-            }
-            function _remapConcatAxis(axis) {
-                if (!(axis in mapping)) return;
-                var newField = mapping[axis];
-                if (!newField) return;
-                var valsC = spec.data && Array.isArray(spec.data.values) ? spec.data.values : null;
-                var sampleC = null;
-                if (valsC) {
-                    for (var i = 0; i < valsC.length; i++) {
-                        var valueC = valsC[i] && valsC[i][self._fieldName(newField)];
-                        if (valueC !== undefined && valueC !== null) { sampleC = valueC; break; }
-                    }
-                }
-                var newTypeC = sampleC !== null ? _inferType(sampleC) : null;
-                kidsC.forEach(function(child) {
-                    var layersC = _kidLayersC(child);
-                    if (!layersC) return;
-                    layersC.forEach(function(l) {
-                        if (!l || l._no_axis_remap || !l.encoding) return;
-                        var encC = l.encoding[axis];
-                        if (!encC || typeof encC !== 'object' || encC.field === undefined) return;
-                        var oldField = encC.field;
-                        if (newTypeC) {
-                            encC.type = newTypeC;
-                            if (newTypeC !== 'quantitative' && encC.scale && encC.scale.type) {
-                                var stC = encC.scale.type;
-                                if (stC === 'log' || stC === 'sqrt' || stC === 'pow') delete encC.scale.type;
-                            }
-                        }
-                        self._clearRemappedAxisDomain(encC, newField);
-                        encC.field = newField;
-                        encC.title = _fieldTitleC(newField);
-                        if (Array.isArray(encC.tooltip)) {
-                            encC.tooltip.forEach(function(t) {
-                                if (t && t.field === oldField) {
-                                    t.field = newField;
-                                    t.title = _fieldTitleC(newField);
-                                    if (newTypeC) t.type = newTypeC;
-                                }
-                            });
-                        }
-                    });
-                });
-            }
-            _remapConcatAxis('x');
-            _remapConcatAxis('y');
+            _remapDetail(layersC);
+            layersC.forEach(_regroup);
+            _remapAxis('x', layersC);
+            _remapAxis('y', layersC);
 
             // Re-broadcast cross-source layers after row mutations (a stack's
             // panel filters keep rows without the row field themselves).
@@ -12025,7 +12059,9 @@ window.AoV = window.AoV || {
 
         // Find layers in either simple or faceted structure
         var isFaceted = !!(spec.facet || (spec.spec && spec.spec.layer));
-        var layers = isFaceted ? (spec.spec && spec.spec.layer || []) : (spec.layer || [spec]);
+        var view = isFaceted ? spec.spec || {} : spec;
+        var layers = view.layer || [view];
+        layers.forEach(_ungroup);
 
         // Migrate encoding-based row/column to facet key structure
         // (encoding.row/column is VL inline faceting that conflicts with facet key)
@@ -12056,10 +12092,6 @@ window.AoV = window.AoV || {
             });
         }
         _migrateEncodingFacets();
-
-        // Resolve combo titles for human-readable legend/facet headers
-        var _titles = mapping._comboTitles || {};
-        function _fieldTitle(f) { var name = self._fieldName(f); return _titles[name] || name; }
 
         // Color remapping
         if ('color' in mapping) {
@@ -12284,7 +12316,7 @@ window.AoV = window.AoV || {
         // Helper: unwrap faceted spec back to flat
         function unwrapFaceted() {
             if (!spec.facet) return;
-            if (spec.facet.column || spec.facet.row) return;
+            if (spec.facet.column || spec.facet.row || spec.facet.field) return;
             var inner = spec.spec || {};
             if (inner.layer) {
                 spec.layer = inner.layer;
@@ -12321,29 +12353,20 @@ window.AoV = window.AoV || {
             layers = spec.layer || [spec];
         }
 
-        // Row facet remapping
-        if ('row' in mapping) {
-            var rf = mapping.row;
-            if (rf) {
+        // Row and column facets. Either takes the place of a wrap (`layout=`),
+        // as `layers_to_vl` has it; with neither, the authored wrap stays.
+        ['row', 'column'].forEach(function(ch) {
+            if (!(ch in mapping)) return;
+            var field = mapping[ch];
+            if (field) {
                 wrapFaceted();
-                spec.facet.row = {field: rf, type: 'nominal', title: _fieldTitle(rf)};
+                if (spec.facet.field !== undefined) { spec.facet = {}; delete spec.columns; }
+                spec.facet[ch] = {field: field, type: 'nominal', title: _fieldTitle(field)};
             } else if (spec.facet) {
-                delete spec.facet.row;
+                delete spec.facet[ch];
                 unwrapFaceted();
             }
-        }
-
-        // Column facet remapping
-        if ('column' in mapping) {
-            var clf = mapping.column;
-            if (clf) {
-                wrapFaceted();
-                spec.facet.column = {field: clf, type: 'nominal', title: _fieldTitle(clf)};
-            } else if (spec.facet) {
-                delete spec.facet.column;
-                unwrapFaceted();
-            }
-        }
+        });
 
         // Update _aov.nFacetCols for responsive sizing
         if (isFaceted && spec._aov && spec.facet) {
@@ -12358,89 +12381,10 @@ window.AoV = window.AoV || {
             }
         }
 
-        // Detail encoding: put explicitly-specified dimension fields into detail
-        // so VL groups by them without assigning visual properties.
-        // With the multi-select picker, _dimensions is the resolved detail
-        // channel contents (no set subtraction needed).
-        if (mapping._dimensions) {
-            var detailFields = mapping._dimensions;
-            layers.forEach(function(l) {
-                if (!l.encoding) return;
-                if (detailFields.length > 0) {
-                    l.encoding.detail = detailFields.length === 1 ?
-                        {field: detailFields[0], type: 'nominal'} :
-                        detailFields.map(function(f) { return {field: f, type: 'nominal'}; });
-                } else {
-                    delete l.encoding.detail;
-                }
-            });
-        }
-
-        // x/y axis remapping. Each swap: rewrite encoding.<axis>.field, re-infer
-        // the type from a sample value in the data, refresh axis title and any
-        // tooltip entry referencing the old field. Layers tagged `_no_axis_remap`
-        // (planned: analysis layers with value axes bound to computed columns)
-        // are skipped.
-        function _inferType(v) {
-            if (typeof v === 'number') return 'quantitative';
-            if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return 'temporal';
-            return 'nominal';
-        }
-        function _sampleVals() {
-            if (spec.data && Array.isArray(spec.data.values)) return spec.data.values;
-            if (spec.spec && spec.spec.data && Array.isArray(spec.spec.data.values)) return spec.spec.data.values;
-            return null;
-        }
-        function _remapAxis(axis) {
-            if (!(axis in mapping)) return;
-            var newField = mapping[axis];
-            if (!newField) return;  // empty = don't change (defensive: avoids breaking mandatory axes)
-            var vals = _sampleVals();
-            var sample = null;
-            if (vals) {
-                for (var i = 0; i < vals.length; i++) {
-                    var value = vals[i] && vals[i][self._fieldName(newField)];
-                    if (value !== undefined && value !== null) {
-                        sample = value; break;
-                    }
-                }
-            }
-            var newType = sample !== null ? _inferType(sample) : null;
-            layers.forEach(function(l) {
-                if (!l || l._no_axis_remap) return;
-                var enc = l.encoding;
-                if (!enc || !enc[axis] || typeof enc[axis] !== 'object') return;
-                var oldField = enc[axis].field;
-                if (oldField === undefined) return;
-                if (newType) {
-                    enc[axis].type = newType;
-                    // When the axis type flips from quantitative to nominal, a log/sqrt
-                    // scale no longer makes sense — drop it rather than leave VL with
-                    // an invalid scale it will ignore with warnings.
-                    if (newType !== 'quantitative' && enc[axis].scale && enc[axis].scale.type) {
-                        var st = enc[axis].scale.type;
-                        if (st === 'log' || st === 'sqrt' || st === 'pow') {
-                            delete enc[axis].scale.type;
-                        }
-                    }
-                }
-                self._clearRemappedAxisDomain(enc[axis], newField);
-                enc[axis].field = newField;
-                enc[axis].title = _fieldTitle(newField);
-                var tt = enc.tooltip;
-                if (Array.isArray(tt)) {
-                    tt.forEach(function(t) {
-                        if (t && t.field === oldField) {
-                            t.field = newField;
-                            t.title = _fieldTitle(newField);
-                            if (newType) t.type = newType;
-                        }
-                    });
-                }
-            });
-        }
-        _remapAxis('x');
-        _remapAxis('y');
+        _remapDetail(layers);
+        layers.forEach(_regroup);
+        _remapAxis('x', layers);
+        _remapAxis('y', layers);
 
         // Re-broadcast cross-source layers after row/column mutations
         // (color mutations need no broadcast — see _broadcastCrossSource).
