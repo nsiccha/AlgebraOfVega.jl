@@ -3722,6 +3722,7 @@ window.AoV = window.AoV || {
         var slot = this._viewports[id];
         if (slot && slot.near && area.offsetHeight) slot.height = area.offsetHeight + 'px';
         this._syncFrameStop(area, function() { return self._scrollFrameName(id, area); });
+        this._syncReadoutInput(id);
     },
     // A frame is a named tab stop while it scrolls, and no stop otherwise.
     _syncFrameStop: function(frame, name) {
@@ -3830,13 +3831,13 @@ window.AoV = window.AoV || {
     // title, or else the spec's own title.
     _scrollFrameName: function(id, area) {
         var word = this._texts(area)('scrollable');
-        var title = this._captionTitle(area);
-        if (!title) {
-            title = this._cur[id] && this._cur[id].spec.title;
-            if (title && title.text !== undefined) title = title.text;
-            if (Array.isArray(title)) title = title.join(' ');
-        }
+        var title = this._captionTitle(area) || this._specTitle(id);
         return title ? word + ': ' + title : word;
+    },
+    _specTitle: function(id) {
+        var title = this._cur[id] && this._cur[id].spec.title;
+        if (title && title.text !== undefined) title = title.text;
+        return Array.isArray(title) ? title.join(' ') : title;
     },
 
     // A plot's container changed width: re-embed it at the new width when it is
@@ -4723,6 +4724,7 @@ window.AoV = window.AoV || {
     _releaseDrawing: function(id, el) {
         if (!el || !el.isConnected) return;
         var self = this;
+        self._dropReadoutInput(el);
         el.querySelectorAll('canvas.marks').forEach(function(canvas) {
             try {
                 var copy = document.createElement('canvas');
@@ -8090,7 +8092,7 @@ window.AoV = window.AoV || {
     // same row follows it; leaving the plot element ends it at once, which
     // also covers a view replaced while the pointer was over it. A finger
     // hovers by a tap instead (see _attachTouch): a finger dragging over
-    // the plot hovers nothing.
+    // the plot hovers nothing, though it can move the readout.
     _attachHover: function(id, view) {
         var self = this, el = self._els[id];
         view.addEventListener('mouseover', function(event, item) {
@@ -8160,7 +8162,14 @@ window.AoV = window.AoV || {
     // - A tap never sends `aov:click`, so the tooltip can be read before an
     //   app acts on the mark. Scrolling and pinch zoom that start on the
     //   plot keep working: no touchstart or touchmove is prevented, and the
-    //   plot sets no touch-action.
+    //   plot sets no touch-action, except as follows.
+    // - On a figure with a readout (_attachReadout), a finger sliding
+    //   sideways moves the readout as a mouse does, until it lifts. Such a
+    //   plot leaves the browser vertical swipes and pinches (`touch-action`),
+    //   but only while a sideways swipe on it would scroll nothing
+    //   (_syncReadoutInput). A tap on empty plot space shows the readout
+    //   there. It stays, like a tapped tooltip, until a press outside the
+    //   plot or a finger dragging on it.
     // Mouse input is unchanged, and so is a pen that hovers.
     _TOUCH_HOLD_MS: 500,
     _TOUCH_SLOP: 10,
@@ -8190,13 +8199,21 @@ window.AoV = window.AoV || {
         var mine = function() { return self._els[id] === el; };
         el.addEventListener('touchmove', function(event) { if (mine()) self._touchMove(id, event); }, {passive: true});
         el.addEventListener('touchend', function(event) { if (mine()) self._touchEnd(id, event); });
-        el.addEventListener('touchcancel', function() { if (mine()) self._touchCancel(id); }, {passive: true});
+        el.addEventListener('touchcancel', function() {
+            if (!mine()) return;
+            self._touchCancel(id);
+            self._slideEnd(id);
+        }, {passive: true});
         el.addEventListener('contextmenu', function(event) { if (mine()) self._touchMenu(id, event); });
     },
     _touchStart: function(id, view, event, item) {
         var self = this, el = self._els[id], p = event.changedTouches && event.changedTouches[0];
-        var t = self._touches[id] || (self._touches[id] = {press: null, tip: null, emulatedAt: 0, heldAt: 0});
+        var t = self._touches[id] || (self._touches[id] = {press: null, tip: null, slide: null, emulatedAt: 0, heldAt: 0});
         self._touchCancel(id);
+        self._slideEnd(id);
+        // For the next swipe, should what scrolls have changed unnoticed: the
+        // browser has read this one's touch-action already.
+        self._syncReadoutInput(id);
         // A second finger (a pinch) presses nothing.
         if (!p || (event.touches && event.touches.length > 1)) return;
         if (el && !el._aovTouchStyled) {
@@ -8214,16 +8231,41 @@ window.AoV = window.AoV || {
     },
     _touchMove: function(id, event) {
         var t = this._touches[id], press = t && t.press, p = event.changedTouches && event.changedTouches[0];
+        if (t && t.slide) { if (p) this._slideTo(id, p.clientX); return; }
         if (!press) return;
         var dx = p ? p.clientX - press.x : 0, dy = p ? p.clientY - press.y : 0;
         if (p && event.touches.length < 2 && dx * dx + dy * dy <= this._TOUCH_SLOP * this._TOUCH_SLOP) return;
         // A finger dragging on the plot (a scroll, a pan, a pinch) presses
-        // nothing and closes the plot's tooltip.
+        // nothing and closes the plot's tooltip, or the readout a tap showed.
         this._touchCancel(id);
         this._touchClose(id, event);
+        var st = this._readouts[id];
+        if (st && st.held) this._readoutHide(id, true);
+        if (st && st.slides && event.touches.length < 2 && Math.abs(dx) > Math.abs(dy)) {
+            t.slide = {y: press.y};
+            this._slideTo(id, p.clientX);
+        }
+    },
+    // The readout under a finger that slides sideways. The finger keeps the
+    // height it was put down at, so its panel, and past the first or last
+    // panel's edge it stays at that edge.
+    _slideTo: function(id, clientX) {
+        var st = this._readouts[id], view = this.views[id], f = st && st.plan && view && this._readoutFrame(view);
+        if (!f) return;
+        var span = this._readoutSpan(this._readoutScopes(view, st.plan));
+        if (!span) return;
+        var x = Math.max(span.x, Math.min(span.x + span.width, clientX - f.left));
+        this._readoutAt(id, view, f, x, this._touches[id].slide.y - f.top, null);
+    },
+    _slideEnd: function(id) {
+        var t = this._touches[id];
+        if (!t || !t.slide) return;
+        t.slide = null;
+        this._readoutHide(id, true);
     },
     _touchEnd: function(id, event) {
         var self = this, t = self._touches[id], press = t && t.press;
+        self._slideEnd(id);
         if (!press) return;
         self._touchCancel(id);
         // A long press was the click, and a tap on a mark is none: the
@@ -8240,8 +8282,19 @@ window.AoV = window.AoV || {
         // showed while the finger moved.
         setTimeout(function() {
             if (self._touches[id] !== t) return;
-            if (press.row) self._touchOpen(id, press); else self._touchClose(id, event);
+            if (press.row) self._touchOpen(id, press);
+            else if (t.tip) self._touchClose(id, event);
+            else self._touchRead(id, press);
         }, 0);
+    },
+    // A tap on empty plot space shows the readout at its x; one on an axis or
+    // a legend hides it.
+    _touchRead: function(id, press) {
+        var st = this._readouts[id];
+        if (!st || !st.plan || this.views[id] !== press.view) return;
+        this._readoutPointer(id, {clientX: press.x, clientY: press.y});
+        st.held = !!st.at;
+        if (st.held) this._watchTouchTips();
     },
     _touchHold: function(id) {
         var t = this._touches[id], press = t && t.press, el = this._els[id];
@@ -8284,6 +8337,8 @@ window.AoV = window.AoV || {
     _touchOpen: function(id, press) {
         var t = this._touches[id], el = this._els[id];
         if (!t || !el || this.views[id] !== press.view) return;
+        var st = this._readouts[id];
+        if (st && st.held) this._readoutHide(id, true);
         var prev = t.tip, r = el.getBoundingClientRect();
         if (prev) prev.view._handler.handleTooltip({clientX: 0, clientY: 0}, prev.item, false);
         t.tip = {view: press.view, item: press.item, row: press.row, dx: press.x - r.left, dy: press.y - r.top};
@@ -8304,6 +8359,7 @@ window.AoV = window.AoV || {
     },
     _touchReset: function(id) {
         this._touchCancel(id);
+        this._slideEnd(id);
         this._touchClose(id, null);
         delete this._touches[id];
     },
@@ -8339,10 +8395,10 @@ window.AoV = window.AoV || {
         tip.style.left = at[0] + 'px';
         tip.style.top = at[1] + 'px';
     },
-    // Installed by the first tooltip a tap opens: a press outside its plot
-    // (any mouse press) closes it; a scroll, resize, pinch zoom or pan moves
-    // it with the tapped spot and closes it once that spot leaves the
-    // visible area.
+    // Installed by the first tooltip or readout a tap opens: a press outside
+    // its plot (any mouse press) closes it. A scroll, resize, pinch zoom or
+    // pan moves a tooltip with the tapped spot and closes it once that spot
+    // leaves the visible area; a readout sits in its plot.
     _watchTouchTips: function() {
         if (this._touchTipListeners) return;
         var self = this;
@@ -8355,6 +8411,10 @@ window.AoV = window.AoV || {
         var press = function(event) {
             each(function(id, tip, el) {
                 if (event.pointerType === 'mouse' || !el.contains(event.target)) self._touchClose(id, event);
+            });
+            Object.keys(self._readouts).forEach(function(id) {
+                var el = self._els[id];
+                if (self._readouts[id].held && el && (event.pointerType === 'mouse' || !el.contains(event.target))) self._readoutHide(id, true);
             });
         };
         var follow = function(event) {
@@ -9202,6 +9262,9 @@ window.AoV = window.AoV || {
     // the figure's link key is its x field, the readout's x is announced to
     // the link group, and another member's announcement of one x (a table
     // row) shows the rule and box there (_showLinkKeys).
+    // It needs no mouse: a finger slides it sideways or taps it open
+    // (_attachTouch), and the plot is a tab stop whose arrow keys step it from
+    // x to x (_readoutKey).
     // The plan is read from the spec as embedded, the values from the
     // scenegraph, so picker remaps, data updates and drawings switches are
     // read as drawn. Listeners on the element look the view up by id (R3).
@@ -9423,7 +9486,8 @@ window.AoV = window.AoV || {
         return [].concat.apply([], scopes.map(function(s) { return self._readoutItems(plan, s); }));
     },
     _readoutState: function(id) {
-        return this._readouts[id] || (this._readouts[id] = {plan: null, box: null, rule: null, key: null, tip: false});
+        return this._readouts[id] || (this._readouts[id] = {plan: null, box: null, rule: null, key: null, tip: false,
+            at: null, held: false, slides: false});
     },
     _readoutOwnsLink: function(id) {
         var st = this._readouts[id], link = this._link(id);
@@ -9437,15 +9501,179 @@ window.AoV = window.AoV || {
         var cur = self._cur[id];
         st.plan = self._readoutPlan(cur && cur.spec);
         st.box = st.rule = null;     // vega-embed emptied the element
+        self._syncReadoutInput(id);
+        self._attachReadoutElement(id, el);
+    },
+    // Apart from _attachReadout, so the element holds neither the spec nor a
+    // view (see _attachTouchElement).
+    _attachReadoutElement: function(id, el) {
+        var self = this;
         if (!el || el._aovReadout) return;
         el._aovReadout = true;
+        var mine = function() { return self._els[id] === el; };
         el.addEventListener('pointermove', function(ev) {
-            if (self._els[id] !== el || ev.pointerType === 'touch') return;
-            self._readoutPointer(id, ev);
+            if (mine() && ev.pointerType !== 'touch') self._readoutPointer(id, ev);
         });
         el.addEventListener('pointerleave', function(ev) {
-            if (self._els[id] === el && ev.pointerType !== 'touch') self._readoutHide(id, true);
+            if (mine() && ev.pointerType !== 'touch') self._readoutHide(id, true);
         });
+        // Where a sideways swipe is the readout's, the browser no longer
+        // cancels the pointer, so Vega's drag to pan would move the axes under
+        // the finger. Vega listens on the drawing and the window.
+        el.addEventListener('pointermove', function(ev) {
+            var st = mine() && self._readouts[id], t = self._touches[id];
+            if (st && st.slides && (ev.pointerType === 'touch' || (t && t.slide))) ev.stopPropagation();
+        }, true);
+        // The browser took the swipe over, to scroll.
+        el.addEventListener('pointercancel', function() { if (mine()) self._slideEnd(id); });
+        el.addEventListener('keydown', function(ev) { if (mine() && ev.target === el) self._readoutKey(id, ev); });
+        el.addEventListener('blur', function() { if (mine()) self._readoutHide(id, true); });
+    },
+    // What lets a finger and the keyboard reach the readout: the plot element
+    // is a named tab stop, and a sideways swipe on it is the readout's
+    // (`touch-action`; vertical swipes and pinches stay the browser's). Not
+    // where that swipe scrolls something (_swipeScrolls), nor on a figure with
+    // a brush, which a drag draws. Kept current by every embed, by what
+    // resizes the frame, by a page zoom and by each touch.
+    _syncReadoutInput: function(id) {
+        var el = this._els[id], st = this._readouts[id], self = this;
+        if (!el || !st) return;
+        if (!st.plan) { st.slides = false; this._dropReadoutInput(el); return; }
+        st.slides = !this._hasBrush(this._cur[id].spec) && !this._swipeScrolls(el);
+        el.style.touchAction = st.slides ? 'pan-y pinch-zoom' : '';
+        el.setAttribute('data-aov-readout', '');
+        el.setAttribute('tabindex', '0');
+        var text = this._texts(el);
+        el.setAttribute('aria-description', text('readout_keys'));
+        // Vega names its container by the spec's description (_withDescription),
+        // and every plot without one "Vega visualization".
+        if (!el.hasAttribute('role')) el.setAttribute('role', 'figure');
+        if (!this._cur[id].spec.description && !el.closest('[data-aov-description]')) {
+            el.setAttribute('aria-label', this._figureName(el) || this._specTitle(id) || text('untitled'));
+        }
+        if (this._zoomListener || !window.visualViewport) return;
+        this._zoomListener = function() {
+            Object.keys(self._readouts).forEach(function(id) { self._syncReadoutInput(id); });
+        };
+        window.visualViewport.addEventListener('resize', this._zoomListener, {passive: true});
+    },
+    _dropReadoutInput: function(el) {
+        if (!el.hasAttribute('data-aov-readout')) return;
+        ['data-aov-readout', 'tabindex', 'aria-description'].forEach(function(a) { el.removeAttribute(a); });
+        el.style.touchAction = '';
+    },
+    // Whether the figure has a selection the reader draws by dragging over the
+    // plot. A selection bound to the scales (pan and zoom) or a legend is none.
+    _hasBrush: function(spec) {
+        var self = this;
+        if (!spec || typeof spec !== 'object') return false;
+        return (Array.isArray(spec.params) ? spec.params : []).some(function(p) {
+            var type = p.select && (p.select.type || p.select);
+            return (type === 'interval' || type === 'region') && !p.bind;
+        }) || [].concat(spec.spec || [], spec.layer || [], spec.vconcat || [], spec.concat || [])
+            .some(function(s) { return self._hasBrush(s); });
+    },
+    // Whether a sideways swipe on `el` scrolls something: a scroller around it
+    // (its own frame first), or the page where the reader sees only part of
+    // its width, as on a phone that zoomed into a desktop layout.
+    _swipeScrolls: function(el) {
+        var doc = document.documentElement, body = document.body, wide = function(n) { return n.scrollWidth - n.clientWidth > 2; };
+        for (var n = el; n && n !== body && n !== doc; n = n.parentElement) {
+            if (wide(n) && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+        }
+        var flow = getComputedStyle(doc).overflowX;
+        if (flow === 'visible' && body) flow = getComputedStyle(body).overflowX;
+        var page = /hidden|clip/.test(flow) ? doc.clientWidth : Math.max(doc.clientWidth, doc.scrollWidth);
+        return page - (window.visualViewport ? window.visualViewport.width : doc.clientWidth) > 2;
+    },
+    // The arrow keys on a focused plot: → and ← step the readout to the next
+    // and previous x that has data, on into the neighbouring panel at a
+    // panel's end, Home and End go to its first and last x, Escape hides it.
+    // With no readout shown, → starts at the figure's first x and ← at its
+    // last. A plot wider than its frame scrolls along.
+    _readoutKey: function(id, ev) {
+        var st = this._readouts[id], view = this.views[id], self = this;
+        if (!st || !st.plan || !view || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+        if (ev.key === 'Escape') {
+            if (!st.at) return;
+            // The readout goes, and the dialog around the plot stays.
+            ev.preventDefault();
+            ev.stopPropagation();
+            this._readoutHide(id, true);
+            return;
+        }
+        var step = {ArrowRight: 1, ArrowLeft: -1, Home: 1, End: -1}[ev.key];
+        if (!step) return;
+        var scopes = this._readoutScopes(view, st.plan);
+        var panels = (st.plan.stacked ? [this._readoutSpan(scopes)] : scopes).filter(Boolean).map(function(scope) {
+            var items = st.plan.stacked ? self._readoutAllItems(st.plan, scopes) : self._readoutItems(st.plan, scope);
+            return {scope: scope, items: items, stops: self._readoutStops(items, scope)};
+        }).filter(function(p) { return p.stops.length; });
+        if (!panels.length) return;
+        ev.preventDefault();
+        var at = st.at, k = at ? panels.findIndex(function(p) { return p.scope.x === at.x && p.scope.y === at.y; }) : -1;
+        var i;
+        if (ev.key === 'Home' || ev.key === 'End') {
+            k = Math.max(k, 0);
+            i = step > 0 ? 0 : panels[k].stops.length - 1;
+        } else if (k < 0) {
+            k = step > 0 ? 0 : panels.length - 1;
+            i = step > 0 ? 0 : panels[k].stops.length - 1;
+        } else {
+            i = this._stopNear(panels[k].stops, at.value) + step;
+        }
+        // An x that has nothing to list (a cloud of points) is passed over.
+        for (; panels[k]; k += step, i = panels[k] && step < 0 ? panels[k].stops.length - 1 : 0) {
+            for (; i >= 0 && i < panels[k].stops.length; i += step) {
+                var hits = this._readoutHits(panels[k].items, panels[k].stops[i]);
+                if (!this._readoutEntries(view, st.plan, hits).length) continue;
+                this._readoutReveal(id, view, panels[k].stops[i].x);
+                this._readoutShow(id, view, this._readoutFrame(view), panels[k].scope, hits, panels[k].items, true);
+                return;
+            }
+        }
+    },
+    // The x positions the arrow keys stop at in a panel, left to right: each x
+    // value drawn inside it, and each histogram bin that holds none of them.
+    _readoutStops: function(items, scope) {
+        var values = new Map(), bins = new Map();
+        items.forEach(function(c) {
+            if (c.x < scope.x - 0.5 || c.x > scope.x + scope.width + 0.5) return;
+            if (c.binned) { bins.set(c.lo + ' ' + c.hi, {value: c.value, x: c.x, bin: c}); return; }
+            // A ribbon's interval drawing dodges its series around the x.
+            var s = values.get(c.value);
+            if (!s) values.set(c.value, s = {value: c.value, lo: c.x, hi: c.x});
+            s.lo = Math.min(s.lo, c.x);
+            s.hi = Math.max(s.hi, c.x);
+            s.x = (s.lo + s.hi) / 2;
+        });
+        var stops = Array.from(values.values());
+        bins.forEach(function(b) {
+            if (!stops.some(function(s) { return !s.bin && s.value >= b.bin.lo && s.value <= b.bin.hi; })) stops.push(b);
+        });
+        return stops.sort(function(a, b) { return a.x - b.x; });
+    },
+    // The stop at x value `v`, or the nearest one when its rows have gone.
+    _stopNear: function(stops, v) {
+        var best = 0;
+        stops.forEach(function(s, i) { if (Math.abs(s.value - v) < Math.abs(stops[best].value - v)) best = i; });
+        return best;
+    },
+    // The items a readout lists at an x value, or at a histogram bin.
+    _readoutHits: function(items, at) {
+        var bins = items.filter(function(c) { return c.binned; }), b = at.bin;
+        if (!b) return items.filter(function(c) { return !c.binned && c.value === at.value; }).concat(this._readoutBinsAt(bins, at.value));
+        return bins.filter(function(c) { return c.unit === b.unit && c.lo === b.lo && c.hi === b.hi; })
+            .concat(this._readoutBinsAt(bins.filter(function(c) { return c.unit !== b.unit; }), b.value));
+    },
+    // Scroll the plot's frame until view coordinate `x` is clear of its edges.
+    _readoutReveal: function(id, view, x) {
+        var el = this._els[id], area = el && el.closest('.aov-plot-area');
+        if (!area || area.scrollWidth - area.clientWidth <= 2) return;
+        var left = area.getBoundingClientRect().left + area.clientLeft, pad = Math.min(48, area.clientWidth / 4);
+        var at = this._readoutFrame(view).left + x, first = left + pad, last = left + area.clientWidth - pad;
+        if (at < first) area.scrollLeft += at - first;
+        else if (at > last) area.scrollLeft += at - last;
     },
     // Where the view's plot coordinates start, in client coordinates: its
     // drawing's corner plus the view origin and padding, as Vega maps the
@@ -9536,7 +9764,16 @@ window.AoV = window.AoV || {
         if (!st || !st.plan || !view) return;
         var f = this._readoutFrame(view);
         if (!f) return;
-        var px = ev.clientX - f.left, py = ev.clientY - f.top;
+        // Vega has already picked the mark on this pointermove. Match the
+        // exact item in this panel's inspectable layers, even if a nearby
+        // line sample is closer in x. These records live for one move only.
+        var hit = ev.item && ev.item.isVoronoi ? this._overlayPoint(ev) : ev.item;
+        this._readoutAt(id, view, f, ev.clientX - f.left, ev.clientY - f.top, hit || null);
+    },
+    // Show the readout for view coordinates (px, py), on the drawn item `hit`
+    // or on none (null).
+    _readoutAt: function(id, view, f, px, py, hit) {
+        var st = this._readouts[id];
         var inside = function(s) { return px >= s.x && px <= s.x + s.width && py >= s.y && py <= s.y + s.height; };
         var scopes = this._readoutScopes(view, st.plan), scope, items;
         if (st.plan.stacked) {
@@ -9549,10 +9786,6 @@ window.AoV = window.AoV || {
         if (!items.length) { this._readoutHide(id, true); return; }
         var pts = [], bins = [];
         for (var k = 0; k < items.length; k++) (items[k].binned ? bins : pts).push(items[k]);
-        // Vega has already picked the mark on this pointermove. Match the
-        // exact item in this panel's inspectable layers, even if a nearby
-        // line sample is closer in x. These records live for one move only.
-        var hit = ev.item && ev.item.isVoronoi ? this._overlayPoint(ev) : ev.item;
         var nearest = function(arr) {
             var b = arr[0];
             for (var i = 1; i < arr.length; i++) if (Math.abs(arr[i].x - px) < Math.abs(b.x - px)) b = arr[i];
@@ -9603,20 +9836,11 @@ window.AoV = window.AoV || {
         var pxBin = pxBins.length ? nearest(pxBins) : null;
         if (pts.length) {
             var bestPt = nearest(pts);
-            if (pxBin && !(bestPt.value >= pxBin.lo && bestPt.value <= pxBin.hi)) {
-                var samePx = bins.filter(function(b) { return b.unit === pxBin.unit && b.lo === pxBin.lo && b.hi === pxBin.hi; });
-                var otherPx = bins.filter(function(b) { return b.unit !== pxBin.unit; });
-                this._readoutShow(id, view, f, scope, samePx.concat(this._readoutBinsAt(otherPx, pxBin.value)), items, true);
-                return;
-            }
-            var at = pts.filter(function(p) { return p.value === bestPt.value; }).concat(this._readoutBinsAt(bins, bestPt.value));
-            this._readoutShow(id, view, f, scope, at, items, true);
+            var binAlone = pxBin && !(bestPt.value >= pxBin.lo && bestPt.value <= pxBin.hi);
+            this._readoutShow(id, view, f, scope, this._readoutHits(items, binAlone ? {bin: pxBin} : bestPt), items, true);
             return;
         }
-        var bestBin = pxBin || nearest(bins);
-        var sameOnly = bins.filter(function(b) { return b.unit === bestBin.unit && b.lo === bestBin.lo && b.hi === bestBin.hi; });
-        var otherOnly = bins.filter(function(b) { return b.unit !== bestBin.unit; });
-        this._readoutShow(id, view, f, scope, sameOnly.concat(this._readoutBinsAt(otherOnly, bestBin.value)), items, true);
+        this._readoutShow(id, view, f, scope, this._readoutHits(items, {bin: pxBin || nearest(bins)}), items, true);
     },
     // Show the x a link-group member announced: the first panel that has it.
     // `given` is the link the key is written by (_linkKeyText), the plot's
@@ -9952,6 +10176,9 @@ window.AoV = window.AoV || {
         // middle), or the bin midpoint when only histogram bars sit here.
         var ptsAt = at.filter(function(c) { return !c.binned; });
         var anchor = ptsAt.length ? ptsAt : at;
+        // Where the arrow keys go on from: the x value, and the panel by its corner.
+        st.at = {value: anchor[0].value, x: scope.x, y: scope.y};
+        st.held = false;
         var xs = anchor.map(function(c) { return c.x; });
         var x = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
         var left = f.left - er.left + x, top = f.top - er.top + scope.y;
@@ -10055,6 +10282,8 @@ window.AoV = window.AoV || {
     _readoutHide: function(id, fromPointer) {
         var st = this._readouts[id];
         if (!st) return;
+        st.at = null;
+        st.held = false;
         if (st.rule) st.rule.style.display = 'none';
         if (st.box) st.box.style.display = 'none';
         if (fromPointer && st.tip) {
@@ -10688,7 +10917,10 @@ window.AoV = window.AoV || {
 
         // Live-rendered view output: the fresh page re-embeds from the spec.
         var plotEl = clone.querySelector('#' + id);
-        if (plotEl) plotEl.innerHTML = '';
+        if (plotEl) {
+            plotEl.innerHTML = '';
+            this._dropReadoutInput(plotEl);
+        }
         // The plot's font and `--aov-*` look come from page CSS the saved
         // file does not carry: pin them on the saved plot element.
         if (plotEl && id in this._themeKeys) {
@@ -10806,7 +11038,7 @@ window.AoV = window.AoV || {
     // (`plot_texts`, src/plot_texts.jl); without that attribute they are
     // English. LOCKSTEP: `_TEXTS_EN` is the English set of
     // `_RUNTIME_TEXT_NAMES` in src/plot_texts.jl; test/plot_texts.jl pins them.
-    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "no_server": "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row."},
+    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "no_server": "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row.", "readout_keys": "The left and right arrow keys read out the values"},
     _texts: function(el) {
         var host = el && el.closest ? el.closest('[data-aov-texts]') : null;
         var texts = host ? JSON.parse(host.dataset.aovTexts) : {};

@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.190
+
+- The readout works by finger and from the keyboard. A finger sliding
+  sideways over the plot moves it to the nearest x until the finger lifts,
+  and a tap on empty plot space shows it there. Vertical swipes still scroll
+  the page. A sideways swipe keeps scrolling where it has something to
+  scroll: a plot wider than its frame, or a page the reader zoomed into. A
+  figure with a brush also keeps its swipe.
+- A plot with a readout is a tab stop with an accessible name. Left and
+  right arrow keys step through its x values, Home and End go to the first
+  and last, and Escape or leaving the plot hides the readout. The hint read
+  to screen readers is the new plot text `readout_keys`.
+
 ## 0.2.189
 
 - **A legend symbol can look different from its marks.** As in

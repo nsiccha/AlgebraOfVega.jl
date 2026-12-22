@@ -64,6 +64,7 @@ struct PlotTexts
     table_page::String      # accessible name of a page's button, `{page}` its number
     table_sorts_all::String # the line under a long table: a heading sorts all `{total}` rows
     table_csv::String       # the same line's addition when the figure has a CSV download, `{csv}` its button's words
+    readout_keys::String    # accessible description of a plot whose arrow keys step the readout from x to x
     reset_zoom::String      # the button over a zoomed or moved map that brings back its fitted view
     select_hint::String     # a figure that follows a click selection (`config(select=(; …))`) while nothing is selected
     no_server::String       # under a `signals=`-wired plot on a page with no server (a saved card): a selection updates nothing else
@@ -121,6 +122,7 @@ const _PLOT_TEXT_LOCALES = (
         table_page = "Page {page}",
         table_sorts_all = "A click on a column heading sorts all {total} rows.",
         table_csv = "{csv} holds every row.",
+        readout_keys = "The left and right arrow keys read out the values",
         reset_zoom = "Reset zoom",
         select_hint = "Click an item to show it here",
         no_server = "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.",
@@ -172,6 +174,7 @@ const _PLOT_TEXT_LOCALES = (
         table_page = "Seite {page}",
         table_sorts_all = "Ein Klick auf eine Spaltenüberschrift sortiert alle {total} Zeilen.",
         table_csv = "{csv} enthält jede Zeile.",
+        readout_keys = "Die Pfeiltasten links und rechts lesen die Werte ab",
         reset_zoom = "Zoom zurücksetzen",
         select_hint = "Ein Element anklicken, um es hier zu zeigen",
         no_server = "In der laufenden Anwendung aktualisiert eine Auswahl in dieser Grafik die Seite über ihren Server. Diese Seite hat keinen Server: Eine Auswahl ändert hier nur die Grafik.",
@@ -217,11 +220,11 @@ _plot_text(texts::PlotTexts, name::Symbol; values...) =
     replace(getfield(texts, name), r"\{([A-Za-z_]+)\}" => m -> string(values[Symbol(m[2:end-1])]))
 
 # The texts the browser runtime writes itself (preview contents, a long table's
-# pager, the frame player, the ribbon switch, a scroll frame's name, a map's reset button, a selection follower's hint, the no-server line under a `signals=`-wired plot, the HTML export). LOCKSTEP: `_TEXTS_EN` in `vendor/aov-runtime.js` holds their
+# pager, the frame player, the ribbon switch, a scroll frame's name, a readout's key hint, a map's reset button, a selection follower's hint, the no-server line under a `signals=`-wired plot, the HTML export). LOCKSTEP: `_TEXTS_EN` in `vendor/aov-runtime.js` holds their
 # English values; `test/plot_texts.jl` pins the two together.
 const _RUNTIME_TEXT_NAMES = (:no_data, :no_summary, :render_error, :median, :mean, :interval, :value, :untitled, :lang, :play, :pause,
     :ribbons, :intervals, :ribbon_view, :overlap, :overlap_auto, :show_intervals, :scrollable, :scrollable_table, :reset_zoom,
-    :select_hint, :no_server, :table_rows, :table_pages, :previous_page, :next_page, :table_page, :table_sorts_all, :table_csv)
+    :select_hint, :no_server, :table_rows, :table_pages, :previous_page, :next_page, :table_page, :table_sorts_all, :table_csv, :readout_keys)
 
 _runtime_texts_json(texts::PlotTexts) =
     _vl_json(NamedTuple{_RUNTIME_TEXT_NAMES}(getfield.(Ref(texts), _RUNTIME_TEXT_NAMES)))
