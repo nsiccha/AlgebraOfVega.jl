@@ -964,11 +964,11 @@ function density_to_vl(layer::Layer; is_sublayer=false)
     _wrap_with_facet!(spec, facet)
 end
 
-# A band's rows for one colour: the colour first, as the key it is, then the
-# band's own columns (`compute_interval_summary`); the colour's value wins a
-# column of the same name. Without a colour, the rows as they are.
-_keyed_rows(rows, _, ::Nothing) = rows
-_keyed_rows(rows, field, value) = [_Row(field => value, (k => v for (k, v) in row if k != field)...) for row in rows]
+# A band's rows for one group: the group's columns first (its panel and colour),
+# as the keys they are, then the band's own (`compute_interval_summary`); a
+# group's value wins a column of the same name.
+_keyed_rows(rows, fields, key) =
+    [_Row((f => k for (f, k) in zip(fields, key))..., (k => v for (k, v) in row if !(k in fields))...) for row in rows]
 
 """
     compute_linear_ci(xs, ys; npoints=200, interval=:confidence, level=0.95,
@@ -1043,19 +1043,21 @@ _fit_band(a::LinearAnalysis, xs, ys, interval) =
 _fit_band(a::SmoothAnalysis, xs, ys, _) =
     compute_smooth_ci(xs, ys; bandwidth=a.span, level=a.level)
 
-function _fit_rows(a, table, x, y, color, interval)
+# One band per group of `fields`: each colour in each panel, as Vega-Lite fits
+# the lines.
+function _fit_rows(a, table, x, y, fields, interval)
     xs = Tables.getcolumn(table, Symbol(x))
     ys = Tables.getcolumn(table, Symbol(y))
-    isnothing(color) && return _fit_band(a, xs, ys, interval)
+    isempty(fields) && return _fit_band(a, xs, ys, interval)
 
-    # Index once, then visit groups in the sorted colour order used for export.
-    # A fit has many observations per colour. Grow the index with the number
+    # Index once, then visit groups in the sorted key order used for export.
+    # A fit has many observations per group. Grow the index with the number
     # of fits instead of reserving a dictionary entry for every observation.
-    groups = _group_indices(_key_columns(table; fields=[color]), length(xs); group_hint=0)
+    groups = _group_indices(_key_columns(table; fields), length(xs); group_hint=0)
     rows = _Row[]
     for (key, idx) in sort!(groups; by=first)
         band = _fit_band(a, xs[idx], ys[idx], interval)
-        append!(rows, _keyed_rows(band, color, only(key)))
+        append!(rows, _keyed_rows(band, fields, key))
     end
     rows
 end
@@ -1081,6 +1083,7 @@ function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; i
         enc
     end
 
+    facet, facet_fields = _extract_facet_info(layer)
     transform = _fit_transform(a, x, y)
     mark = Dict{String,Any}("type" => "line")
     if isnothing(color)
@@ -1089,12 +1092,12 @@ function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; i
         transform["groupby"] = [color]
     end
     line = Dict{String,Any}("mark" => mark, "transform" => [transform], "encoding" => encoding(x, y))
-    isnothing(table) && return line
+    isnothing(table) && return _wrap_with_facet!(line, facet)
 
     spec = line
     interval = _resolved_band_interval(a)
     if !isnothing(interval)
-        rows = _fit_rows(a, table, x, y, color, interval)
+        rows = _fit_rows(a, table, x, y, unique(String[facet_fields; something(color, String[])]), interval)
         enc = encoding("x", "y_lo")
         enc["y2"] = vl_enc("y_hi")
         band = Dict{String,Any}(
@@ -1106,7 +1109,7 @@ function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; i
         spec = Dict{String,Any}("layer" => [band, line])
     end
     spec["data"] = data_to_vl(table)
-    spec
+    _wrap_with_facet!(spec, facet)
 end
 
 # The attributes that place and size a `BarPlot`'s bars. A bar analysis
@@ -1461,7 +1464,8 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
     # a `rule` mark (true 1D vertical from y=0 to y=1) instead. Bypasses
     # the window transforms entirely -- duplicate rows in the data are
     # harmless because the rule paints the same pixels.
-    degen_keys, normal_keys = _ecdf_partition_groups(table, x_field, groupby_fields)
+    facet, facet_fields = _extract_facet_info(layer)
+    degen_keys, normal_keys = _ecdf_partition_groups(table, x_field, unique(String[facet_fields; groupby_fields]))
     all_degen   = !isempty(degen_keys) && isempty(normal_keys)
     has_normal  = !isempty(normal_keys)
     has_degen   = !isempty(degen_keys)
@@ -1543,7 +1547,7 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
             infer_types!(enc, table)
         end
     end
-    spec
+    _wrap_with_facet!(spec, facet)
 end
 
 # Inspect `table` and return (degenerate_keys, normal_keys) where the

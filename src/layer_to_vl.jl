@@ -47,6 +47,11 @@ function layer_to_vl(layer::Layer; is_sublayer=false)
         spec = pregrouped_to_vl(layer; is_sublayer)
     else
         handler = _layer_handler(layer)
+        # A facet splits only the rows outside its panels, and a fit's band has
+        # rows of its own beside the line's: both go into one table, as beside
+        # another layer.
+        !is_sublayer && handler isa Union{LinearAnalysis,SmoothAnalysis} && !isnothing(_resolved_band_interval(handler)) &&
+            !isempty(first(_extract_facet_info(layer))) && return layers_to_vl(Layers(Layer[layer]))
         spec = _layer_to_vl(handler, layer; is_sublayer)
     end
     !is_sublayer && (spec["\$schema"] = VL_SCHEMA)
