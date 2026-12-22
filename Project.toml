@@ -43,7 +43,7 @@ JSON = "1.13.4"
 Makie = "0.24.17"
 OrderedCollections = "1, 2"
 PrecompileTools = "1.4"
-SelectiveTests = "0.1.1"
+SelectiveTests = "0.1.2"
 StatsBase = "0.34.14"
 Tables = "1.14"
 TestItemRunner = "1.3.2"
@@ -83,7 +83,7 @@ test = ["Test", "TestItemRunner", "SelectiveTests", "FillArrays", "SHA", "Socket
 
 [sources.SelectiveTests]
 url = "https://github.com/nsiccha/SelectiveTests.jl.git"
-rev = "0ab7f733778dc2f0158d4208c1b72581c1eb6ec5"
+rev = "aee4dfba34623188dc7bb35d0e5fbac83edeaabc"
 
 [sources.PrecompileTools]
 url = "https://github.com/nsiccha/PrecompileTools.jl.git"
