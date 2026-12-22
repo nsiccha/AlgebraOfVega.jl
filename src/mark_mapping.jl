@@ -296,6 +296,23 @@ end
 _set_sort!(enc::AbstractDict, ::Nothing) = enc
 _set_sort!(enc::AbstractDict, ::_DataOrder) = (enc["sort"] = nothing; enc)
 _set_sort!(enc::AbstractDict, s) = (enc["sort"] = s; enc)
+
+# A mapped selector as the analyses read it: its field, display label and
+# category order (`_encoding_sort`), all `nothing` for an aesthetic the layer
+# does not map. An analysis draws rows it computed, so it rebuilds its
+# encodings from these instead of lowering the selector itself.
+_mapped(::Nothing) = (; field=nothing, label=nothing, sort=nothing)
+_mapped(sel) = (; field=_field_name(sel), label=_field_label(sel), sort=_encoding_sort(sel))
+_mapped(layer, key::Symbol) = _mapped(get(layer.named, key, nothing))
+_mapped(layer, i::Integer, default=nothing) = _mapped(get(layer.positional, i, default))
+
+# The nominal encoding of such a selector, titled only by a label that is not
+# the field's own name.
+function _nominal_enc(m)
+    enc = Dict{String,Any}("field" => m.field, "type" => "nominal")
+    m.label != m.field && (enc["title"] = m.label)
+    _set_sort!(enc, m.sort)
+end
 # And read one back: `"sort": null` is `_DataOrder()`, no `sort` is `nothing`.
 _encoded_sort(enc::AbstractDict) =
     haskey(enc, "sort") ? something(enc["sort"], _DataOrder()) : nothing

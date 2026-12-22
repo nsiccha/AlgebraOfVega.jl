@@ -243,7 +243,7 @@ function _ribbon_to_aog(summary_nt::NamedTuple, x_sym::Symbol, median_sym::Symbo
     show_line::Bool=true, color_kw=Dict{Symbol,Any}(), facet_kw=Dict{Symbol,Any}(),
     x_label::AbstractString=string(x_sym), y_label::AbstractString=string(median_sym),
     fixed_color=nothing)
-    opacities = length(band_syms) == 1 ? [0.4] : range(0.2, 0.6, length=length(band_syms))
+    opacities = _band_ramp(0.2, 0.6, length(band_syms); lone=0.4)
     # A fixed `visual(; color=…)` colours the bands and the median line; a colour
     # mapping wins, as on the Vega-Lite path (`_ribbon_to_vl`).
     fixed_kw = (isnothing(fixed_color) || !isempty(color_kw)) ? (;) :
@@ -267,23 +267,19 @@ function _ribbon_to_aog(summary_nt::NamedTuple, x_sym::Symbol, median_sym::Symbo
     result
 end
 
+# A ribbon layer's colour and facet mappings as the AoG layers of its summary
+# take them. `_extract_facet_info` says which facets are drawn.
 function _extract_aog_facet_color_kw(layer)
-    color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-    color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
+    color = _mapped(layer, :color)
     _, facet_fields = _extract_facet_info(layer)
     facet_kw = Dict{Symbol,Any}()
-    for ff in facet_fields
-        if haskey(layer.named, :col) && _field_name(layer.named[:col]) == ff
-            facet_kw[:col] = _labeled_aog_field(ff, _field_label(layer.named[:col]))
-        elseif haskey(layer.named, :row) && _field_name(layer.named[:row]) == ff
-            facet_kw[:row] = _labeled_aog_field(ff, _field_label(layer.named[:row]))
-        elseif haskey(layer.named, :layout) && _field_name(layer.named[:layout]) == ff
-            facet_kw[:layout] = _labeled_aog_field(ff, _field_label(layer.named[:layout]))
-        end
+    for key in (:col, :row, :layout)
+        m = _mapped(layer, key)
+        m.field in facet_fields && (facet_kw[key] = _labeled_aog_field(m.field, m.label))
     end
-    color_kw = isnothing(color_field) ? Dict{Symbol,Any}() :
-        Dict{Symbol,Any}(:color => _labeled_aog_field(color_field, color_label))
-    (; color_field, color_label, facet_fields, facet_kw, color_kw)
+    color_kw = isnothing(color.field) ? Dict{Symbol,Any}() :
+        Dict{Symbol,Any}(:color => _labeled_aog_field(color.field, color.label))
+    (; color_field=color.field, facet_fields, facet_kw, color_kw)
 end
 
 """
@@ -293,39 +289,30 @@ Convert a LineRibbonAnalysis layer to pure AoG Band + Lines layers.
 """
 function _lineribbon_to_aog(a::LineRibbonAnalysis, layer::Layer)
     table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "x"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "x"
-    y_field = length(layer.positional) >= 2 ? _field_name(layer.positional[2]) : "y"
-    y_label = length(layer.positional) >= 2 ? _field_label(layer.positional[2]) : "y"
-    group_field = haskey(layer.named, :group) ? _field_name(layer.named[:group]) : "draw"
+    x, y = _mapped(layer, 1, "x"), _mapped(layer, 2, "y")
+    group_field = something(_mapped(layer, :group).field, "draw")
     (; color_field, facet_fields, facet_kw, color_kw) = _extract_aog_facet_color_kw(layer)
 
     detail_strs = string.(a.detail_fields)
-    summary = compute_ribbon_summary(table, x_field, y_field, group_field, a.probs;
+    summary = compute_ribbon_summary(table, x.field, y.field, group_field, a.probs;
         color_field, facet_fields, detail_fields=detail_strs)
     summary_nt = _rows_to_columntable(summary)
 
-    sorted_probs = sort(a.probs, rev=true)
-    band_syms = Tuple{Symbol,Symbol}[(Symbol(_vl_prob_field("lo", p)), Symbol(_vl_prob_field("hi", p))) for p in sorted_probs]
-
-    _ribbon_to_aog(summary_nt, Symbol(x_field), Symbol("__median__"), band_syms;
-        show_line=a.show_line, color_kw, facet_kw, x_label, y_label,
+    _ribbon_to_aog(summary_nt, Symbol(x.field), Symbol("__median__"), [Symbol.(b) for b in _prob_bands(a.probs)];
+        show_line=a.show_line, color_kw, facet_kw, x_label=x.label, y_label=y.label,
         fixed_color=_analysis_fixed_color(layer, _ribbon_name(a); static=true))
 end
 
 function _precomputed_ribbon_to_aog(a::PrecomputedRibbonAnalysis, layer::Layer)
     table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "x"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "x"
-    median_col = _field_name(layer.positional[2])
-    y_label = _field_label(layer.positional[2])
+    x, y = _mapped(layer, 1, "x"), _mapped(layer, 2)
     (; facet_kw, color_kw) = _extract_aog_facet_color_kw(layer)
 
     summary_nt = Tables.columntable(table)
     band_syms = Tuple{Symbol,Symbol}[(first(b), last(b)) for b in a.bands]
 
-    _ribbon_to_aog(summary_nt, Symbol(x_field), Symbol(median_col), band_syms;
-        show_line=a.show_line, color_kw, facet_kw, x_label, y_label,
+    _ribbon_to_aog(summary_nt, Symbol(x.field), Symbol(y.field), band_syms;
+        show_line=a.show_line, color_kw, facet_kw, x_label=x.label, y_label=y.label,
         fixed_color=_analysis_fixed_color(layer, _ribbon_name(a); static=true))
 end
 

@@ -1120,7 +1120,7 @@ function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
 
                 # Use VL quantile transforms for intervals within facet
                 sorted_probs = sort(probs, rev=true)
-                styles = _interval_styles(analysis, sorted_probs)
+                styles = _interval_styles(analysis, length(sorted_probs))
 
                 for (i, prob) in enumerate(sorted_probs)
                     lo_p = (1 - prob) / 2
