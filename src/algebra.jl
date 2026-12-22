@@ -246,6 +246,9 @@ Visual(plottype::Type{<:Plot} = Plot{:plot}; kwargs...) = Visual(plottype, Named
 
 Create a [`Layer`](@ref) that draws with `plottype` (`Scatter`, `Lines`, `Band`,
 …; see [`AlgebraOfVega.PlotTypes`](@ref)) and the given visual attributes.
+`label="Observed"` gives the layer a legend entry. `legend=(; markersize=15)`
+changes the layer's symbol in the legend but not its marks, and
+`legend=(; visible=false)` leaves the layer out of the legend.
 """
 visual(plottype::Type{<:Plot} = Plot{:plot}; kwargs...) = transformation(Visual(plottype; kwargs...))
 

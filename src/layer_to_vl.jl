@@ -689,6 +689,39 @@ function _apply_layer_labels!(units::AbstractVector, layers::AbstractVector)
         foreach(u -> u isa AbstractDict && (u["_aov_label"] = label), us)
     end
 end
+# `visual(...; legend=(; markersize=12))`, AoG's overrides for the symbols the layer
+# contributes to the legends, a `label` entry's or a mapped scale's: a small point is
+# then easy to find in the legend. `visible=false` leaves the layer out of them. Each
+# unit is tagged `_aov_legend`, the overrides under AoG's names with Vega-Lite's
+# values, which `_apply_label_legends!` and `_apply_legend_swatches!` read
+# (src/to_vegalite.jl). An attribute no symbol takes here is reported.
+const _LEGEND_OVERRIDES = (:markersize, :linewidth, :strokewidth, :linestyle, :color, :strokecolor, :alpha, :visible)
+_layer_legend(layer) = (vis = extract_visual(layer);
+    isnothing(vis) ? nothing : _legend_overrides(get(vis.attributes, :legend, nothing)))
+_legend_overrides(::Nothing) = nothing
+_legend_overrides(x) = throw(ArgumentError(
+    "AlgebraOfVega: `visual(...; legend=…)` takes the attributes of the layer's legend symbols, " *
+    "such as `legend=(; markersize=12)`; got $(repr(x))."))
+function _legend_overrides(legend::Union{NamedTuple,AbstractDict})
+    set, ignored = Dict{String,Any}(), Symbol[]
+    for (key, v) in pairs(legend)
+        k = Symbol(key)
+        # `:ink` and `:background` follow the page through a mark's style, which a legend symbol has not.
+        token = k in (:color, :strokecolor) && v in (:ink, :background)
+        k in _LEGEND_OVERRIDES && !token || (push!(ignored, k); continue)
+        set[string(k)] = k === :markersize && v isa Real ? _markersize_to_vl_size(v) :
+            k === :linestyle ? something(_linestyle_to_strokedash(v), [1, 0]) :
+            k in (:color, :strokecolor) ? _color_to_css(v) : v
+    end
+    isempty(ignored) || @warn "AlgebraOfVega: `visual(...; legend=…)` sets $(join(("`$k=$(repr(legend[k]))`" for k in ignored), ", ")), which no legend symbol takes in vdraw and vsave; it takes $(join(("`$k`" for k in _LEGEND_OVERRIDES), ", ")), with fixed colours." _id=(:aov_legend_overrides, Tuple(ignored)) maxlog=1
+    isempty(set) ? nothing : set
+end
+function _apply_layer_legends!(units::AbstractVector, layers::AbstractVector)
+    for (us, layer) in zip(units, layers)
+        set = _layer_legend(layer)
+        isnothing(set) || foreach(u -> _foreach_mark_unit(d -> (d["_aov_legend"] = set), u), us)
+    end
+end
 # `visual(...; clip=true)` cuts every mark the layer draws at the frame,
 # analyses included: an interval's rules and median point, a ribbon's bands and
 # line, a density's area. A plain layer's mark already carries it
@@ -714,7 +747,7 @@ _mark_with_clip(mark::AbstractDict, clip) = get(mark, "clip", nothing) == clip ?
     merge(Dict{String,Any}(string(k) => v for (k, v) in pairs(mark)), Dict{String,Any}("clip" => clip))
 _mark_with_clip(mark, clip) = mark
 # The `visual(...)` attributes that apply to every mark a layer draws, analyses
-# included, rather than to one mark property: `inspectable`, `label` and `clip`.
+# included, rather than to one mark property: `inspectable`, `label`, `legend` and `clip`.
 # A summand's per-layer options (`VegaSpec.layer_options`, `_LAYER_OPTIONS`) on
 # every unit its layers drew. `config(data_export=false)` styles each mark
 # `aov-context` (`_AOV_CONTEXT`), and the runtime's export rule counts no such
@@ -737,6 +770,7 @@ _mark_context!(x) = _map_marks!(m -> _mark_with_style(m, _AOV_CONTEXT), x)
 function _apply_layer_visuals!(units::AbstractVector, layers::AbstractVector)
     _apply_layer_passive!(units, layers)
     _apply_layer_labels!(units, layers)
+    _apply_layer_legends!(units, layers)
     _apply_layer_clip!(units, layers)
     _apply_layer_text_position!(units, layers)
     # Not an attribute: a plain Rangebars/Errorbars/Band layer's units are its

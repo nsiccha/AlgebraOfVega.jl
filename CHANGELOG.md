@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.189
+
+- **A legend symbol can look different from its marks.** As in
+  AlgebraOfGraphics, `visual(Scatter; markersize=5, legend=(; markersize=15))`
+  draws small points with a large symbol in the legend. It works for a
+  `label=` entry and for a mapped color, marker or line style, and takes
+  `markersize`, `linewidth`, `strokewidth`, `linestyle`, `color`,
+  `strokecolor` and `alpha`. `legend=(; visible=false)` leaves the layer out
+  of the legend. Before, `vdraw` and `vsave` ignored `legend` with a warning.
+- **A legend above or below the plot starts at the figure's left edge**, in line
+  with the y labels or a level y title. It started at the plot's left edge,
+  indented by the width of the y labels. Its height and the figure's size are
+  unchanged. A legend layout that sets `frame` or `anchor` keeps its place;
+  `config(config=(; legend=(; layout=(; top=(; frame="group")))))` starts a
+  legend above the plot at the plot's edge again.
+
 ## 0.2.188
 
 - When Back or Forward restores a plot's input controls, the plot and its

@@ -86,6 +86,40 @@ the same title to share a legend, for example
 give the two scales separate legends. Scale labels on legends require
 AlgebraOfVega 0.2.161 or later.
 
+## Legend symbols and position
+
+A small point or a faint line can be hard to find in the legend. The `legend`
+attribute of `visual` changes the symbol without changing the marks, as in
+AlgebraOfGraphics. Here the point is small in the plot and large in the legend:
+
+```@example scales
+curve = (; x=collect(0.0:0.1:6), y=exp.(-(collect(0.0:0.1:6) .- 2.5) .^ 2 ./ 2))
+axes = mapping(:x => "Value", :y => "Density")
+prior = data(curve) * axes * visual(Lines; color=:gray, linewidth=2, label="Prior")
+chosen = data((; x=[2.5], y=[1.0])) * axes *
+    visual(Scatter; markersize=7, label="Chosen setting", legend=(; markersize=14))
+key = (prior + chosen) * config(height=180,
+    config=(; legend=(; orient="top")))
+vdraw(key);
+DocsPlots.figure(key, "legend-symbols"; caption="The point is 5 pixels across in the plot and 10 in the legend, which starts at the figure's left edge.") # hide
+```
+
+`legend` applies to the entry of a `label` and to the legends of mapped colors,
+markers and line styles. It takes `markersize`, `linewidth`, `strokewidth`,
+`linestyle`, `color`, `strokecolor` and `alpha`. Each symbol uses the ones its
+mark has: a line has no `markersize`. `legend=(; visible=false)` leaves a layer
+out of the legend.
+
+In the browser and in `vsave` files an entry has one symbol. When several layers
+share an entry, the layer that sets `legend` draws it. `sdraw` draws one symbol
+for each layer. This requires AlgebraOfVega 0.2.189 or later.
+
+The example also moves the legend above the plot with `orient="top"`;
+`orient="bottom"` puts it below. Either starts at the figure's left edge, in line
+with the y labels or a level y title. To start it at the plot's left edge instead,
+set `layout=(; top=(; frame="group"))` beside `orient`, or `bottom` for a legend
+below the plot.
+
 ## Appearance
 
 The browser runtime follows the page's foreground color for axes and text. With dark text it deepens the default orange and red so small groups stand out on white. With light text it brightens the first blue. Bars and legend symbols use the same colors.
