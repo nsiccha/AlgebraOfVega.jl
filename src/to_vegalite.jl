@@ -4302,6 +4302,31 @@ function _zoom_owner(layers::AbstractVector, channels)
     best
 end
 
+# The channels a view's zoom takes: each of x and y that the view, or the first of
+# its layers to do so, draws as a quantity. An aggregate (a count, a mean) is
+# left out: Vega-Lite cannot project a selection on one.
+_zoom_channels(view::Dict) = filter(["x", "y"]) do ch
+    own = _as_dict(get(view, "encoding", nothing))
+    encs = !isnothing(own) && haskey(own, ch) ? Any[own] :
+        Any[get(l, "encoding", nothing) for l in something(_as_vec(get(view, "layer", nothing)), Any[])]
+    defs = (_as_dict(get(e, ch, nothing)) for e in encs if e isa AbstractDict)
+    def = Iterators.peel(Iterators.filter(d -> !isnothing(d) && get(d, "type", nothing) == "quantitative", defs))
+    !isnothing(def) && !_vl_agg(first(def))
+end
+
+# Gives a view (a figure, or a facet's cell) its zoom and pan. A layered view's
+# goes on one of its layers (`_zoom_owner`): on the view, Vega-Lite would repeat
+# the selection's signals per layer and fail.
+function _add_auto_zoom!(view::Dict)
+    channels = _zoom_channels(view)
+    layers = something(_as_vec(get(view, "layer", nothing)), Any[])
+    owner = isempty(channels) ? nothing : isempty(layers) ? (view, channels) : _zoom_owner(layers, channels)
+    isnothing(owner) && return
+    unit, chs = owner
+    push!(get!(unit, "params", Dict{String,Any}[]), _auto_zoom_param(chs))
+    _keep_own_clips!(view)
+end
+
 # Vega-Lite's default wheel! consumes even a sideways swipe and sets a zoom
 # extent at factor 1. Filter before consumption so the browser can scroll the
 # frame. A trackpad pinch arrives as a Ctrl-wheel and always belongs to zoom.
@@ -4427,118 +4452,25 @@ function add_auto_interactivity!(spec::Dict{String,Any})
     # consumer that edits the lowered Dict passes it on) already carries its
     # zoom in a sublayer: a second one would sit beside it in the same unit.
     _has_auto_zoom(spec) && return spec
-    # Don't add interactivity if user already defined params (via config)
-    has_user_params = haskey(spec, "params")
-
-    # For faceted specs, add zoom/pan inside "spec" (per-cell), not at facet level
-    if haskey(spec, "facet")
-        inner = get(spec, "spec", nothing)
-        if !isnothing(inner) && !haskey(inner, "params")
-            # Find quantitative axes in inner sublayers
-            inner_layers = get(inner, "layer", nothing)
-            inner_enc = get(inner, "encoding", nothing)
-            zoom_ch = String[]
-            for ch in ("x", "y")
-                is_quant = false
-                if !isnothing(inner_enc) && haskey(inner_enc, ch)
-                    is_quant = get(inner_enc[ch], "type", "") == "quantitative"
-                elseif !isnothing(inner_layers)
-                    for sl in inner_layers
-                        sl_enc = get(sl, "encoding", nothing)
-                        isnothing(sl_enc) && continue
-                        if haskey(sl_enc, ch) && get(sl_enc[ch], "type", "") == "quantitative"
-                            is_quant = true
-                            break
-                        end
-                    end
-                end
-                is_quant && push!(zoom_ch, ch)
-            end
-            owner = isempty(zoom_ch) ? nothing :
-                !isnothing(inner_layers) && !isempty(inner_layers) ? _zoom_owner(inner_layers, zoom_ch) :
-                _unit_is_composite(inner) ? nothing : (inner, zoom_ch)
-            if !isnothing(owner)
-                unit, chs = owner
-                push!(get!(unit, "params", Dict{String,Any}[]), _auto_zoom_param(chs))
-                _keep_own_clips!(inner)
-            end
-        end
-        return spec
-    end
-
-    has_user_params && return spec
-
-    # Find the encoding — may be top-level or in sublayers
-    enc = get(spec, "encoding", nothing)
-    sublayers = get(spec, "layer", nothing)
-    mark = get(spec, "mark", nothing)
-    mark_type = _mark_type(mark)
-
-    # A figure that is one composite mark (boxplot, errorbar, errorband) has no
-    # unit that can hold a selection. In a layered figure the zoom goes on
-    # another layer (`_zoom_owner`).
-    _unit_is_composite(spec) && return spec
-
-    # Check for aggregate encodings (count, mean, etc.) — zoom can't project on those
-    function _has_aggregate(enc_dict, ch)
-        isnothing(enc_dict) && return false
-        d = _as_dict(get(enc_dict, ch, nothing))
-        !isnothing(d) && haskey(d, "aggregate")
-    end
-
-    params = Dict{String,Any}[]
-
-    # Zoom (scroll) + pan (drag) — only on quantitative non-aggregate axes
-    zoom_encodings = String[]
-    for ch in ("x", "y")
-        is_quant = false
-        has_agg = false
-        if !isnothing(enc) && haskey(enc, ch)
-            is_quant = get(enc[ch], "type", "") == "quantitative"
-            has_agg = _has_aggregate(enc, ch)
-        elseif !isnothing(sublayers)
-            for sl in sublayers
-                sl_enc = get(sl, "encoding", nothing)
-                isnothing(sl_enc) && continue
-                if haskey(sl_enc, ch) && get(sl_enc[ch], "type", "") == "quantitative"
-                    is_quant = true
-                    has_agg = _has_aggregate(sl_enc, ch)
-                    break
-                end
-            end
-        end
-        is_quant && !has_agg && push!(zoom_encodings, ch)
-    end
-    if !isempty(zoom_encodings)
-        if !isnothing(sublayers) && !isempty(sublayers)
-            # For layered specs, put bind:scales on one sublayer to avoid
-            # VL duplicate signal error (grid_tuple created per view in layer array)
-            owner = _zoom_owner(sublayers, zoom_encodings)
-            if !isnothing(owner)
-                unit, chs = owner
-                push!(get!(unit, "params", Dict{String,Any}[]), _auto_zoom_param(chs))
-                _keep_own_clips!(spec)
-            end
-        else
-            push!(params, _auto_zoom_param(zoom_encodings))
-            _keep_own_clips!(spec)
-        end
-    end
+    # A facet zooms per cell, whatever parameters the figure itself has.
+    faceted = haskey(spec, "facet")
+    view = faceted ? _as_dict(get(spec, "spec", nothing)) : spec
+    # No interactivity beside parameters the user defined (via config), nor on a
+    # figure that is one composite mark (boxplot, errorbar, errorband), which has
+    # no unit that can hold a selection.
+    (isnothing(view) || haskey(view, "params") || _unit_is_composite(view)) && return spec
+    _add_auto_zoom!(view)
 
     # Nearest-point tooltip for point marks only.
     # VL doesn't support "nearest" for line or area marks. Its Voronoi overlay
     # would answer the pointer for a layer that lets it through.
-    if mark_type == "point" && !_is_passive_mark(mark) && !isnothing(enc) && haskey(enc, "tooltip")
-        push!(params, Dict{String,Any}(
+    mark, enc = get(view, "mark", nothing), get(view, "encoding", nothing)
+    if !faceted && _mark_type(mark) == "point" && !_is_passive_mark(mark) && !isnothing(enc) && haskey(enc, "tooltip")
+        push!(get!(spec, "params", Dict{String,Any}[]), Dict{String,Any}(
             "name" => "hover_nearest",
             "select" => Dict{String,Any}("type" => "point", "on" => "pointerover", "nearest" => true),
         ))
     end
-
-    if !isempty(params)
-        spec["params"] = params
-    end
-
     spec
 end
 
