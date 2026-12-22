@@ -55,12 +55,11 @@ jobs:
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
       - name: Install unregistered dependencies
         run: |
-          # Clone the unregistered deps OUTSIDE the checkout. TestItemRunner's
-          # `@run_package_tests` scans the project root recursively, so deps
-          # cloned as subdirs of the checkout would drag their OWN test suites
-          # into this run (204 spurious errors from tests whose deps we don't
-          # have). $RUNNER_TEMP is outside $GITHUB_WORKSPACE, so it is not
-          # scanned.
+          # Clone the unregistered deps OUTSIDE the checkout. TestItemRunner
+          # scans the project root recursively, so deps cloned as subdirs of the
+          # checkout would drag their OWN test suites into this run (204 spurious
+          # errors from tests whose deps we don't have). $RUNNER_TEMP is outside
+          # $GITHUB_WORKSPACE, so it is not scanned.
           DEPS="$RUNNER_TEMP/aov-ci-deps"
           mkdir -p "$DEPS"
           # Public maintained lines; resolve the unregistered closure together.
@@ -71,9 +70,9 @@ jobs:
           # Current PrecompileTools with the reviewed Julia 1.10 compiler adapter.
           git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
           git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
-          # Released exact-item selection API (0.1.1); Julia 1.10 ignores [sources].
+          # Released test command line (0.1.2); Julia 1.10 ignores [sources].
           git clone https://github.com/nsiccha/SelectiveTests.jl.git "$DEPS/SelectiveTests.jl"
-          git -C "$DEPS/SelectiveTests.jl" checkout --detach 0ab7f733778dc2f0158d4208c1b72581c1eb6ec5
+          git -C "$DEPS/SelectiveTests.jl" checkout --detach aee4dfba34623188dc7bb35d0e5fbac83edeaabc
           julia --project -e '
             # Julia 1.11+ (setup-julia "1"/"pre") rejects `Pkg.develop(path=...)`
             # for a package the active project already sources by url/rev
