@@ -82,12 +82,13 @@ end
     vl = to_vegalite(data(panels) * mapping(:v; y=:g, col=:p) * pointinterval() * visual(; markersize=3))
     @test haskey(vl, "facet") && median_point(vl)["mark"]["size"] == 4.5
 
-    # The ridgeline figure (density with y=, plus a pointinterval) draws its own
-    # median point; markersize reaches it too.
+    # Over a ridgeline (density with y=) the interval is the same drawing: its
+    # median point has the same size, and markersize reaches it.
     ridge = data(draws) * mapping(:v; y=:g) * (density() + pointinterval() * visual(; markersize=3))
     @test median_point(to_vegalite(ridge))["mark"]["size"] == 4.5
     ridge = data(draws) * mapping(:v; y=:g) * (density() + pointinterval())
-    @test median_point(to_vegalite(ridge))["mark"]["size"] == 60
+    @test median_point(to_vegalite(ridge))["mark"] ==
+        median_point(to_vegalite(data(draws) * mapping(:v; y=:g) * pointinterval()))["mark"]
 end
 
 @testitem "interval markersize must be one positive number" setup=[AoVIntervalPointSizeFixtures] tags=[:regression, :translation] begin

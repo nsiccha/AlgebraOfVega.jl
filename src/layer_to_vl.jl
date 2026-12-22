@@ -766,9 +766,9 @@ end
 function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         layer_transforms::AbstractVector=Any[], layer_options::AbstractVector=Any[])
     layers = _resolve_column_selectors(layers)
-    # Check if any layer is faceted density (density with y group) — needs special handling
-    has_faceted_density = false
-    facet_field = nothing
+    i = findfirst(l -> !isnothing(_ridgeline_level(l)), layers.layers)
+    isnothing(i) || return _ridgeline_to_vl(layers, _ridgeline_level(layers.layers[i]);
+        layer_encodings, layer_transforms, layer_options)
     shared_table = nothing
     shared_data = nothing
 
@@ -779,16 +779,6 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
             shared_data = data_to_vl(table)
             shared_table = table
         end
-        dens = extract_transformation(l, DensityAnalysis)
-        if !isnothing(dens) && haskey(l.named, :y)
-            has_faceted_density = true
-            facet_field = string(l.named[:y])
-        end
-    end
-
-    if has_faceted_density && !isnothing(facet_field)
-        return _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
-            layer_encodings, layer_transforms, layer_options)
     end
 
     # Check if any layer is an analysis type (produces own summarized data)
@@ -1066,133 +1056,72 @@ function _harmonize_axis_types!(layer_specs::Vector{Dict{String,Any}})
     layer_specs
 end
 
-function _faceted_layers_to_vl(layers, facet_field, shared_table, shared_data;
-        layer_encodings::AbstractVector=Any[], layer_transforms::AbstractVector=Any[],
-        layer_options::AbstractVector=Any[])
-    # For density + pointinterval combos: facet by group field, inner spec has layers
-    inner_layers = Dict{String,Any}[]
-    units = Vector{Dict{String,Any}}[]
+# --- Ridgelines ---
 
-    # Check if we have visual layers alongside density (raincloud-style) — need range scaling
-    has_visual_layers = any(l -> begin
-        isnothing(extract_transformation(l, DensityAnalysis)) && isnothing(extract_transformation(l, TidybayesAnalysis)) && !isnothing(_resolved_visual(l))
-    end, layers.layers)
+# `density()` with `y=` is a ridgeline: one panel per level of `y`, stacked, each
+# with its own curve. So every layer is lowered as in any faceted figure, with
+# that mapping moved from the y axis to the facet (`_ridgeline_layer`; `sdraw`
+# does the same through `row=`), and only the panels' look is added here.
 
-    for layer in layers.layers
-        n_before = length(inner_layers)
-        dens = extract_transformation(layer, DensityAnalysis)
-        if !isnothing(dens)
-            # Density sublayer (unfaceted version)
-            x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
-            x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "value"
-            vis = extract_visual(layer)
-            opacity = 0.4
-            if !isnothing(vis) && haskey(vis.attributes, :opacity)
-                opacity = vis.attributes[:opacity]
-            end
-            y_enc = Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing)
-            if has_visual_layers
-                y_enc["scale"] = Dict{String,Any}("range" => [0, 40])
-            end
-            push!(inner_layers, Dict{String,Any}(
-                "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
-                "transform" => [Dict{String,Any}("density" => x_field, "as" => ["val", "dens"])],
-                "encoding" => Dict{String,Any}(
-                    "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x_label),
-                    "y" => y_enc,
-                ),
-            ))
-        else
-            analysis = extract_transformation(layer, TidybayesAnalysis)
-            if !isnothing(analysis)
-                # Compute interval summary per-group using VL transforms instead
-                x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
-                probs = _analysis_probs(analysis)
-                point_sym = hasproperty(analysis, :point) ? analysis.point : :median
+# The `y=` selector a layer's `density()` draws its ridgeline over, or `nothing`.
+_ridgeline_level(l::Layer) =
+    isnothing(extract_transformation(l, DensityAnalysis)) ? nothing : get(l.named, :y, nothing)
 
-                # Use VL quantile transforms for intervals within facet
-                sorted_probs = sort(probs, rev=true)
-                styles = _interval_styles(analysis, length(sorted_probs))
+# A layer as the panels of the ridgeline over `level` draw it: `y=` becomes the
+# facet `channel`. The ridgeline takes the figure's one facet operator and
+# Vega-Lite cannot nest two, so a `col=`/`row=`/`layout=` beside it is dropped,
+# with a warning.
+function _ridgeline_layer(l::Layer, level, channel::Symbol)
+    dropped = [k for k in (:col, :row, :layout) if haskey(l.named, k)]
+    isempty(dropped) || @warn "AlgebraOfVega: density() ignores $(join(("`$k=`" for k in dropped), ", ")) when `y=$(_field_name(level))` is given — `y=` already claims the facet operator (one panel per level) and Vega-Lite cannot nest two. Drop `y=` to facet by the other channel instead." maxlog=1
+    at_level(k, sel) = k === :y && _field_name(sel) == _field_name(level)
+    named = [(at_level(k, sel) ? channel : k) => sel for (k, sel) in pairs(l.named) if !(k in dropped)]
+    Layer(l.transformation, l.data, l.positional, mapping(; named...).named)
+end
 
-                for (i, prob) in enumerate(sorted_probs)
-                    lo_p = (1 - prob) / 2
-                    hi_p = 1 - lo_p
-                    enc = Dict{String,Any}(
-                        "x" => Dict{String,Any}("aggregate" => "min", "field" => "val", "type" => "quantitative"),
-                        "x2" => Dict{String,Any}("aggregate" => "max", "field" => "val"),
-                    )
-                    style = styles[i]
-                    _apply_opacity!(enc, style.opacity)
-                    mark = Dict{String,Any}("type" => "rule", "strokeWidth" => style.stroke_width)
-                    push!(inner_layers, Dict{String,Any}(
-                        "mark" => mark,
-                        "transform" => [
-                            Dict{String,Any}("quantile" => x_field, "probs" => [lo_p, hi_p], "as" => ["prob", "val"]),
-                            Dict{String,Any}("fold" => ["val"]),
-                        ],
-                        "encoding" => enc,
-                    ))
-                end
-
-                # Median point, sized by `visual(; markersize)` as in the plain emitters
-                point_mark = Dict{String,Any}("type" => "point", "filled" => true, "size" => 60, "color" => "white", "stroke" => "#333", "strokeWidth" => 1.5)
-                if analysis isa Union{PointIntervalAnalysis,GradientIntervalAnalysis}
-                    name = analysis isa GradientIntervalAnalysis ? "gradient_interval()" : "pointinterval()"
-                    merge!(point_mark, Dict{String,Any}(string(k) => v for (k, v) in pairs(_interval_point_size(layer, name, 60))))
-                end
-                push!(inner_layers, Dict{String,Any}(
-                    "mark" => point_mark,
-                    "transform" => [Dict{String,Any}("quantile" => x_field, "probs" => [0.5], "as" => ["prob", "val"])],
-                    "encoding" => Dict{String,Any}(
-                        "x" => Dict{String,Any}("field" => "val", "type" => "quantitative"),
-                    ),
-                ))
-            else
-                # Standard layer (e.g. visual(Scatter, BoxPlot)) inside facet
-                # Strip the facet field from encoding — it's handled by facet, not y axis
-                x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
-                vis = _resolved_visual(layer)
-                if !isnothing(vis)
-                    mark = _visual_mark(vis)
-
-                    enc = Dict{String,Any}(
-                        "x" => Dict{String,Any}("field" => x_field, "type" => "quantitative"),
-                    )
-
-                    if vis.plottype <: Scatter
-                        # Add jitter for scatter inside facet (like original raincloud)
-                        push!(inner_layers, Dict{String,Any}(
-                            "mark" => mark,
-                            "transform" => [Dict{String,Any}("calculate" => "-random() * 15 - 2", "as" => "jitter")],
-                            "encoding" => merge(enc, Dict{String,Any}(
-                                "y" => Dict{String,Any}("field" => "jitter", "type" => "quantitative",
-                                                         "axis" => nothing, "scale" => Dict{String,Any}("range" => [0, 40])),
-                            )),
-                        ))
-                    else
-                        push!(inner_layers, Dict{String,Any}("mark" => mark, "encoding" => enc))
-                    end
-                end
-            end
-        end
-        push!(units, inner_layers[n_before+1:end])
-    end
-    foreach(_literal_fields!, inner_layers)
-    _apply_layer_encodings!(units, layer_encodings)
-    _apply_layer_transforms!(units, layer_transforms)
-    _apply_layer_visuals!(units, layers.layers)
-    _apply_layer_options!(units, layer_options)
-
-    spec = Dict{String,Any}(
-        "\$schema" => VL_SCHEMA,
-        "data" => shared_data,
-        "facet" => Dict{String,Any}("field" => _vl_field(facet_field), "type" => "nominal",
-                                     "header" => Dict{String,Any}("title" => nothing, "labelFontSize" => 14)),
-        "columns" => 1,
-        "spec" => Dict{String,Any}(
-            "width" => 500, "height" => (has_visual_layers ? 70 : 60),
-            "layer" => inner_layers,
-        ),
-    )
+# The facet of a lowered ridgeline drawn as its stacked panels, `height` px each.
+function _ridgeline_panels!(spec::Dict, height)
+    facet, inner = spec["facet"], spec["spec"]
+    delete!(facet, "title")
+    facet["header"] = Dict{String,Any}("title" => nothing, "labelFontSize" => 14)
+    spec["columns"] = 1
+    spec["spec"] = Dict{String,Any}("width" => 500, "height" => height, "layer" => get(inner, "layer", [inner]))
     spec
+end
+
+# Plain marks beside the curves (a raincloud): the points lie jittered in a strip
+# under the curve, on the y range both share. These are overrides of the layer's
+# own encoding, under any the caller gives it.
+const _RAIN_RANGE = [0, 40]
+const _RAIN_JITTER = "jitter"
+function _rain_look(l::Layer)
+    y = isnothing(extract_transformation(l, DensityAnalysis)) ? nothing : Dict{String,Any}()
+    transform = Any[]
+    if isnothing(_layer_handler(l)) && _plain_visual(extract_visual(l)).plottype <: Scatter && !haskey(l.named, :y)
+        y = Dict{String,Any}("field" => _RAIN_JITTER, "type" => "quantitative", "axis" => nothing)
+        push!(transform, Dict{String,Any}("calculate" => "-random() * 15 - 2", "as" => _RAIN_JITTER))
+    end
+    isnothing(y) && return nothing, transform
+    y["scale"] = Dict{String,Any}("range" => copy(_RAIN_RANGE))
+    Dict{String,Any}("y" => y), transform
+end
+
+function _ridgeline_to_vl(layers::Layers, level; layer_encodings::AbstractVector,
+        layer_transforms::AbstractVector, layer_options::AbstractVector)
+    foreach(l -> isnothing(_ridgeline_level(l)) || _refuse_ridgeline_by_url(l), layers.layers)
+    panels = Layer[_ridgeline_layer(l, level, :layout) for l in layers.layers]
+    rain = any(l -> !is_pregrouped(l) && isnothing(_layer_handler(l)), panels)
+    if rain
+        looks = map(_rain_look, panels)
+        given(v, i) = isempty(v) ? nothing : v[i]
+        layer_encodings = Any[
+            isnothing(look) ? given(layer_encodings, i) :
+                _deep_merge_dict!(look, _owned_copy(something(given(layer_encodings, i), Dict{String,Any}())))
+            for (i, (look, _)) in enumerate(looks)]
+        layer_transforms = Any[
+            isempty(jitter) ? given(layer_transforms, i) : Any[something(given(layer_transforms, i), ())..., jitter...]
+            for (i, (_, jitter)) in enumerate(looks)]
+    end
+    spec = layers_to_vl(Layers(panels); layer_encodings, layer_transforms, layer_options)
+    _ridgeline_panels!(spec, rain ? 70 : 60)
 end

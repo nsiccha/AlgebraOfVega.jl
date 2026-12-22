@@ -568,10 +568,8 @@ _is_ridgeline(l::Layer) = haskey(l.named, :y) && !isnothing(extract_transformati
 
 function _ridgeline_rows(l::Layer)
     _is_ridgeline(l) || return l
-    _warn_ridgeline_facets(l)
-    named = [(k === :y ? :row : k) => v for (k, v) in pairs(l.named) if !(k in (:col, :row, :layout))]
-    m = AlgebraOfVega.mapping(l.positional...; named...)
-    Layer(_per_group_extent(l.transformation), l.data, m.positional, m.named)
+    rows = _ridgeline_layer(l, _ridgeline_level(l), :row)
+    Layer(_per_group_extent(rows.transformation), rows.data, rows.positional, rows.named)
 end
 
 _per_group_extent(a::DensityAnalysis) = a.datalimits isa Automatic ?
@@ -610,7 +608,7 @@ _without_text_position(v::Visual) = haskey(v.attributes, :text_position) ?
 function _to_aog_drawable(layers::Layers)
     converted = map(_convert_single_layer, layers.layers)
     # Beside a ridgeline, Vega-Lite draws the other marks inside each level's panel
-    # (`_faceted_layers_to_vl`: jittered points, a box plot along x — a raincloud).
+    # (`_ridgeline_to_vl`: jittered points, a box plot along x — a raincloud).
     any(_is_ridgeline, layers.layers) && !all(l -> !isnothing(extract_transformation(l, DensityAnalysis)), layers.layers) &&
         throw(ArgumentError("sdraw does not support a ridgeline `density()` (`y=`) layered with other marks " *
             "(a raincloud): Vega-Lite draws them inside each level's panel, which has no Makie analogue in " *

@@ -383,9 +383,6 @@ _resolved_interval_value(::Nothing) = nothing
 _resolved_interval_value(::Automatic) = nothing
 _resolved_interval_value(x) = x
 
-_analysis_probs(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis,DotIntervalAnalysis}) = a.probs
-_analysis_probs(_) = _DEFAULT_PROBS
-
 # One style per interval band, widest first. A gradient ramps the opacity of
 # wide rules; the others ramp the rules' stroke width.
 _interval_styles(::GradientIntervalAnalysis, n) =

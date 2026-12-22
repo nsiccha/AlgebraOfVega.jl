@@ -889,21 +889,17 @@ makes it correct everywhere else.
 """
 _unstack_area!(encoding::Dict{String,Any}) = (encoding["y"]["stack"] = nothing; encoding)
 
-# Ridgeline: `y=` on `density()` already claims the facet operator (one panel per
-# level). Vega-Lite cannot nest two facet operators, so a sibling col=/row=/layout=
-# has nowhere to go; say so instead of dropping it silently. The static path
-# (`_ridgeline_rows`) draws the same panels and drops the same facets.
-function _warn_ridgeline_facets(layer::Layer)
-    dropped = [k for k in (:col, :row, :layout) if haskey(layer.named, k)]
-    isempty(dropped) && return nothing
-    @warn "AlgebraOfVega: density() ignores $(join(("`$k=`" for k in dropped), ", ")) when `y=$(_field_name(layer.named[:y]))` is given — `y=` already claims the facet operator (one panel per level) and Vega-Lite cannot nest two. Drop `y=` to facet by the other channel instead." maxlog=1
-end
+_refuse_ridgeline_by_url(layer) =
+    _refuse_by_url(extract_data(layer), "density() with `y=` computes its curves in Julia")
 
 function density_to_vl(layer::Layer; is_sublayer=false)
+    level = _ridgeline_level(layer)
+    if !isnothing(level)
+        _refuse_ridgeline_by_url(layer)
+        return _ridgeline_panels!(density_to_vl(_ridgeline_layer(layer, level, :layout); is_sublayer), 60)
+    end
     table = extract_data(layer)
-    x_field = length(layer.positional) >= 1 ? _field_name(layer.positional[1]) : "value"
-    x_label = length(layer.positional) >= 1 ? _field_label(layer.positional[1]) : "value"
-    y_field = haskey(layer.named, :y) ? _field_name(layer.named[:y]) : nothing
+    x, color = _mapped(layer, 1, "value"), _mapped(layer, :color)
 
     # `col=`/`row=`/`layout=` — the same facet operator every other analysis uses.
     # Leaving these unread emitted a FLAT spec with a groupby-less density
@@ -920,105 +916,52 @@ function density_to_vl(layer::Layer; is_sublayer=false)
         end
     end
 
-    if !isnothing(y_field)
-        _warn_ridgeline_facets(layer)
-        # Julia-side KDE, one curve per ridgeline level. The VL `density` transform
-        # this replaces was NOT merely coarse here — it was wrong: with a single
-        # inner sublayer Vega-Lite hoists the transform above the facet split, and
-        # since it also drops every field not in `groupby`, the level field was gone
-        # by the time the facet wanted to partition on it. Measured (headless Vega,
-        # two levels): ONE panel, carrying one KDE pooled over both levels. The
-        # halfeye/raincloud gallery entries escape this only because
-        # `_faceted_layers_to_vl` gives them several inner sublayers, which forces
-        # Vega-Lite to scope the transform per panel instead.
-        dens_layer = Dict{String,Any}(
-            "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
-            "encoding" => Dict{String,Any}(
-                "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x_label),
-                "y" => Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing),
-            ),
-        )
-        _unstack_area!(dens_layer["encoding"])
-        if isnothing(table)
-            # No data to preaggregate from — leave the transform in so the spec is
-            # still a valid density against whatever data is supplied downstream.
-            dens_layer["transform"] = [Dict{String,Any}("density" => x_field, "as" => ["val", "dens"])]
-            outer_data = nothing
-        else
-            _refuse_by_url(table, "density() with `y=` computes its curves in Julia")
-            outer_data = Dict{String,Any}("values" =>
-                compute_density_summary(table, x_field; group_fields=[y_field]))
-        end
-        spec = Dict{String,Any}(
-            "facet" => Dict{String,Any}("field" => y_field, "type" => "nominal",
-                                         "header" => Dict{String,Any}("title" => nothing, "labelFontSize" => 14)),
-            "columns" => 1,
-            "spec" => Dict{String,Any}(
-                "width" => 500, "height" => 60,
-                "layer" => [dens_layer],
-            ),
-        )
-        !isnothing(outer_data) && (spec["data"] = outer_data)
-        if !is_sublayer
-            spec["\$schema"] = VL_SCHEMA
-        end
-        return spec
-    else
-        # Check for color grouping
-        color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-        color_label = haskey(layer.named, :color) ? _field_label(layer.named[:color]) : nothing
-        # Grouping key: colour first, then the facet fields, deduped —
-        # `mapping(:v; col=:p, color=:p)` is a normal spelling and VL rejects a
-        # repeated `groupby` field.
-        groupby = String[]
-        !isnothing(color_field) && push!(groupby, color_field)
-        for ff in facet_fields
-            ff in groupby || push!(groupby, ff)
-        end
-
-        encoding = Dict{String,Any}(
-            "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x_label),
-            "y" => Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing),
-        )
-        if !isnothing(color_field)
-            color_enc = Dict{String,Any}("field" => color_field, "type" => "nominal")
-            !isnothing(color_label) && color_label != color_field && (color_enc["title"] = color_label)
-            encoding["color"] = color_enc
-        end
-        _unstack_area!(encoding)
-
-        spec = Dict{String,Any}(
-            "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
-            "encoding" => encoding,
-        )
-        # FACETED → preaggregate in Julia; UNFACETED → keep the VL transform.
-        #
-        # The transform's `groupby` splits the KDEs correctly but the *extent* is
-        # computed once over the whole dataset, so every panel samples one shared
-        # grid. On a shared axis that is only coarse; on panels it is the bug the
-        # facet was for — measured, two groups on `N(0,1)` and `N(1000,50)` both
-        # span `[-2.62, 1136.16]`, and `resolve.scale.x = independent` does not help
-        # because the extent lives in the data, not the scale.
-        #
-        # Unfaceted stays on the transform deliberately: one shared axis wants one
-        # shared extent, and the curve keeps recomputing live under a brush
-        # selection or `update_data`, which precomputed rows cannot do.
-        if !isempty(facet) && !isnothing(table)
-            _refuse_by_url(table, "A faceted density() computes its curves in Julia")
-            spec["data"] = Dict{String,Any}("values" =>
-                compute_density_summary(table, x_field; group_fields=groupby))
-        else
-            density_transform = Dict{String,Any}("density" => x_field, "as" => ["val", "dens"])
-            !isempty(groupby) && (density_transform["groupby"] = groupby)
-            spec["transform"] = [density_transform]
-            !isnothing(table) && (spec["data"] = data_to_vl(table))
-        end
-        if !is_sublayer
-            spec["\$schema"] = VL_SCHEMA
-        end
-        _wrap_with_facet!(spec, facet)
-        return spec
+    # Grouping key: colour first, then the facet fields, deduped —
+    # `mapping(:v; col=:p, color=:p)` is a normal spelling and VL rejects a
+    # repeated `groupby` field.
+    groupby = String[]
+    !isnothing(color.field) && push!(groupby, color.field)
+    for ff in facet_fields
+        ff in groupby || push!(groupby, ff)
     end
+
+    encoding = Dict{String,Any}(
+        "x" => Dict{String,Any}("field" => "val", "type" => "quantitative", "title" => x.label),
+        "y" => Dict{String,Any}("field" => "dens", "type" => "quantitative", "title" => nothing, "axis" => nothing),
+    )
+    isnothing(color.field) || (encoding["color"] = _nominal_enc(color))
+    _unstack_area!(encoding)
+
+    spec = Dict{String,Any}(
+        "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
+        "encoding" => encoding,
+    )
+    # FACETED → preaggregate in Julia; UNFACETED → keep the VL transform.
+    #
+    # The transform's `groupby` splits the KDEs correctly but the *extent* is
+    # computed once over the whole dataset, so every panel samples one shared
+    # grid. On a shared axis that is only coarse; on panels it is the bug the
+    # facet was for — measured, two groups on `N(0,1)` and `N(1000,50)` both
+    # span `[-2.62, 1136.16]`, and `resolve.scale.x = independent` does not help
+    # because the extent lives in the data, not the scale.
+    #
+    # Unfaceted stays on the transform deliberately: one shared axis wants one
+    # shared extent, and the curve keeps recomputing live under a brush
+    # selection or `update_data`, which precomputed rows cannot do.
+    if !isempty(facet) && !isnothing(table)
+        _refuse_by_url(table, "A faceted density() computes its curves in Julia")
+        spec["data"] = Dict{String,Any}("values" =>
+            compute_density_summary(table, x.field; group_fields=groupby))
+    else
+        density_transform = Dict{String,Any}("density" => x.field, "as" => ["val", "dens"])
+        !isempty(groupby) && (density_transform["groupby"] = groupby)
+        spec["transform"] = [density_transform]
+        !isnothing(table) && (spec["data"] = data_to_vl(table))
+    end
+    if !is_sublayer
+        spec["\$schema"] = VL_SCHEMA
+    end
+    _wrap_with_facet!(spec, facet)
 end
 
 # A band's rows for one colour: the colour first, as the key it is, then the
