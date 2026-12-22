@@ -29,13 +29,16 @@ for (const name of ['vega.min.js', 'vega-lite.min.js', 'aov-runtime.js'])
             warn: (...a) => warnings.push(a.join(' ')), error: (...a) => warnings.push(a.join(' '))};
         const view = new ctx.vega.View(ctx.vega.parse(ctx.vegaLite.compile(s, {logger}).spec), {renderer: 'none', logger});
         await view.runAsync();
-        const headers = [];
+        const headers = [], legend = [];
+        let marks = 0;
         (function walk(i) {
+            if (i.role === 'legend-label') legend.push(...i.items.map(t => String(t.text)));
+            if (i.marktype === 'group' && i.role === 'scope') marks += i.items.filter(g => JSON.stringify((g.items || []).map(m => m.role === 'mark' && m.items.length)).match(/[1-9]/)).length;
             if (i.role === 'title-text' || i.mark && i.mark.role === 'title-text') { if (i.text !== undefined) headers.push(String(i.text)); }
             (i.items || []).forEach(walk);
         })(view.scenegraph().root);
         view.finalize();
-        out.push({facet: s.facet || null, columns: s.columns === undefined ? null : s.columns, tooltips, headers, warnings});
+        out.push({facet: s.facet || null, columns: s.columns === undefined ? null : s.columns, tooltips, headers, legend, marks, warnings});
     }
     process.stdout.write(JSON.stringify(out));
 })().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });

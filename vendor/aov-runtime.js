@@ -11643,6 +11643,10 @@ window.AoV = window.AoV || {
         return spec;
     },
 
+    // The counts AoV's own transforms write for the marks they compute: an
+    // ECDF's (`ecdf_to_vl`) and a faceted histogram's (`histogram_to_vl`).
+    _MARK_COUNTS: ['__cumulative_count__', '__total_count__', '__ecdf_unique__', '__count__'],
+
     // The spec `remapEncoding` embeds: the stored original with `mapping`
     // applied. Embeds nothing.
     _remappedSpec: function(id, mapping) {
@@ -11680,6 +11684,42 @@ window.AoV = window.AoV || {
                 if (!l || !l.encoding) return;
                 if (detail.length) l.encoding.detail = self._cloneSpec(detail.length === 1 ? detail[0] : detail, false);
                 else delete l.encoding.detail;
+            });
+        }
+        // A fitted curve, a density, an ECDF and a faceted histogram's bars are
+        // computed in the layer's transforms once per mark, so they group by the
+        // columns that tell its marks apart. `_ungroup` takes those out before
+        // the channels change, and `_regroup` puts in the new ones.
+        function _markFields(l) {
+            var enc = l && l.encoding || {}, fields = [];
+            ['color', 'detail', 'strokeDash', 'shape'].forEach(function(ch) {
+                [].concat(enc[ch] || []).forEach(function(d) {
+                    if (d && d.field !== undefined && d.type !== 'quantitative' && fields.indexOf(d.field) === -1) fields.push(d.field);
+                });
+            });
+            return fields;
+        }
+        function _markTransforms(l) {
+            // One fit over all rows in a fixed colour stays one fit.
+            if (!l || l._keep_color || self._fixedMarkColor(l)) return [];
+            return (Array.isArray(l.transform) ? l.transform : []).filter(function(t) {
+                return t && (t.density || t.regression || t.loess ||
+                    [].concat(t.window || [], t.joinaggregate || [], t.aggregate || []).some(function(o) {
+                        return o && self._MARK_COUNTS.indexOf(o.as) !== -1;
+                    }));
+            });
+        }
+        function _ungroup(l) {
+            var fields = _markFields(l);
+            _markTransforms(l).forEach(function(t) {
+                t.groupby = (t.groupby || []).filter(function(f) { return fields.indexOf(f) === -1; });
+            });
+        }
+        function _regroup(l) {
+            var fields = _markFields(l);
+            _markTransforms(l).forEach(function(t) {
+                t.groupby = (t.groupby || []).concat(fields);
+                if (!t.groupby.length) delete t.groupby;
             });
         }
         // Each axis swap rewrites the encoding's field, re-infers its type from
@@ -11736,6 +11776,8 @@ window.AoV = window.AoV || {
                 var layersC = child && (stackC ? child.layer : child.spec && child.spec.layer);
                 return Array.isArray(layersC) ? layersC : null;
             }
+            var layersC = [].concat.apply([], kidsC.map(function(child) { return _kidLayersC(child) || []; }));
+            layersC.forEach(_ungroup);
             if ('column' in mapping) {
                 console.info(stackC ?
                     'AoV.remapEncoding: column remap is not supported on per-panel-scale (stacked or wrapped) figures; keeping the authored panels.' :
@@ -11771,8 +11813,8 @@ window.AoV = window.AoV || {
                     }
                 });
             }
-            var layersC = [].concat.apply([], kidsC.map(function(child) { return _kidLayersC(child) || []; }));
             _remapDetail(layersC);
+            layersC.forEach(_regroup);
             _remapAxis('x', layersC);
             _remapAxis('y', layersC);
 
@@ -11785,7 +11827,9 @@ window.AoV = window.AoV || {
 
         // Find layers in either simple or faceted structure
         var isFaceted = !!(spec.facet || (spec.spec && spec.spec.layer));
-        var layers = isFaceted ? (spec.spec && spec.spec.layer || []) : (spec.layer || [spec]);
+        var view = isFaceted ? spec.spec || {} : spec;
+        var layers = view.layer || [view];
+        layers.forEach(_ungroup);
 
         // Migrate encoding-based row/column to facet key structure
         // (encoding.row/column is VL inline faceting that conflicts with facet key)
@@ -12106,6 +12150,7 @@ window.AoV = window.AoV || {
         }
 
         _remapDetail(layers);
+        layers.forEach(_regroup);
         _remapAxis('x', layers);
         _remapAxis('y', layers);
 
