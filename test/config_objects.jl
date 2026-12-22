@@ -131,7 +131,8 @@ end
     @test summed["config"]["axisX"]["labelAngle"] == 0
     # Merging leaves both terms as they were: each still lowers alone.
     @test to_vegalite(base * styled)["config"]["legend"] ==
-        Dict("orient" => "bottom", "titleLimit" => 0, "labelLimit" => 0, "labelFontSize" => 12, "titleFontSize" => 12, "gradientOpacity" => 1)
+        Dict("orient" => "bottom", "titleLimit" => 0, "labelLimit" => 0, "labelFontSize" => 12, "titleFontSize" => 12, "gradientOpacity" => 1,
+            "layout" => Dict("top" => Dict("frame" => "bounds"), "bottom" => Dict("frame" => "bounds")))
     @test !haskey(to_vegalite(base * shared)["config"], "mark")
 end
 

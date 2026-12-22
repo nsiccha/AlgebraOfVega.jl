@@ -197,41 +197,45 @@
                 check(m.broken.length >= 2, tag('authored', 281) + ': broken ' + JSON.stringify(m.broken));
                 // Nothing helps: the plot keeps the width it had instead of
                 // its 100 px floor, and the frame scrolls by the overhang.
-                // Its legend still starts at the figure's left edge, so the
-                // frame scrolls by less.
+                // Its legend starts at the figure's left edge, so the frame
+                // scrolls by less.
                 m = await draw('unbreakable', renderer, 281);
                 check(m.scrolls, tag('unbreakable', 281) + ': no overhang to scroll');
                 check(m.plot === m.computed, tag('unbreakable', 281) + ': plot ' + m.plot + ' px, not ' + m.computed);
                 check(m.overhang > 0 && m.overhang < 150, tag('unbreakable', 281) + ': overhang ' + m.overhang);
                 check((AoV._corrections || {}).remedy && AoV._corrections.remedy.stuck, tag('unbreakable', 281) + ': not held');
-                check(m.remedies.legendLeft && m.boxes[0].x1 < m.plotLeft - 10, tag('unbreakable', 281) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                check(m.boxes[0].x1 < m.plotLeft - 10, tag('unbreakable', 281) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
                 check(embeds <= 6, tag('unbreakable', 281) + ': ' + embeds + ' embeds');
                 m = await draw('unbreakable', renderer, 423);
                 fits(tag('unbreakable', 423), m);
-                // A legend below the plot that runs past the frame from the
-                // plot's left edge starts at the figure's instead, under the
-                // row names; its labels break only if it still overflows.
+                // A legend below the plot starts at the figure's left edge,
+                // under the row names: by AoV's default, and in a spec without
+                // it (`…raw`) once it runs past the frame from the plot's left
+                // edge. Its labels break only if it still overflows.
                 // At 281 px the row names (35 and 36 characters) stay on one
                 // line, since labels break only past half the longest
                 // breakable label, here a 70-character legend entry: the
                 // legend then fits the frame and the row names stick out.
-                for (const w of [281, 336, 366]) {
-                    m = await draw('legendbelow', renderer, w);
-                    if (w > 281) fits(tag('legendbelow', w), m);
+                for (const name of ['legendbelow', 'legendbelowraw']) for (const w of [281, 336, 366]) {
+                    m = await draw(name, renderer, w);
+                    if (w > 281) fits(tag(name, w), m);
                     const box = m.boxes.find(b => b.orient === 'bottom');
                     check(box && box.x1 <= m.padLeft + 4 && box.x1 >= 0 && box.x2 <= Math.min(m.drawing, m.budget + 2),
-                        tag('legendbelow', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft +
+                        tag(name, w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft +
                         ', drawing ' + m.drawing + ' px in a ' + m.budget + ' px frame');
-                    check(m.remedies.legendLeft && !m.remedies.legendTop,
-                        tag('legendbelow', w) + ': remedies ' + JSON.stringify(m.remedies));
-                    check(words.regimes.every(r => m.texts.includes(r)), tag('legendbelow', w) + ': entries ' + JSON.stringify(m.texts));
-                    check(m.plot >= 100, tag('legendbelow', w) + ': plot ' + m.plot + ' px');
-                    check(embeds <= 10, tag('legendbelow', w) + ': ' + embeds + ' embeds');
+                    check(!!m.remedies.legendLeft === (name === 'legendbelowraw') && !m.remedies.legendTop,
+                        tag(name, w) + ': remedies ' + JSON.stringify(m.remedies));
+                    check(words.regimes.every(r => m.texts.includes(r)), tag(name, w) + ': entries ' + JSON.stringify(m.texts));
+                    check(m.plot >= 100, tag(name, w) + ': plot ' + m.plot + ' px');
+                    check(embeds <= 10, tag(name, w) + ': ' + embeds + ' embeds');
                 }
-                m = await draw('legendbelow', renderer, 980);
-                fits(tag('legendbelow', 980), m);
-                none(tag('legendbelow', 980), m);
-                check(Math.abs(m.boxes[0].x1 - m.plotLeft) <= 2, tag('legendbelow', 980) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                for (const name of ['legendbelow', 'legendbelowraw']) {
+                    m = await draw(name, renderer, 980);
+                    fits(tag(name, 980), m);
+                    none(tag(name, 980), m);
+                    const from = name === 'legendbelow' ? m.padLeft : m.plotLeft;
+                    check(Math.abs(m.boxes[0].x1 - from) <= 4, tag(name, 980) + ': legend at ' + JSON.stringify(m.boxes) + ', not from ' + from);
+                }
                 // A horizontal axis title wider than the frame breaks at its
                 // spaces into the fewest lines that fit under the plot, which
                 // keeps its width; wider frames keep it on one line.
@@ -252,13 +256,15 @@
                 check(m.titles[0].lines.length === 1, tag('longtitle', 980) + ': title ' + JSON.stringify(m.titles[0].lines));
                 // The same title over a short legend below: the legend ran past
                 // the frame only because the title pushed the plot right, so
-                // it stays at the plot's edge once the title breaks.
-                for (const w of [336, 366]) {
-                    m = await draw('titlelegend', renderer, w);
-                    fits(tag('titlelegend', w), m);
-                    check(m.remedies.titleBreak && !m.remedies.legendLeft, tag('titlelegend', w) + ': remedies ' + JSON.stringify(m.remedies));
+                // without AoV's default it stays at the plot's edge once the
+                // title breaks.
+                for (const name of ['titlelegend', 'titlelegendraw']) for (const w of [336, 366]) {
+                    m = await draw(name, renderer, w);
+                    fits(tag(name, w), m);
+                    check(m.remedies.titleBreak && !m.remedies.legendLeft, tag(name, w) + ': remedies ' + JSON.stringify(m.remedies));
                     const box = m.boxes.find(b => b.orient === 'bottom');
-                    check(box && Math.abs(box.x1 - m.plotLeft) <= 2, tag('titlelegend', w) + ': legend at ' + JSON.stringify(m.boxes) + ', plot from ' + m.plotLeft);
+                    const from = name === 'titlelegend' ? m.padLeft : m.plotLeft;
+                    check(box && Math.abs(box.x1 - from) <= 4, tag(name, w) + ': legend at ' + JSON.stringify(m.boxes) + ', not from ' + from);
                 }
                 // The x title a row of panels shares, drawn once below them,
                 // breaks like an axis title once the panels have reflowed to

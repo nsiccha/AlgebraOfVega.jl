@@ -547,6 +547,32 @@ function _apply_legend_default!(spec::Dict)
     return spec
 end
 
+# AoV default: a legend above or below the plot starts at the figure's left edge,
+# where the y labels or a level y title start, under a caption's heading. Vega
+# starts it at the plot's left edge, indented by the width of the y labels, which
+# differs from chart to chart. Only its horizontal start moves: the figure keeps its
+# size. A layout that sets its own `frame` or `anchor` stays (a centred legend is
+# centred on the plot); `frame="group"` is Vega's default. The runtime does the same
+# for other specs where such a legend is cut (`_legendFramePatch`,
+# vendor/aov-runtime.js). It reads the finished config, the figure's own keys
+# included. Snag `top-key-start-an-755ed1a1`.
+_apply_legend_frame_default!(spec) = spec
+function _apply_legend_frame_default!(spec::Dict)
+    legend = _as_dict(get(something(_as_dict(get(spec, "config", nothing)), Dict()), "legend", nothing))
+    isnothing(legend) && return spec
+    authored = get(legend, "layout", nothing)
+    layout = isnothing(authored) ? Dict{String,Any}() : _as_dict(authored)
+    placed(d) = haskey(d, "frame") || haskey(d, "anchor")
+    (isnothing(layout) || placed(layout)) && return spec
+    layout = Dict{String,Any}(layout)
+    for side in ("top", "bottom")
+        own = something(_as_dict(get(layout, side, nothing)), Dict{String,Any}())
+        placed(own) || (layout[side] = merge(Dict{String,Any}("frame" => "bounds"), own))
+    end
+    legend["layout"] = layout
+    spec
+end
+
 # Keep AoV's 200 px continuous view dimensions when lowering with Vega-Lite 6,
 # whose own default is 300 px. Authored config and explicit width/height win;
 # categorical step sizing remains Vega-Lite's. Raw dictionary specs keep their
@@ -846,6 +872,9 @@ end
 # mapping already uses (a `linestyle` or `opacity` mapping) is left to it, with a
 # warning where no other can carry the entry. The units are tagged by
 # `_apply_layer_labels!`; the runtime's readout names their series by the tag.
+# `visual(...; legend=(; markersize=…))` restyles the entry's symbol, not the mark
+# (`_legend_mark`). A scale draws its own channel over any legend key, so an entry
+# whose dash or opacity is restyled rides on another channel (`_entry_channel`).
 _apply_label_legends!(spec) = spec
 function _apply_label_legends!(spec::Dict)
     labelled = Tuple{Dict,String,Vector{Dict},Bool}[]
@@ -869,24 +898,26 @@ function _apply_label_legends!(spec::Dict)
     used, taken = scaled(_each_unit_rows), scaled(_each_encoded; constants=true)
     carriers = Dict{String,Tuple{Int,Dict,Vector{Dict},Bool}}()
     order = String[]
+    # Of the layers sharing a label, one that restyles its symbol draws the entry.
+    prefer(rank, u) = (isempty(_symbol_props(u)), rank)
     for (u, label, above, faceted) in labelled
         rank = _label_rank(_mark_type(get(u, "mark", nothing)))
-        isnothing(rank) && continue
+        (isnothing(rank) || _hides_legend(u)) && continue
         label in order || push!(order, label)
         cur = get(carriers, label, nothing)
-        (isnothing(cur) || rank < cur[1]) && (carriers[label] = (rank, u, above, faceted))
+        (isnothing(cur) || prefer(rank, u) < prefer(cur[1], cur[2])) && (carriers[label] = (rank, u, above, faceted))
     end
+    config = something(_as_dict(get(spec, "config", nothing)), Dict{String,Any}())
     entries = Tuple{Dict{String,Any},Any}[]
-    for ch in ("strokeDash", "opacity")
-        group = [l for l in order if (carriers[l][1] == 2) == (ch == "opacity") && !carriers[l][4]]
-        isempty(group) && continue
-        if ch in used
-            @warn "AlgebraOfVega: `visual(...; label=…)` gives $(join(repr.(group), ", ")) no legend entry: a mapping already uses the `$ch` channel the entry would use." _id=(:aov_label_channel, ch) maxlog=1
-            continue
-        end
-        for l in group
+    for own in ("strokeDash", "opacity")
+        group = [l => _entry_channel(carriers[l][2], own, used, config) for l in order
+            if (carriers[l][1] == 2) == (own == "opacity") && !carriers[l][4]]
+        blocked = [l for (l, ch) in group if ch in used]
+        isempty(blocked) || @warn "AlgebraOfVega: `visual(...; label=…)` gives $(join(repr.(blocked), ", ")) no legend entry: a mapping already uses the `$own` channel the entry would use." _id=(:aov_label_channel, own) maxlog=1
+        for (l, ch) in group
+            ch in used && continue
             u = carriers[l][2]
-            mark = get(u, "mark", nothing)
+            mark = _legend_mark(u)
             enc = _label_encoding(l, ch, mark, [l], [_label_value(u, ch)])
             get!(u, "encoding", Dict{String,Any}())[ch] = enc
             push!(entries, (enc["legend"], mark))
@@ -899,11 +930,11 @@ function _apply_label_legends!(spec::Dict)
     end
     units = Pair{String,Dict}[l => carriers[l][2] for l in order if carriers[l][4]]
     isempty(units) && return (_even_label_entries!(entries); spec)
-    groups, left = _facet_label_groups(units, taken, something(_as_dict(get(spec, "config", nothing)), Dict{String,Any}()))
+    groups, left = _facet_label_groups(units, taken, config)
     for (ch, group) in groups
         # The entries of one legend look alike but for what the channel scales; a
         # dash needs the longest one's room.
-        marks = [get(u, "mark", nothing) for (_, u) in group]
+        marks = [_legend_mark(u) for (_, u) in group]
         lead = marks[argmax([sum(something(_stroke_dash(_mark_dict(m)), 0)) for m in marks])]
         values = [_label_value(u, ch) for (_, u) in group]
         for (l, u) in group
@@ -913,7 +944,7 @@ function _apply_label_legends!(spec::Dict)
             # which also makes Vega-Lite forget the mark's opacity on the symbol.
             old = _as_dict(get(own, ch, nothing))
             isnothing(old) || !haskey(old, "condition") || (enc["condition"] = old["condition"])
-            ch != "opacity" && haskey(own, "opacity") && (enc["legend"]["symbolOpacity"] = _label_value(u, "opacity"))
+            ch != "opacity" && haskey(own, "opacity") && get!(enc["legend"], "symbolOpacity", _label_value(u, "opacity"))
             own[ch] = enc
             push!(entries, (enc["legend"], lead))
         end
@@ -950,6 +981,7 @@ end
 # nothing on it but the condition that hides a sparse grid's padding.
 function _carries_label(unit, ch, config)
     ch in _label_channels(unit) || return false
+    _restyles(unit, ch) && return false
     mark = get(unit, "mark", nothing)
     m, t = _mark_dict(mark), _mark_type(mark)
     enc = something(_as_dict(get(unit, "encoding", nothing)), Dict{String,Any}())
@@ -974,7 +1006,8 @@ function _label_look(unit, ch)
     (_mark_type(get(unit, "mark", nothing)),
         [get(m, k, nothing) for k in ("color", "fill", "stroke", "filled", "style", "opacity", "fillOpacity",
             "strokeOpacity", "strokeWidth", "strokeDash", "size", "shape") if k != own],
-        [get(enc, k, nothing) for k in ("color", "fill", "stroke")])
+        [get(enc, k, nothing) for k in ("color", "fill", "stroke")],
+        _symbol_props(unit))
 end
 # The largest group of labels that look alike but for `ch`, in label order.
 function _alike_labels(units, ch)
@@ -1062,12 +1095,76 @@ function _label_encoding(label, ch, mark, labels, values)
         sz = get(m, "size", nothing)
         sz isa Real && (legend["symbolSize"] = sz)
     end
+    _restyle_symbol!(legend, m)
     scale = Dict{String,Any}("domain" => labels, "range" => values)
     nominal = ch in ("strokeDash", "shape", _PAINT_CHANNELS...)
     nominal || (scale["type"] = "ordinal")
     Dict{String,Any}("datum" => label, "type" => nominal ? "nominal" : "ordinal", "legend" => legend, "scale" => scale)
 end
 const _STROKE_MARKS = ("line", "rule", "trail")
+
+# `visual(...; legend=(; markersize=12))`: AoG's overrides for the symbols a layer
+# contributes to the legends, which leave the marks as they are. Each unit of the
+# layer carries them as `_aov_legend`, under AoG's names with Vega-Lite's values
+# (`_apply_layer_legends!`, src/layer_to_vl.jl). A legend entry has one symbol here,
+# where AoG draws one for each layer, so the layer that sets overrides draws it.
+#
+# The ones a symbol of this unit's mark takes, as that mark's properties: a line's
+# width and dash, a point's size and outline, a filled mark's outline, and each
+# one's colour and opacity.
+function _symbol_props(unit)
+    props = Dict{String,Any}()
+    set = get(unit, "_aov_legend", nothing)
+    rank = _label_rank(_mark_type(get(unit, "mark", nothing)))
+    (set isa AbstractDict && !isnothing(rank)) || return props
+    names = rank == 0 ? ("linewidth" => "strokeWidth", "linestyle" => "strokeDash") :
+        rank == 1 ? ("markersize" => "size", "strokewidth" => "strokeWidth", "strokecolor" => "stroke") :
+        ("strokewidth" => "strokeWidth", "strokecolor" => "stroke")
+    for (name, prop) in (names..., "color" => "color", "alpha" => "opacity")
+        haskey(set, name) && (props[prop] = set[name])
+    end
+    props
+end
+_hides_legend(unit) = (set = get(unit, "_aov_legend", nothing); set isa AbstractDict && get(set, "visible", true) === false)
+# The unit's mark as its legend symbol shows it. `_aov_symbol` holds the overrides
+# themselves: Vega-Lite reads the rest off the mark it draws.
+function _legend_mark(unit)
+    mark = get(unit, "mark", nothing)
+    props = _symbol_props(unit)
+    isempty(props) && return mark
+    merge(Dict{String,Any}("type" => _mark_type(mark)), _mark_dict(mark), props, Dict{String,Any}("_aov_symbol" => props))
+end
+# Whether the unit's overrides restyle what channel `ch` shows.
+function _restyles(unit, ch)
+    props = _symbol_props(unit)
+    haskey(props, ch) || ch in _PAINT_CHANNELS && haskey(props, "color")
+end
+# The channel that carries the entry of an unfaceted label: `own`, or where the
+# entry restyles what that shows, another one the unit and the mappings leave free.
+function _entry_channel(unit, own, used, config)
+    _restyles(unit, own) || return own
+    i = findfirst(ch -> !(ch in used) && _carries_label(unit, ch, config), _label_channels(unit))
+    isnothing(i) ? own : _label_channels(unit)[i]
+end
+# The legend keys for the overrides of `mark` (`_legend_mark`) that Vega-Lite would
+# take from the mark drawn: its paint reaches a symbol through `encoding` only.
+_restyle_symbol!(legend, mark) = legend
+function _restyle_symbol!(legend, mark::AbstractDict)
+    props = get(mark, "_aov_symbol", nothing)
+    isnothing(props) && return legend
+    haskey(props, "strokeWidth") && (legend["symbolStrokeWidth"] = props["strokeWidth"])
+    haskey(props, "opacity") && (legend["symbolOpacity"] = props["opacity"])
+    haskey(props, "color") && _symbol_encoding!(legend, _paint_channel(mark), props["color"])
+    haskey(props, "stroke") && _symbol_encoding!(legend, "stroke", props["stroke"])
+    legend
+end
+# The side of a mark its `color` paints.
+_paint_channel(mark) = (t = _mark_type(mark); t in _STROKE_MARKS ||
+    t == "point" && get(_mark_dict(mark), "filled", false) !== true ? "stroke" : "fill")
+function _symbol_encoding!(legend, ch, value)
+    symbols = get!(Dict{String,Any}, get!(Dict{String,Any}, legend, "encoding"), "symbols")
+    symbols[ch] = Dict{String,Any}("value" => value)
+end
 # Legend keys that draw a symbol like the stroke mark `m`: its width, and room
 # for its dash. A stroke symbol is √size px long: long enough for its dash to
 # show (`:dash` is 21 px; Vega-Lite's 10 px showed one dash). Vega makes a
@@ -1106,8 +1203,13 @@ _stroke_dash(m) = (d = get(m, "strokeDash", nothing);
 # the colour it moves in (`_swatchColor`, vendor/aov-runtime.js); in a legend
 # scope no field colours yet, the layers the picker can colour record the look
 # they would take (snag `color-legend-swa-8625457a`, design `0uvo5tt`).
+#
+# A layer that restyles its symbols (`visual(...; legend=(; …))`, `_symbol_props`)
+# draws the swatch, with those overrides; one that hides them (`visible=false`)
+# does not, and a legend whose layers all do is left out.
 _apply_legend_swatches!(spec) = spec
 function _apply_legend_swatches!(spec::Dict)
+    _apply_symbol_overrides!(spec)
     scopes = Dict{Int,Vector{Any}}()
     order = Int[]
     for info in _legend_units!(Any[], spec)
@@ -1120,6 +1222,10 @@ function _apply_legend_swatches!(spec::Dict)
             free = [i for i in scopes[s] if _recolourable(i.unit)]
             look = _legend_swatch(free)
             isnothing(look) || foreach(i -> i.unit["_aovSwatch"] = deepcopy(look), free)
+            continue
+        end
+        if all(i -> _hides_legend(i.unit), coloured)
+            foreach(i -> _set_legend!(i, "color", nothing), coloured)
             continue
         end
         look = _legend_swatch(coloured)
@@ -1145,6 +1251,92 @@ end
 # The look for a legend over `infos` (in Vega-Lite's merge order), or `nothing`
 # when its first layer already draws the swatch at full strength.
 function _legend_swatch(infos)
+    any(i -> haskey(i.unit, "_aov_legend"), infos) || return first(something(_strongest_swatch(infos), (nothing,)))
+    shown = [i for i in infos if !_hides_legend(i.unit)]
+    isempty(shown) && return nothing
+    styled = [i for i in shown if !isempty(_symbol_props(i.unit))]
+    drawn = isempty(styled) ? shown : styled
+    look, lead = something(_strongest_swatch(drawn), (Dict{String,Any}(), first(drawn)))
+    # Vega-Lite draws the swatch like the first layer: state another one's look.
+    lead.unit === first(infos).unit || haskey(look, "symbolType") || (look = merge(_symbol_look(lead), look))
+    _mapped_overrides!(look, _symbol_props(lead.unit), _mark_type(get(lead.unit, "mark", nothing)))
+    isempty(look) ? nothing : look
+end
+# The overrides `props` of a mark of type `t` on a mapped channel's legend. A selection
+# dims the entries through `opacity`, so a symbol's own opacity goes to its paint.
+function _mapped_overrides!(look, props, t)
+    haskey(props, "size") && (look["symbolSize"] = props["size"])
+    if t in _STROKE_MARKS
+        any(k -> haskey(props, k), ("strokeWidth", "strokeDash")) && _stroke_look!(look, props)
+    elseif haskey(props, "strokeWidth")
+        look["symbolStrokeWidth"] = props["strokeWidth"]
+    end
+    haskey(props, "stroke") && _symbol_encoding!(look, "stroke", props["stroke"])
+    if haskey(props, "opacity")
+        look["symbolOpacity"] = 1
+        props["opacity"] == 1 || foreach(ch -> _symbol_encoding!(look, ch, props["opacity"]), ("fillOpacity", "strokeOpacity"))
+    end
+    look
+end
+# The look of a swatch drawn like a unit Vega-Lite does not draw it like.
+function _symbol_look(info)
+    mark = get(info.unit, "mark", nothing)
+    m, t = _mark_dict(mark), _mark_type(mark)
+    look = Dict{String,Any}()
+    op = _unit_opacity(info.unit, info.encoding)
+    isnothing(op) || (look["symbolOpacity"] = op)
+    t in _STROKE_MARKS && return _stroke_look!(look, m)
+    if _label_rank(t) == 1
+        haskey(info.encoding, "shape") || (look["symbolType"] = get(m, "shape", t == "square" ? "square" : "circle"))
+        get(m, "size", nothing) isa Real && (look["symbolSize"] = m["size"])
+    else
+        look["symbolType"] = "square"
+    end
+    look
+end
+function _stroke_look!(look, m)
+    _stroke_symbol!(look, m)
+    d = _stroke_dash(m)
+    isnothing(d) || (look["symbolDash"] = d)
+    look
+end
+# The same overrides on the legends of the other mapped channels (`marker`,
+# `linestyle`, `markersize`, …): each keeps what its own scale shows.
+function _apply_symbol_overrides!(spec::Dict)
+    any(i -> haskey(i.unit, "_aov_legend"), _legend_units!(Any[], spec)) || return spec
+    for ch in ("shape", "size", "strokeDash", "opacity", "strokeWidth", "fill", "stroke")
+        mapped = [i for i in _legend_units!(Any[], spec; channel=ch) if _draws_legend(i, ch)]
+        shown = Set(i.scope for i in mapped if !_hides_legend(i.unit))
+        for i in mapped
+            i.scope in shown || (_set_legend!(i, ch, nothing); continue)
+            props = filter(kv -> first(kv) != ch, _symbol_props(i.unit))
+            isempty(props) && continue
+            mark = get(i.unit, "mark", nothing)
+            look = _mapped_overrides!(Dict{String,Any}(), props, _mark_type(mark))
+            haskey(props, "color") && !any(c -> haskey(i.encoding, c), ("color", _PAINT_CHANNELS...)) &&
+                _symbol_encoding!(look, _paint_channel(mark), props["color"])
+            _set_legend!(i, ch, look)
+        end
+    end
+    spec
+end
+# Whether a unit's own encoding of `ch` gives a symbol legend.
+function _draws_legend(info, ch)
+    e = _as_dict(get(info.encoding, ch, nothing))
+    !isnothing(e) && haskey(e, "field") && get(e, "legend", true) !== nothing && get(e, "scale", true) !== nothing
+end
+# Give a unit's `ch` encoding legend keys it does not set itself, or no legend.
+function _set_legend!(info, ch, look)
+    e = Dict{String,Any}(info.encoding[ch])
+    own = _as_dict(get(e, "legend", nothing))
+    e["legend"] = isnothing(look) ? nothing : merge(look, something(own, Dict{String,Any}()))
+    enc = Dict{String,Any}(something(_as_dict(get(info.unit, "encoding", nothing)), Dict{String,Any}()))
+    enc[ch] = e
+    info.unit["encoding"] = enc
+end
+# The swatch of the strongest of `infos` and the one it is drawn like, or `nothing`
+# when the first already is the strongest.
+function _strongest_swatch(infos)
     length(infos) < 2 && return nothing
     ops = [_unit_opacity(i.unit, i.encoding) for i in infos]
     any(isnothing, ops) && return nothing
@@ -1153,13 +1345,8 @@ function _legend_swatch(infos)
     look = Dict{String,Any}("symbolOpacity" => strongest)
     k = findfirst(j -> ops[j] == strongest &&
         _mark_type(get(infos[j].unit, "mark", nothing)) in _STROKE_MARKS, eachindex(infos))
-    if !isnothing(k)
-        m = _mark_dict(get(infos[k].unit, "mark", nothing))
-        _stroke_symbol!(look, m)
-        d = _stroke_dash(m)
-        isnothing(d) || (look["symbolDash"] = d)
-    end
-    look
+    isnothing(k) && return look, first(infos)
+    _stroke_look!(look, _mark_dict(get(infos[k].unit, "mark", nothing))), infos[k]
 end
 # A unit's constant opacity: its opacity encoding's value (the selected value
 # under the legend-selection condition), else its mark's, else Vega-Lite's
@@ -3958,7 +4145,7 @@ end
 # Log tick values and tick counts, again once a ribbon's interval drawing is
 # built (it gets x encodings of its own); every pass keeps what is set.
 _apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
-_apply_finish_defaults!(spec) = _apply_estimate_units!(_apply_tooltip_time!(_apply_interval_offset_order!(_apply_finish_defaults_inner!(spec))))
+_apply_finish_defaults!(spec) = _apply_legend_frame_default!(_apply_estimate_units!(_apply_tooltip_time!(_apply_interval_offset_order!(_apply_finish_defaults_inner!(spec)))))
 _apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_one_paint_guide!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_domain_filters!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec)))))))))))
 
 # Half a legend label's width. Vega expressions cannot measure text, so it counts
@@ -4203,20 +4390,21 @@ const _AUTO_LEGEND_MODE = :highlight
 
 # Vega-Lite shares one colour scale across a composition and merges the legends
 # of a shared scale into one, whatever fields its units colour by. An explicit
-# independent colour scale or legend gives each child its own legend.
-function _independent_color(node::Dict)
+# independent colour scale or legend gives each child its own legend. The other
+# channels' legends do the same.
+function _independent_legend(node::Dict, channel)
     resolve = something(_as_dict(get(node, "resolve", nothing)), Dict())
     any(("scale", "legend")) do key
         part = _as_dict(get(resolve, key, nothing))
-        !isnothing(part) && get(part, "color", nothing) == "independent"
+        !isnothing(part) && get(part, channel, nothing) == "independent"
     end
 end
 
 # Walk composition nodes, carrying inherited data/encoding into each unit and
-# numbering its colour-legend scope. The units belong to the fresh lowering
-# output; caller tables remain read-only.
+# numbering the scope of its `channel` legend. The units belong to the fresh
+# lowering output; caller tables remain read-only.
 function _legend_units!(out, node::Dict; data=nothing, encoding=Dict{String,Any}(),
-        scope=1, scopes=Ref(1))
+        scope=1, scopes=Ref(1), channel="color")
     data = get(node, "data", data)
     enc = merge(encoding, get(node, "encoding", Dict{String,Any}()))
     children = Any[]
@@ -4227,9 +4415,9 @@ function _legend_units!(out, node::Dict; data=nothing, encoding=Dict{String,Any}
     if isempty(children)
         haskey(node, "mark") && push!(out, (; unit=node, data, encoding=enc, scope))
     else
-        split = _independent_color(node)
+        split = _independent_legend(node, channel)
         for child in children
-            _legend_units!(out, child; data, encoding=enc, scopes,
+            _legend_units!(out, child; data, encoding=enc, scopes, channel,
                 scope=split ? (scopes[] += 1) : scope)
         end
     end

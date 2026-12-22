@@ -375,6 +375,11 @@ function _fix_visual(vis::Visual, scatter::Bool, mapped_color::Bool=false)
             changed = true
         end
     end
+    legend = get(attrs, :legend, nothing)
+    if legend isa Union{NamedTuple,AbstractDict} && any(v -> v === :ink, values(legend))
+        attrs[:legend] = (; (Symbol(k) => _static_color(v) for (k, v) in pairs(legend))...)
+        changed = true
+    end
     # Vega-Lite's `filled` (AoV's Scatter mark is filled, as Makie's is). Makie has
     # no such attribute: a filled marker is its default, and a hollow one is a
     # transparent fill with the marker's colour (fixed, or the theme's

@@ -613,6 +613,9 @@ function visual_attrs_to_mark_props(vis::Visual)
         elseif k === :label
             # Not a mark property: the layer's legend entry and readout name
             # (`_apply_layer_labels!`, `_apply_label_legends!`).
+        elseif k === :legend
+            # Not a mark property: the look of the layer's legend symbols
+            # (`_apply_layer_legends!`).
         elseif k === :text_position && vis.plottype <: _RefPositioned
             # Not a mark property: where the layer's `text` labels stand
             # (`_apply_layer_text_position!`, src/ref_labels.jl). A value other
@@ -719,10 +722,11 @@ function _analysis_fixed_color(layer::Layer, analysis::AbstractString; point_siz
     vis = extract_visual(layer)
     isnothing(vis) && return nothing
     # `inspectable` applies to every mark of the layer (`_apply_layer_passive!`),
-    # `label` names it (`_apply_layer_labels!`), and `clip` cuts every mark at the
-    # frame (`_apply_layer_clip!`).
+    # `label` names it (`_apply_layer_labels!`), `legend` restyles its legend symbols
+    # (`_apply_layer_legends!`), and `clip` cuts every mark at the frame
+    # (`_apply_layer_clip!`).
     applied = point_size ? (:color, :markersize) : (:color,)
-    layer_wide(k) = k === :inspectable || k === :label ||
+    layer_wide(k) = k === :inspectable || k === :label || k === :legend ||
         (k === :clip && !(static && vis.attributes[:clip] === false))
     ignored = [k for k in keys(vis.attributes) if !(k in applied) && !layer_wide(k)]
     isempty(ignored) || @warn "AlgebraOfVega: $analysis applies only a fixed $(join(("`$k`" for k in applied), " and ")) from `visual(...)`; ignoring $(join(("`$k`" for k in ignored), ", "))." maxlog=1

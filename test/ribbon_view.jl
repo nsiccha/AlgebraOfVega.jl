@@ -132,7 +132,7 @@ end
 @testitem "only a ribbon over a few numeric x values gets a point-interval view" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon] begin
     using Dates
     # The plain lowering plus the last passes every figure gets.
-    plain(spec) = AoV._record_summary!(AoV._apply_interval_switch!(AoV._apply_legend_swatches!(AoV._apply_no_zero_default!(AoV._lower_vegaspec(AoV.vlspec(spec))))), spec)
+    plain(spec) = AoV._record_summary!(AoV._apply_interval_switch!(AoV._apply_legend_swatches!(AoV._apply_legend_frame_default!(AoV._apply_no_zero_default!(AoV._lower_vegaspec(AoV.vlspec(spec)))))), spec)
     unoffered(spec) = (vl = to_vegalite(spec); isnothing(view_meta(vl)) && vl == plain(spec))
     # Without colour groups too (the next item).
     @test !isnothing(view_meta(to_vegalite(data(overlapping(; groups=("A",))) * mapping(:dose, :med) *

@@ -103,6 +103,11 @@ using TestItemRunner
         "colfacet" => colfacet, "aspect" => aspect, "aspectcap" => aspect * config(height=200),
         "dataaspect" => half * config(axis=(; aspect=Makie.DataAspect())),
         "fixedaspect" => half * config(width=240, axis=(; aspect=Makie.AxisAspect(2)))])
+    # The same figures without AoV's legend default, as a hand-written spec has none.
+    for name in ("legendbelow", "titlelegend")
+        raw = specs[name * "raw"] = deepcopy(specs[name])
+        delete!(raw["config"]["legend"], "layout")
+    end
     @test specs["dataaspect"]["_aov"]["aspect"] == "data"
     @test specs["fixedaspect"]["_aov"]["aspect"] == 2.0
     fixture = replace(JSON.json(specs), "</" => "<\\/")
