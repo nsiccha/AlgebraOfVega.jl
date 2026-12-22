@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.192
+
+- `write_vitepress_head(path, public_dir)` sets up a VitePress or
+  DocumenterVitepress site for figures in one call. It copies the runtime and
+  stylesheet into the site and writes the TypeScript module whose
+  `vegaHead(base)` returns the `head` entries for `config.mts`.
+  `source=:vendor` copies the Vega scripts too, so the site needs no CDN. A
+  figure card saved from such a site carries the runtime and stylesheet, which
+  hand-written entries without `data-aov-vendor` leave out.
+
 ## 0.2.191
 
 - `linear()`, `smooth()` and `visual(ECDFPlot)` follow their layer's `col=`,

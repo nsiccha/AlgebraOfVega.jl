@@ -10,9 +10,8 @@ Base.show(io::IO, ::MIME"text/markdown", figure::Figure) = print(io, figure.mark
 function prepare_assets()
     mkpath(PUBLIC)
     cp(joinpath(@__DIR__, "install.jl"), joinpath(PUBLIC, "install.jl"); force=true)
-    cp(vega_vendor_dir(), joinpath(PUBLIC, "vendor"); force=true)
-    # VitePress discovers Markdown even in public assets; this is source metadata.
-    rm(joinpath(PUBLIC, "vendor", "README.md"); force=true)
+    # Documenter has already copied `src/.vitepress` here; `config.mts` imports this module.
+    write_vitepress_head(joinpath(BUILD, ".vitepress", "vega-head.mts"), PUBLIC; source=:vendor)
 end
 function figure(spec, id; caption="")
     mkpath(FIGURES)

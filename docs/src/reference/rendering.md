@@ -61,6 +61,7 @@ vega_controls
 vega_cdn_urls
 vega_sri_hashes
 vega_vendor_dir
+write_vitepress_head
 ```
 
 ## Data updates
