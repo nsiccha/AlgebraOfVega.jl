@@ -174,6 +174,11 @@ result as a column (`x_computed`) beside the table's own. A page cannot run the
 function, so `vdraw` refuses it on a table whose rows the page brings
 ([`by_url`](@ref), `data(table; name)`), and on the value of a `bands=` summary,
 whose bands are columns of their own.
+
+A list of columns draws each of them: `mapping(:x, [:a, :b]; color=dims(1))`, see
+[`dims`](@ref). Without a label, a column is titled by the `label` metadata of its
+table, as set by `colmetadata!(df, :x, "label", "Dose (mg)")` of DataFrames, or by its
+name.
 """
 mapping(args...; kwargs...) = Layer(positional = Any[_selector(a) for a in args],
     named = NamedArguments(Symbol[k for k in keys(kwargs)], Any[_selector(v) for v in values(kwargs)]))
@@ -185,6 +190,7 @@ mapping(args...; kwargs...) = Layer(positional = Any[_selector(a) for a in args]
 # its sort/type/scale on both paths. AoV's own values pass through.
 _selector(x) = x
 _selector(p::Pair) = _selector(first(p)) => _selector(last(p))
+_selector(v::AbstractArray) = any(x -> x isa Pair, v) ? map(_selector, v) : v
 
 """
     pregrouped(positional...; named...)
@@ -424,7 +430,17 @@ end
     dims(args...)
 
 Select dimensions of a layer's shape as a categorical variable, as in
-`mapping([:x1, :x2, :x3], col = dims(1))`.
+`mapping([:x1, :x2, :x3], col = dims(1))`: it tells the columns of a list apart, each
+named by its label. `dims(1) => renamer(["First", "Second", "Third"]) => "Series"`
+names them otherwise and titles the legend.
+
+`[:x1, :x2]` with a second list as long draws the columns side by side (`x1` with `y1`);
+with a row, `[:y1 :y2]`, it draws every combination, the rows of which are `dims(2)`.
+
+For `vdraw`, the plot's rows are a long table with the columns `value` (`x value` and
+`y value` for two lists) and `column`. A page cannot make it, so a list is refused on a
+table whose rows the page brings ([`by_url`](@ref), `data(table; name)`), as is a list
+that mixes numbers with categories.
 """
 dims(args...) = DimsSelector(args)
 
