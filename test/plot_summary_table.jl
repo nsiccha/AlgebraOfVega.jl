@@ -121,6 +121,43 @@ using TestItemRunner
             "counts" => ppc_histogram([0.1, 0.2, 1.4], [fill(0.5, k ÷ 8) for k in 0:40]; bins=0:1:2),
         ]
     end
+
+    # Figures that state the order of a key's values, each way Vega-Lite takes one,
+    # with the order of the first key column's values in the chart. `axis` is the
+    # scale that draws them, for the browser to compare.
+    function ordered_figures()
+        klassen = ["bis 1909", "1910–1934", "1935–1959"]
+        mieten = (; klasse=klassen, wert=[5.7, 5.9, 6.2], von=[5.0, 5.5, 5.7], bis=[6.6, 6.4, 6.8])
+        by_g(g, a=pointinterval(bands=[:lo95 => :hi95])) = data(summary) * mapping(:m; y=g) * a
+        y(sort) = config(encoding=(; y=(; sort)))
+        case(name, spec, first_key, axis=:y) = (; name, spec, first_key, axis)
+        [
+            # Snag `summary-table-ro-df8a67ad`: "1910–1934" came first.
+            case("order-config-list", data(mieten) * mapping(:klasse => "Baujahr", :wert => "Nettokaltmiete (€/m²)") *
+                pointinterval(bands=[:von => :bis], orientation=:vertical) *
+                config(encoding=Dict("x" => Dict("sort" => klassen))) * locale_config(:de), klassen, :x),
+            case("order-sorter", data(draws) * mapping(:value; y=:parameter => sorter("b", "a")) * pointinterval(), ["b", "a"]),
+            # `chain`, the colour, is the first key column.
+            case("order-two-keys", data(draws) * mapping(:value; y=:parameter => sorter("b", "a"),
+                color=:chain => sorter("c3", "c1", "c2")) * pointinterval(), repeat(["c3", "c1", "c2"]; inner=2), nothing),
+            case("order-facet", data(draws) * mapping(:value; y=:parameter, col=:chain => sorter("c3", "c2", "c1")) *
+                pointinterval(), repeat(["c3", "c2", "c1"]; inner=2), nothing),
+            case("order-categories", by_g(:g) * config(scales=scales(Y=(; categories=["b", "unused", "c", "a"]))), ["b", "c", "a"]),
+            case("order-colour-categories", data(draws) * mapping(:value; y=:parameter, color=:parameter) * pointinterval() *
+                config(scales=scales(Color=(; categories=["b", "a"]))), ["b", "a"], :color),
+            case("order-presorted", by_g(:g => presorted), ["c", "a", "b"]),
+            case("order-descending", by_g(:g) * y("descending"), ["c", "b", "a"]),
+            case("order-measure", by_g(:g) * y((; field=:m, order=:descending)), ["b", "a", "c"]),
+            case("order-measure-mean", by_g(:g) * y((; field="dose", op="mean")), ["a", "b", "c"]),
+            # Values a list leaves out follow in the rows' order.
+            case("order-part-listed", by_g(:g) * y(["b"]), ["b", "c", "a"]),
+            case("order-numbers", by_g(:dose => sorter(10, 20, 5)), [10, 20, 5]),
+            # A y scale per panel draws the facet as a sequence of views.
+            (case("order-$ch-scales", data(predictions()) * mapping(:x, :y; group=:draw, ch => :group => sorter("g2", "g1")) *
+                lineribbon() * config(scales=scales(Y=(; scale=Dict("g1" => log10)))), repeat(["g2", "g1"]; inner=4), nothing)
+             for ch in (:col, :row, :layout))...,
+        ]
+    end
 end
 
 @testitem "plot_summary_table returns the summary's rows and labels" setup=[AoVSummaryTableFixtures] tags=[:summary, :tidybayes] begin
@@ -330,6 +367,38 @@ a German figure's table read `wert`, `q50`, `1943.4406779661017`, `-0.079 [-0.12
 end
 
 """
+Rows follow the order the figure states for a key's values, not their text (snag
+`summary-table-ro-df8a67ad`: a table of building years began with "1910–1934", the
+chart with "bis 1909"). An order the chart does not draw changes nothing.
+"""
+@testitem "plot_summary_table follows the order the figure states" setup=[AoVSummaryTableFixtures] tags=[:summary, :tidybayes, :regression] begin
+    for (; name, spec, first_key) in ordered_figures()
+        vl = to_vegalite(spec)
+        for input in (vl, roundtrip(vl))
+            @testset "$name" begin
+                before = deepcopy(input)
+                @test first(only(plot_summary_table(input)).table) == first_key
+                @test isequal(input, before)
+            end
+        end
+    end
+    # The second key column keeps its own order within the first.
+    two = only(plot_summary_table(only(filter(c -> c.name == "order-two-keys", ordered_figures())).spec))
+    @test cols(two) == ["chain", "parameter", "value"]
+    @test two.table.parameter == repeat(["b", "a"], 3)
+
+    # Ascending, and `"-x"`, which Vega-Lite drops because an interval's layers
+    # disagree on x: by text, as before.
+    for sort in ("ascending", "-x")
+        spec = data(summary) * mapping(:m; y=:g) * pointinterval(bands=[:lo95 => :hi95]) * config(encoding=(; y=(; sort)))
+        @test only(plot_summary_table(spec)).table.g == ["a", "b", "c"]
+    end
+    # A number axis' limits are no list of values.
+    limited = data(summary) * mapping(:dose, :m) * lineribbon(bands=[:lo95 => :hi95]) * config(axis=(; limits=((20, 0), nothing)))
+    @test only(plot_summary_table(limited)).table.dose == [5, 10, 20]
+end
+
+"""
 A figure without such a summary gives `nothing`, never an error.
 """
 @testitem "plot_summary_table is nothing for a figure without a summary" setup=[AoVSummaryTableFixtures] tags=[:summary] begin
@@ -407,7 +476,8 @@ rows read as estimates for a combination without data).
 
     de = plot_texts(:de)
     asspec(fig) = fig isa AlgebraOfVega.VegaSpec ? fig : vlspec(fig)
-    cases = Any[(; id=name, spec=asspec(fig), kw=(;), cap=(;), lower=(;)) for (name, fig) in vcat(summary_figures(), labelled_figures())]
+    cases = Any[(; id=name, spec=asspec(fig), kw=(;), cap=(;), lower=(;)) for (name, fig) in vcat(summary_figures(), labelled_figures(),
+        Pair{String,Any}[c.name => c.spec for c in ordered_figures()])]
     two = vlspec(interval(pointinterval(probs=[0.5, 0.8])))
     push!(cases, (; id="inner-3-sigfigs", spec=two, kw=(; ci=:inner, sigfigs=3),
         cap=(; summary_ci=:inner, summary_sigfigs=3), lower=(;)))
@@ -445,8 +515,11 @@ rows read as estimates for a combination without data).
                for (m, lo, hi) in triples for (counts, sigfigs) in ((false, nothing), (true, nothing), (false, 1), (false, 3), (false, 17))]
     end)
 
+    # The scale that draws the first key column of an ordered figure.
+    axes = Dict(c.name => c.axis for c in ordered_figures() if !isnothing(c.axis))
+
     page = to_html(h.div(cards...); source=:inline)
-    payload = replace(JSON.json((; expected, numbers=format_cases, estimates=estimate_cases)), "</" => "<\\/")
+    payload = replace(JSON.json((; expected, axes, numbers=format_cases, estimates=estimate_cases)), "</" => "<\\/")
     driver = read(joinpath(@__DIR__, "plot_summary_table.js"), String)
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -472,7 +545,7 @@ rows read as estimates for a combination without data).
                     @test report["figures"] == length(cases)
                     @test report["numbers"] == length(format_cases)
                     @test report["estimates"] == sum(length, values(estimate_cases))
-                    @test report["checks"] == length(cases) + 2
+                    @test report["checks"] == length(cases) + length(axes) + 2
                     @test isempty(report["failures"])
                     isempty(report["failures"]) || println(JSON.json(first(report["failures"], 12)))
                 end

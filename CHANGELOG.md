@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.199
+
+- **A summary table lists its rows in the order the figure draws them.** Where
+  the figure states an order for a key's values, "Show summary" and
+  `plot_summary_table` follow it: a `sorter`, `renamer` or `presorted` mapping,
+  `scales(…=(; categories))`, or a Vega-Lite `sort` (a list, `null`,
+  `"descending"` or a column to sort by). They sorted the values by their text,
+  so a table of building years began with "1910–1934" under a chart that begins
+  with "bis 1909". Tables of figures that state no order are unchanged.
+
 ## 0.2.198
 
 - **A one-layer plot split only into rows fits its frame.** With

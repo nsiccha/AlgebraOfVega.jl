@@ -2620,7 +2620,8 @@ function _per_column_y_hconcat!(spec::Dict, ycols::Dict)
         "hconcat" => children,
     )
     haskey(spec, "spacing") && (newspec["spacing"] = spec["spacing"])
-    _finish_panel_concat!(spec, newspec, chrome; aov=("nFacetCols" => length(children),))
+    _finish_panel_concat!(spec, newspec, chrome;
+        aov=("nFacetCols" => length(children), _panel_order(coldef, colfield, colvals)...))
 end
 
 # The facet channel a per-panel Y scale `Dict` is keyed by: the column facet
@@ -2807,6 +2808,11 @@ end
 # readout and picker (`_aov.panels`).
 _panel_readouts(panels) = "panels" => Any[Dict{String,Any}("readout" => nothing) for _ in panels]
 
+# The order a facet channel `def` states for its values, which the concat keeps
+# only as the sequence of its panels: `_aov.panelOrder`, for the summary table's
+# rows (`_column_facts`). Nothing for a facet without one.
+_panel_order(def, field, vals) = haskey(def, "sort") ? ("panelOrder" => Dict{String,Any}(field => vals),) : ()
+
 # Replace a facet `spec` by the concat `newspec` of its panels: the figure-
 # level keys move over (its `description`, the plot's accessible name, too),
 # the facet field's title becomes the figure title (or
@@ -2885,7 +2891,8 @@ function _per_row_y_vconcat!(spec::Dict, yrows::Dict)
     newspec = Dict{String,Any}("\$schema" => VL_SCHEMA, "vconcat" => children,
         "spacing" => _facet_spacing(spec, "row"), "bounds" => "flush",
         "resolve" => Dict{String,Any}("scale" => Dict{String,Any}("x" => x_independent ? "independent" : "shared")))
-    _finish_panel_concat!(spec, newspec, chrome, left...; aov=(_panel_readouts(children),))
+    _finish_panel_concat!(spec, newspec, chrome, left...;
+        aov=(_panel_readouts(children), _panel_order(rowdef, field, vals)...))
 end
 
 """Re-lower a wrapped `layout=` facet into a `concat` of one panel per wrap
@@ -2936,7 +2943,7 @@ function _per_wrap_y_concat!(spec::Dict, ypanels::Dict)
         "resolve" => Dict{String,Any}("scale" => Dict{String,Any}(
             "x" => x_independent ? "independent" : "shared")))
     _finish_panel_concat!(spec, newspec, chrome;
-        aov=(_panel_readouts(children), (auto ? ("autoColumns" => true,) : ())...))
+        aov=(_panel_readouts(children), _panel_order(facet, field, vals)..., (auto ? ("autoColumns" => true,) : ())...))
 end
 
 # The attributes AlgebraOfGraphics accepts on a `Color` scale: categorical
