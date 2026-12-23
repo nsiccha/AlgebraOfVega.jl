@@ -166,6 +166,20 @@ end
 # Whether a quantitative position or paint encoding could draw a single-value
 # domain or take the y range.
 _may_draw_singular_domain(vl) = _encodes_type(vl, ("x", "y", "x2", "y2", "color", "fill", "stroke"), ("quantitative",))
+# Whether some tooltip or description writes a number no one gave a format.
+_may_write_plain_number(vl) = _any_view(vl) do view
+    enc = get(view, "encoding", nothing)
+    enc isa AbstractDict && any(values(enc)) do defs
+        any(d -> d isa AbstractDict && get(d, "type", nothing) == "quantitative" && !haskey(d, "format"),
+            defs isa AbstractVector ? defs : (defs,))
+    end
+end
+# The runtime's patch that rounds such numbers, with the functions it calls,
+# as one object: they call each other through `this`.
+const _TOOLTIP_NUMBER_FUNCTIONS = ("_tooltipNumbersPatch", "_tooltipNumber", "_tableNumber", "_loneText", "_compactUnit", "_powerText")
+_tooltip_numbers_patch(js, words) = "function (vg) { return ({" *
+    join(("$name: $(js[name])" for name in _TOOLTIP_NUMBER_FUNCTIONS), ",\n") *
+    "})._tooltipNumbersPatch(vg, $(JSON.json(words))); }"
 function _standalone_embed_opts(vl)
     patches = String[]
     _uses_style(vl, _AOV_PASSIVE) && push!(patches, _PASSIVE_PATCH_JS)
@@ -187,6 +201,10 @@ function _standalone_embed_opts(vl)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
     end
     _uses_map_zoom(vl) && push!(patches, _MAP_WHEEL_PATCH_JS)
+    if _may_write_plain_number(vl)
+        js = _vendor_asset(_AOV_RUNTIME_FILE).patches
+        push!(patches, _tooltip_numbers_patch(js, _spec_compact_words(vl)))
+    end
     isempty(patches) && return "{actions: false, renderer: 'canvas'}"
     patch = length(patches) == 1 ? only(patches) :
         "function (vg) { return " * foldl((acc, p) -> "($p)($acc)", patches; init="vg") * "; }"
