@@ -15,6 +15,42 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.193
+
+- **A captioned figure's "Show data" and "Show summary" tables read like the
+  figure.** A column is headed by the label the figure gives it (its mapping's,
+  a tooltip's or an axis title), else by its name; the columns AoV computes read
+  "Median", "95% lower", "95% upper". Numbers are written in the figure's locale
+  (`locale_config`) at four significant digits, and whole units are never cut:
+  `8,211`, `1.234.567`, a year `2015`. A category's number code is not grouped,
+  and two keys of a summary that would read alike get more digits. Sorting uses
+  the exact values. The ⬇ CSV files keep the data's column names and exact
+  values.
+- **Breaking:** a summary's cells are written as the figure's tooltip writes
+  them, `22 (11–33)` and German `−0,079 (−0,120 – −0,038)`, in place of
+  `22 [11, 33]`, in the pane and in `plot_summary_table`. The interval's width
+  sets the digits, and a compact unit is used where the tooltip uses one. A cell
+  without an estimate reads `–`, and one without both bounds shows the estimate
+  alone. The caption reads "Median (95% credible interval)". `summary_sigfigs`
+  and `sigfigs` now default to `nothing`; a number still rounds each value to
+  that many significant digits.
+- **Breaking:** "Show summary" and `plot_summary_table` list the columns the
+  figure draws or names in a tooltip, and one more where rows would otherwise
+  share their keys. They listed every column of the rows.
+- New `with_plot_caption(…; table_columns=[:year, :effect, :mean => "Mean"])`
+  chooses, orders and labels the columns of both tables. A figure with several
+  tables takes one list for all or a `Dict` of lists keyed as `layer_labels` is.
+  A name no table of the figure has is an `ArgumentError`.
+- `plot_summary_table`'s entries have a new last field `columns`, each column's
+  name and its heading in the figure, for `render_table(t.table; t.columns)`.
+  `table` keeps the data's names and exact keys. `label` is `nothing` for a
+  merged figure's only summary, which had the internal name `_s1`.
+- A figure's only table has no `_s1` above it, unless `layer_labels` names it.
+  "Show summary" leaves out the rows of a faceted figure's reference line, as
+  "Show data" does. An open table is built again after a channel pick.
+- `plot_texts` has `lower` and `upper`, the headings of a computed interval's
+  bounds; both take `{width}`.
+
 ## 0.2.192
 
 - `write_vitepress_head(path, public_dir)` sets up a VitePress or

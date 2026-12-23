@@ -1,10 +1,12 @@
 // LOCKSTEP: a captioned plot's "Show summary" pane against `plot_summary_table`.
 // Each figure's pane is opened and read off the page: a heading, a caption and a
 // table make one section. A table without a caption is a source without a summary,
-// which the pane lists raw and `plot_summary_table` leaves out.
+// which the pane lists raw and `plot_summary_table` leaves out; beside one, a
+// summary shows its source's own name (`_s1`), which `plot_summary_table` does not
+// give. A key is compared by the exact value its cell sorts by.
 (async function () {
     const failures = [];
-    let figures = 0, numbers = 0, checks = 0;
+    let figures = 0, numbers = 0, estimates = 0, checks = 0;
     const fixture = window.AOV_FIXTURE;
     const pause = () => new Promise(resolve => setTimeout(resolve, 10));
     async function ready(id) {
@@ -16,6 +18,7 @@
     }
     function paneSections(body) {
         const sections = [];
+        const alone = body.querySelectorAll('table').length === 1;
         let label = null, caption = null;
         for (const el of body.children) {
             if (el.tagName === 'H6') {
@@ -26,10 +29,11 @@
                 const table = el.querySelector('table');
                 if (caption !== null) {
                     sections.push({
-                        label, caption,
+                        label: !alone && /^_s[0-9]+$/.test(label) ? null : label, caption,
                         columns: Array.from(table.querySelectorAll('thead th'), th => th.textContent),
                         rows: Array.from(table.querySelectorAll('tbody tr'),
-                            tr => Array.from(tr.children, td => td.textContent)),
+                            tr => Array.from(tr.children, (td, i) => i < tr.children.length - 1
+                                ? td.dataset.sortValue ?? td.textContent : td.textContent)),
                     });
                 }
                 label = null; caption = null;
@@ -71,11 +75,19 @@
             if (gotRounded !== rounded) failures.push(x + ' at ' + p + ' digits: ' + gotRounded + ' but ' + rounded);
             if (String(x) !== plain) failures.push(x + ': ' + String(x) + ' but ' + plain);
         }
+        for (const id of Object.keys(fixture.estimates)) {
+            const fig = AoV._tableFigure(id);
+            for (const [median, lo, hi, counts, sigfigs, want] of fixture.estimates[id]) {
+                estimates++;
+                const got = AoV._summaryCell(fig, {median, lo, hi, counts}, sigfigs === null ? undefined : sigfigs);
+                if (got !== want) failures.push(id + ' ' + JSON.stringify([median, lo, hi, counts, sigfigs]) + ': ' + got + ' but ' + want);
+            }
+        }
     } catch (e) {
         failures.push(String(e && e.stack || e));
     }
     const result = document.createElement('pre');
     result.id = 'aov-summary-results';
-    result.textContent = JSON.stringify({figures, numbers, checks, failures});
+    result.textContent = JSON.stringify({figures, numbers, estimates, checks, failures});
     document.body.append(result);
 })();

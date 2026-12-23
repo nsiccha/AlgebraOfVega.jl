@@ -81,7 +81,7 @@ function _auto_summary_args(spec)
         a = extract_transformation(layer, PredictiveHistogramAnalysis)
         if !isnothing(a)
             return (; kind=:precomputed_ribbon, value=:median, point_col="median",
-                    bands=_summary_band_args(a, _ppc_width_label), point=:median)
+                    bands=_summary_band_args(a, _ppc_width_label), point=:median, counts=true)
         end
         a = extract_transformation(layer, PrecomputedRibbonAnalysis)
         if !isnothing(a)

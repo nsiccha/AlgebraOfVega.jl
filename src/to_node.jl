@@ -526,6 +526,7 @@ function _to_node(spec, source::_FigureSource, bound_tables=_bound_tables(spec);
     # export reads everything in it, the embedded rows included, as bound.
     bound = _bound_dataset(vl, bound_tables)
     isnothing(bound) || (vl = bound.vl)
+    _note_row_names(vl)
     json = _vl_json(_wire_spec(vl))
     id = _sanitize_id(something(id, "vega-" * string(abs(hash(isnothing(bound) ? json : bound.key)), base=16)))
     area = isnothing(bound) ? (; class="aov-plot-area") :
@@ -567,6 +568,36 @@ function _to_node(spec, source::_FigureSource, bound_tables=_bound_tables(spec);
         source,
         PlotSummary(plot_summary_md(vl; id=id)),
     )
+end
+
+# The columns of the rows a figure embeds, for a caller that checks names a page
+# gave against them (`with_plot_caption`'s `table_columns`), so that no other
+# figure pays for reading them: `(f(), names)`, where `names` is `nothing` when
+# Julia does not hold every row the figure draws (a table read from a URL, or
+# one still empty).
+function _with_row_names(f)
+    seen = Ref{Union{Nothing,Vector{String}}}(nothing)
+    node = task_local_storage(f, :aov_row_names, seen)
+    node, seen[]
+end
+function _note_row_names(vl)
+    seen = get(task_local_storage(), :aov_row_names, nothing)
+    isnothing(seen) || (seen[] = _row_names(vl))
+    nothing
+end
+function _row_names(vl)
+    names, known = OrderedSet{String}(), true
+    _each_view(vl) do view
+        data = get(view, "data", nothing)
+        isnothing(data) && return
+        rows = data isa AbstractDict ? get(data, "values", nothing) : nothing
+        known &= rows isa AbstractVector && !isempty(rows)
+        known || return
+        for r in rows
+            r isa AbstractDict && foreach(k -> push!(names, string(k)), keys(r))
+        end
+    end
+    known && !isempty(names) ? collect(names) : nothing
 end
 
 # The Vega-Lite dict `to_node`/`update_spec` embed: `spec` with the width/height

@@ -25,7 +25,7 @@ dashboard's captioned plots showed English buttons and "Show data").
     @test custom.share == de.share
     @test AlgebraOfVega._plot_text(custom, :image; format="PNG") == "Bild (PNG)"
     @test AlgebraOfVega._plot_text(de, :interval; point="Median", width="95%") ==
-        "Median [95%-Kredibilitätsintervall]"
+        "Median (95%-Kredibilitätsintervall)"
 
     # refused: an unknown locale, text name or placeholder would otherwise
     # render English or a literal "{fromat}" without any error (dev §1;
@@ -135,9 +135,9 @@ download in German, and an English card's in English, on the same page.
         with_plot_caption(spec, "Run times"; plot_id="texts-en"))
     page = to_html(cards; texts=de, source=:inline)
     expected = Dict(
-        "texts-de" => (; caption="Median [95%-Kredibilitätsintervall]", no_data=de.no_data,
+        "texts-de" => (; caption="Median (95%-Kredibilitätsintervall)", no_data=de.no_data,
             no_summary=de.no_summary, lang="de"),
-        "texts-en" => (; caption="Median [95% credible interval]", no_data="(no data available)",
+        "texts-en" => (; caption="Median (95% credible interval)", no_data="(no data available)",
             no_summary="(no summary data available)", lang="en"))
     payload = replace(JSON.json((; expected)), "</" => "<\\/")
     driver = read(joinpath(@__DIR__, "plot_texts.js"), String)

@@ -25,8 +25,10 @@
         for (let i = 0; i < 200 && !details.querySelector('.aov-table-frame'); i++) await pause(10);
         return details.querySelector('.aov-data-raw-body');
     };
-    // A row as the text of its cells, and the rows a table shows.
-    const rowText = tr => [...tr.cells].map(td => td.textContent).join('|');
+    // A row as the exact values of its cells (a number's is what it is sorted
+    // by: its text is rounded, in the figure's locale), and the rows a table shows.
+    const exact = td => td.dataset.sortValue ?? td.textContent;
+    const rowText = tr => [...tr.cells].map(exact).join('|');
     const shown = root => [...root.querySelectorAll('tbody > tr')].map(rowText);
     const pagers = root => [...root.querySelectorAll('.aov-table-pager')];
     const range = nav => nav.querySelector('.aov-table-pager-range').textContent;
@@ -46,9 +48,9 @@
         return out;
     };
     // What HTMXObjects' `sortTable` makes of the same rows as one whole table.
-    const wholeSorted = (rows, cols, col, clicks) => {
+    const wholeSorted = (rows, cols, col, clicks, look) => {
         const table = document.createElement('table');
-        table.append(AoV._tableHead(cols, (i, th) => window.sortTable(i, th)), AoV._tableBody(rows, cols));
+        table.append(AoV._tableHead(cols, (i, th) => window.sortTable(i, th), look), AoV._tableBody(rows, cols, null, look));
         table.style.display = 'none';
         document.body.append(table);
         const th = table.querySelectorAll('th')[col];
@@ -171,15 +173,17 @@
                 const dir = clicks === 1 ? 'ascending' : 'descending';
                 check(th.getAttribute('aria-sort') === dir, name + ' is ' + th.getAttribute('aria-sort') + ', not ' + dir);
                 check(table.querySelectorAll('th[aria-sort]').length === 1, name + ': several headings carry aria-sort');
-                same(allPages(body), wholeSorted(rows, cols, col, clicks), name + ' ' + dir + ' against HTMXObjects sortTable');
+                same(allPages(body), wholeSorted(rows, cols, col, clicks, pages._aovPages.look), name + ' ' + dir + ' against HTMXObjects sortTable');
             }
         }
         const scores = rows.map(r => r.score);
+        const firstScore = () => body.querySelector('tbody > tr').cells[cols.indexOf('score')];
         table.querySelectorAll('th')[cols.indexOf('score')].click();
-        check(Number(body.querySelector('tbody > tr').cells[cols.indexOf('score')].textContent) === Math.min(...scores),
-            'ascending score does not start at the smallest of all rows');
+        check(Number(exact(firstScore())) === Math.min(...scores), 'ascending score does not start at the smallest of all rows');
+        check(firstScore().textContent === String(Math.min(...scores)).replace('-', '−'),
+            'the smallest score reads ' + firstScore().textContent);
         table.querySelectorAll('th')[cols.indexOf('score')].click();
-        check(Number(body.querySelector('tbody > tr').cells[cols.indexOf('score')].textContent) === Math.max(...scores),
+        check(Number(exact(firstScore())) === Math.max(...scores),
             'descending score does not start at the largest of all rows');
         // Sorting reorders a copy: the plot's rows and the CSV are as they were.
         same(AoV._plotGroups('dp-pages')[0].rows.map(r => cols.map(c => String(r[c])).join('|')).slice(0, 5),
