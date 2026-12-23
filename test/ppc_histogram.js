@@ -35,11 +35,11 @@
             id + ' indistinguishable lines');
     }
 
-    // The drawn legend's entries.
-    function entries(view) {
+    // The drawn legend's entries, or the axes' titles.
+    function entries(view, role = 'legend-label') {
         const out = [];
         (function walk(it) {
-            if (it.role === 'legend-label') (it.items || []).forEach(l => out.push(l.text));
+            if (it.role === role) (it.items || []).forEach(l => out.push(l.text));
             else (it.items || []).forEach(walk);
         })(view.scenegraph().root);
         return out.sort().join('|');
@@ -87,8 +87,16 @@
             await hover('sparse', sparse, 2, {'95% interval':'0–0.9', '50% interval':'0–0'});
             // The words follow the locale as the numbers do, in the legend too.
             const german = await ready('german');
-            await hover('german', german, 1.05, {Klasse:'[1, 3)', Beobachtet:'2', 'Prädiktiver Median':'3',
+            await hover('german', german, 1.05, {Klasse:'[1; 3)', Beobachtet:'2', 'Prädiktiver Median':'3',
                 '95%-Intervall':'1,1–4,9', '50%-Intervall':'2–4'});
+            // Fractional edges in the locale's decimal mark, and the axes' titles.
+            const edges = await ready('edges'), edgesDe = await ready('edges-de');
+            await hover('edges', edges, 0, {Bin:'[-0.5, 0.5)'});
+            await hover('edges', edges, 1, {Bin:'[0.5, 1.25]'});
+            await hover('edges-de', edgesDe, 0, {Klasse:'[-0,5; 0,5)'});
+            await hover('edges-de', edgesDe, 1, {Klasse:'[0,5; 1,25]'});
+            check(entries(edges, 'axis-title') === 'Count|Value', 'axes ' + entries(edges, 'axis-title'));
+            check(entries(edgesDe, 'axis-title') === 'Anzahl|Wert', 'German axes ' + entries(edgesDe, 'axis-title'));
             check(entries(view) === '50% interval|95% interval|Observed|Predictive median', 'legend ' + entries(view));
             check(entries(german) === '50%-Intervall|95%-Intervall|Beobachtet|Prädiktiver Median', 'German legend ' + entries(german));
         }

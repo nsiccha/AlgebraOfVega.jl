@@ -843,14 +843,6 @@ end
 # `visual(...; legend=(; markersize=…))` restyles the entry's symbol, not the mark
 # (`_legend_mark`). A scale draws its own channel over any legend key, so an entry
 # whose dash or opacity is restyled rides on another channel (`_entry_channel`).
-# The labels AoV gives a figure's own layers (a predictive histogram's), in the
-# figure's locale, before the legend entries are built from them.
-_word_labels!(spec) = spec
-function _word_labels!(spec::Dict)
-    words, decimal = _spec_locale_words(spec), _spec_decimal(spec)
-    _each_unit_rows((unit, _) -> _word_tagged!(unit, "_aov_label", words, decimal), spec)
-    spec
-end
 _apply_label_legends!(spec) = spec
 function _apply_label_legends!(spec::Dict)
     labelled = Tuple{Dict,String,Vector{Dict},Bool}[]
@@ -3998,6 +3990,7 @@ end
 # `scales(Layout=…)`), so it only fills a count nobody set.
 _finish_vegalite!(spec, ::Dict, sc=nothing) = _apply_axis_category_labels!(spec)
 function _finish_vegalite!(spec, v, sc=nothing)
+    _each_ribbon_view!(_word_texts!, spec)
     _each_ribbon_view!(_apply_finish_defaults!, spec)
     spec = _finish_ribbon_views!(spec)
     _each_ribbon_view!(_apply_axis_defaults!, spec)
@@ -4014,12 +4007,12 @@ function _finish_vegalite!(spec, v, sc=nothing)
     _each_ribbon_view!(_apply_tooltip_titles!, spec)
 end
 
-# Complete the histogram defaults, word AoV's own rows in the figure's locale
-# (`_word_tooltip!`), then tell repeated titles apart so every row is
+# Complete the histogram defaults, word the estimate rows in the figure's
+# locale (`_word_estimates!`), then tell repeated titles apart so every row is
 # shown (`_distinct_tooltip_titles`, src/vl_helpers.jl).
 _apply_tooltip_titles!(spec) = spec
 function _apply_tooltip_titles!(spec::Dict)
-    words, decimal = _spec_locale_words(spec), _spec_decimal(spec)
+    words = _spec_locale_words(spec)
     _each_encoded(spec) do node, _
         enc = node["encoding"]
         source = pop!(node, _AOV_HISTOGRAM, nothing)
@@ -4027,7 +4020,7 @@ function _apply_tooltip_titles!(spec::Dict)
         isnothing(source) || _histogram_tooltip!(node, source, get(spec, "config", nothing))
         tt = get(enc, "tooltip", nothing)
         tt isa AbstractVector || return
-        _word_tooltip!(tt, words, decimal)
+        _word_estimates!(tt, words)
         length(tt) > 1 || return
         distinct = _distinct_tooltip_titles(tt)
         distinct === tt || (enc["tooltip"] = distinct)
@@ -4047,7 +4040,7 @@ function _repeats_tooltip_titles(spec::Dict)
 end
 # Log tick values and tick counts, again once a ribbon's interval drawing is
 # built (it gets x encodings of its own); every pass keeps what is set.
-_apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_word_labels!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec))))))))))
+_apply_axis_defaults!(spec) = _apply_axis_category_labels!(_apply_interval_switch!(_apply_ref_labels!(_apply_label_legends!(_apply_legend_swatches!(_apply_tooltip_time!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(spec)))))))))
 _apply_finish_defaults!(spec) = _apply_legend_frame_default!(_apply_estimate_units!(_apply_tooltip_time!(_apply_interval_offset_order!(_apply_finish_defaults_inner!(spec)))))
 _apply_finish_defaults_inner!(spec) = _apply_ink_paint!(_fit_gradient_labels!(_one_paint_guide!(_heatmap_seams!(_apply_tick_cap!(_apply_listed_ticks!(_apply_log_ticks!(_apply_log_domain_filters!(_apply_log_bar_base!(_apply_no_zero_default!(_apply_wrap_default!(spec)))))))))))
 
