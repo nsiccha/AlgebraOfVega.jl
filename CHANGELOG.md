@@ -21,8 +21,8 @@ failing at run time with a `MethodError`.
   dimension given to `auto_remap_node`, or in `auto_remap=(; dims)`, by its
   field name alone takes the mapping's label (`color=:dose => "Dose group"`), as
   do a `fixed` field and an `axes=true` field that `dims` does not list. The
-  picker, the legend and the facet headers all show it. They showed the bare
-  field name for the first and "Dose" for the others, in the figure too. A
+  picker, the legend and the facet headers all show it. The first showed the
+  bare field name and the others "Dose", the first two in the figure as well. A
   field without a label reads as its name does, `dose_group` as "Dose Group". A
   label written in `dims` is used as before.
 - `resolve_channels` has `labels`, a `Dict` of field name to label for the
