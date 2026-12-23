@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.200
+
+- **A figure of one labelled reference layer keeps its panels.**
+  `data(refs) * mapping(:level; text=:name, col=:site) * visual(HLines)` drew
+  one panel with every site's line and label in it. It now draws one panel per
+  site, each with its own line and label, as it does beside a second layer. The
+  same holds for `VLines`, `HSpan` and `VSpan`, and for `row=` and `layout=`.
+
 ## 0.2.199
 
 - **A summary table lists its rows in the order the figure draws them.** Where

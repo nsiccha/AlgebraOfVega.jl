@@ -317,3 +317,55 @@ end
         end
     end
 end
+
+# A figure whose only layer is a labelled reference kept its `col=`/`row=`/`layout=`
+# on the line's unit when that became the first of two layers. Vega-Lite ignores a
+# facet inside a layer, so the figure drew one panel with every label in it (found
+# with snag `hlines-label-lef-58f3ecea`).
+@testitem "a figure of one labelled reference layer keeps its panels" tags=[:reflabels, :facet, :regression] begin
+    using AlgebraOfVega
+    refs = (; k=["A", "B", "C"], g=["u", "v", "u"], from=[5.0, 6.0, 7.0], to=[6.0, 7.0, 8.0], name=["a", "b", "c"])
+    line(kind; p...) = data(refs) * mapping(:from; text=:name, p...) * visual(kind)
+    span(kind; p...) = data(refs) * mapping(:from, :to; text=:name, p...) * visual(kind)
+    for (mark, layer) in ("rule" => (; p...) -> line(HLines; p...), "rule" => (; p...) -> line(VLines; p...),
+            "rect" => (; p...) -> span(HSpan; p...), "rect" => (; p...) -> span(VSpan; p...))
+        for (panels, channels) in ((; col=:k) => ["column"], (; row=:k) => ["row"], (; col=:k, row=:g) => ["column", "row"], (; layout=:k) => nothing)
+            vl = to_vegalite(layer(; panels...))
+            # The facet is the figure's, with the line and its label in every panel.
+            @test isnothing(channels) ? vl["facet"]["field"] == "k" : sort!(collect(keys(vl["facet"]))) == channels
+            units = vl["spec"]["layer"]
+            @test [AlgebraOfVega._mark_type(u["mark"]) for u in units] == [mark, "text"]
+            @test !any(u -> any(ch -> haskey(u["encoding"], ch), ("column", "row", "facet")), units)
+            @test !haskey(vl, "layer") && !haskey(vl, "encoding")
+            @test any(p -> p["name"] == "aov_ref_rows", vl["params"])
+        end
+    end
+    # The figure's own settings stay where the facet reads them.
+    sized = to_vegalite(line(HLines; col=:k) * config(width=200, height=90, facet=(; linkyaxes=:none)))
+    @test sized["spec"]["width"] == 200 && sized["spec"]["height"] == 90 && !haskey(sized, "width")
+    @test sized["resolve"]["scale"]["y"] == "independent"
+    @test to_vegalite(line(HLines; layout=:k) * config(columns=1))["columns"] == 1
+    # It is the facet a figure of several layers gets.
+    several = to_vegalite(line(HLines; row=:k => "Site") + data(refs) * mapping(:from; row=:k => "Site") * visual(HLines))
+    @test to_vegalite(line(HLines; row=:k => "Site"))["facet"] == several["facet"]
+    # `text_position=:inside` still places the label, and its tag is consumed.
+    inside = to_vegalite(data(refs) * mapping(:from; text=:name, col=:k) * visual(VLines; text_position=:inside))
+    @test inside["spec"]["layer"][2]["mark"]["baseline"] == "alphabetic"
+    @test any(p -> p["name"] == "aov_ref_left", inside["params"]) && !occursin("_aov_ref_position", repr(inside))
+end
+
+@testitem "a figure of one labelled reference layer draws its panels in the browser" setup=[AoVChrome] tags=[:reflabels, :facet, :browser, :regression] begin
+    using AlgebraOfVega, JSON
+    include(joinpath(@__DIR__, "browser_checks.jl"))
+    refs = (; k=["A", "B", "C"], from=[5.0, 6.0, 7.0], to=[6.0, 7.0, 8.0], name=["at A", "at B", "at C"])
+    line(kind; p...) = data(refs) * mapping(:from; text=:name, p...) * visual(kind)
+    span(kind; p...) = data(refs) * mapping(:from, :to; text=:name, p...) * visual(kind)
+    figs = ["hlines-col" => line(HLines; col=:k), "hlines-row" => line(HLines; row=:k), "hlines-layout" => line(HLines; layout=:k),
+        "vlines-col" => line(VLines; col=:k), "vlines-row" => line(VLines; row=:k), "hspan-layout" => span(HSpan; layout=:k),
+        "vspan-row" => span(VSpan; row=:k),
+        "inside-col" => data(refs) * mapping(:from; text=:name, col=:k) * visual(VLines; text_position=:inside)]
+    body = join("<div style='width:592px'>" * html(vdraw(f; id)) * "</div>" for (id, f) in figs) *
+        "<script>window.AOV_REF_FIGURES = " * JSON.json(first.(figs)) * ";</script>"
+    browser_checks(body, joinpath(@__DIR__, "ref_labels_lone.js"), "aov-ref-lone-results";
+        min_checks=8 * 14, window_size="1200,6000", budget=20000)
+end
