@@ -510,9 +510,11 @@ Julia (an interval or ribbon summary, a faceted `density()`, a faceted figure
 whose layers draw different tables, the channel picker's combined columns) is
 refused with an `ArgumentError`: refresh it with [`update_spec`](@ref).
 """
-to_node(spec; id=nothing, width=nothing, height=nothing, actions=false, signals=nothing, fit_width=true, mount=:eager) =
+function to_node(spec; id=nothing, width=nothing, height=nothing, actions=false, signals=nothing, fit_width=true, mount=:eager)
+    spec = _resolved_figure(spec)
     _to_node(spec, _report_lowering(spec, width, height), _bound_tables(spec);
         id, width, height, actions, signals, fit_width, mount)
+end
 
 # `to_node` with the figure a report draws for it (`_FigureSource`), for a spec
 # whose layers draw the bound tables `bound_tables` (the picker lowers its

@@ -17,7 +17,7 @@ using AlgebraOfVega: AlgebraOfVega, Layer, Layers, AbstractAlgebraic, Visual,
     FrequencyAnalysis, ExpectationAnalysis, _LinestylePattern,
     _extract_drawable, _draw_kwargs, _is_faceted, _sdraw_check, _spec_layer_encodings,
     _static_drawable, _sdraw_scales, _hide_static_panel_headers, _static_img,
-    _drawable_facet_fields, _panel_label_tables, _panel_label_map, _panel_key_part,
+    _drawable_facet_fields, _resolved_figure, _panel_label_tables, _panel_label_map, _panel_key_part,
     _opaque_background
 using AlgebraOfVega.PlotTypes: Plot
 
@@ -183,6 +183,7 @@ _to_aog(ls::Layers) = AoG.Layers(AoG.Layer[_to_aog(l) for l in ls.layers])
 # values, plus the authored drawable and the panel labels `_label_static_panels!`
 # reads after drawing.
 function _static_draw_args(spec, position)
+    spec = _resolved_figure(spec; page=false)
     _sdraw_check(spec)
     authored, cfg = _extract_drawable(spec)
     kw = _draw_kwargs(cfg; faceted=_is_faceted(authored),

@@ -167,6 +167,13 @@ is a column name or one-based index in the table's column order, optionally
 paired with modifiers and a label:
 `:x => "X label"`, `:g => sorter("b", "a") => "Group"`, `:k => nonnumeric`,
 `direct(values)`, `dims(1)`.
+
+A function draws its value for each row: `:x => log10 => "log10 x"`, and
+`(:a, :b) => (/) => "a / b"` for several columns. The plot's rows then hold the
+result as a column (`x_computed`) beside the table's own. A page cannot run the
+function, so `vdraw` refuses it on a table whose rows the page brings
+([`by_url`](@ref), `data(table; name)`), and on the value of a `bands=` summary,
+whose bands are columns of their own.
 """
 mapping(args...; kwargs...) = Layer(positional = Any[_selector(a) for a in args],
     named = NamedArguments(Symbol[k for k in keys(kwargs)], Any[_selector(v) for v in values(kwargs)]))

@@ -165,6 +165,8 @@ end
             # Each (g, k) group at a single x: the glyph marks the rows.
             "a bands= ribbon whose glyph marks the rows" => () -> to_node(
                 data(rows) * mapping(:x, :y; color = :g) * lineribbon(bands = [:y => :y], detail = [:k]); id = "u-r"),
+            "a function in a mapping" => () -> to_node(
+                data(rows) * mapping(:x => (v -> 2v), :y) * visual(Lines); id = "u-r"),
             "a faceted figure whose layers draw different tables" => () -> to_node(
                 (data(OBS) * mapping(:x, :y) * visual(Scatter) + data(rows) * mapping(:x, :y) * visual(Lines)) *
                 mapping(; col = :g); id = "u-r"),
@@ -243,7 +245,11 @@ end
             # Chrome on hosted runners otherwise requests /favicon.ico late,
             # after the inputs change. The offline check measures plot traffic.
             @test occursin("</head>", page)
-            page = replace(page, "</head>" => "<link rel=\"icon\" href=\"data:,\"></head>"; count=1)
+            # A constant scrollbar: on a page about as tall as the window it would
+            # come and go with the rows, and a plot whose frame gets narrower is
+            # rightly drawn anew, while the driver checks that new rows keep it.
+            page = replace(page, "</head>" => "<link rel=\"icon\" href=\"data:,\">" *
+                "<style>html{overflow-y:scroll}</style></head>"; count=1)
             driver = read(joinpath(@__DIR__, "bound_columns.js"), String)
             # The inlined vega-embed carries a literal `</body>`: splice at the last one.
             at = findlast("</body>", page)
