@@ -15,7 +15,7 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
-## 0.2.194
+## 0.2.197
 
 - **The channel picker names its dimensions as the figure's mapping does.** A
   dimension given to `auto_remap_node`, or in `auto_remap=(; dims)`, by its
