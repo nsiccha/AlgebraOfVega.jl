@@ -73,14 +73,10 @@ A tooltip writes a whole number exactly and any other number at four significant
 digits, in a unit from 10,000 on (`22.43k`), in the figure's locale. The data and
 the downloads keep the exact values. Set `"format"` on a row of an explicit
 `encoding` tooltip to choose another [d3 format](https://d3js.org/d3-format), or
-set one for the whole figure:
-
-```julia
-figure * config(config=(; tooltipFormat=(; numberFormat=".6~r")))
-```
-
-An explicit tooltip row needs `"type" => "quantitative"` to be written as a
-number. This behavior requires AlgebraOfVega 0.2.194 or later.
+set one for the whole figure with
+`config(config=(; tooltipFormat=(; numberFormat=".6~r")))`. An explicit tooltip
+row needs `"type" => "quantitative"` to be written as a number. This behavior
+requires AlgebraOfVega 0.2.194 or later.
 
 ## Axis titles
 
