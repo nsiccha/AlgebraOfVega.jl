@@ -57,6 +57,59 @@ using TestItemRunner
     @test_throws ArgumentError ppc_histogram(obs, [[NaN]]; bins=0:3)
 end
 
+# The words AoV writes into the figure follow its locale, as its numbers do; they
+# were English over German numbers. They are `config.locale.words`, the same in the
+# tooltip and the legend.
+@testitem "Predictive histogram's tooltip and legend follow the figure's locale" tags=[:tidybayes, :locale] begin
+    using AlgebraOfVega
+    h = ppc_histogram([0.1, 0.2, 1.4], [[0.2, 1.3, 1.4], [0.2, 0.4, 1.4]]; bins=0:1:3, probs=[0.875, 0.5])
+    de, en = locale_config(:de), locale_config(:en)
+    each(f, n) = n isa AbstractDict ? (f(n); foreach(v -> each(f, v), values(n))) :
+        n isa AbstractVector ? foreach(v -> each(f, v), n) : nothing
+    # The tooltip's titles, the names the readout uses, and the legend's entries.
+    function words(vl)
+        tips, labels, entries = String[], String[], String[]
+        each(vl) do n
+            get(n, "opacity", nothing) isa AbstractDict && haskey(n, "tooltip") && append!(tips, [t["title"] for t in n["tooltip"]])
+            haskey(n, "_aov_label") && push!(labels, n["_aov_label"])
+            haskey(n, "datum") && haskey(n, "legend") && push!(entries, n["datum"])
+        end
+        (; tips, labels=sort(labels), entries=sort(entries))
+    end
+    bands_en, bands_de = ["87.5% interval", "50% interval"], ["87,5%-Intervall", "50%-Intervall"]
+    english = ["Bin", "Observed", "Predictive median", bands_en...]
+    german = ["Klasse", "Beobachtet", "Prädiktiver Median", bands_de...]
+    for (fig, want) in ((h, english), (h * en, english), (h * de, german), (h * en * de, german), (h * de * en, english))
+        got = words(to_vegalite(fig))
+        @test got.tips == want
+        # Every drawn series is named as its tooltip row is.
+        @test got.labels == got.entries == sort(want[2:end])
+        @test !occursin("_aovWord", to_json(fig))
+    end
+    # Only the locale differs: nothing else in an English figure moves.
+    @test to_vegalite(h * en)["layer"] == to_vegalite(h)["layer"]
+    # The table beneath a captioned figure has the tooltip's headings.
+    heading(fig) = only(plot_summary_table(to_vegalite(fig))).columns
+    @test "Beobachtet" in last.(heading(h * de)) && "Observed" in last.(heading(h))
+
+    # The author's labels stay, in the words AoV would have replaced too.
+    line = data((; x=[1, 2], y=[1, 2])) * mapping(:x, :y) * visual(Lines; color=:ink, label="Observed")
+    vl = words(to_vegalite((h + line) * de))
+    @test sort(vl.entries) == sort(["Observed"; german[2:end]])
+    # A label for the whole histogram names each of its series, in a composed figure.
+    vl = words(to_vegalite((h * visual(; label="Observed") + line * visual(; label="Line")) * de))
+    @test vl.labels == [fill("Line", count(==("Line"), vl.labels)); fill("Observed", 5)]
+    @test vl.tips == german
+
+    # A figure words its own, all or some.
+    own(; kw...) = config(config=(; locale=(; words=(; kw...))))
+    vl = words(to_vegalite(h * de * own(; observed="Erhebung", band="{width}-KrI")))
+    @test vl.tips == ["Klasse", "Erhebung", "Prädiktiver Median", "87,5%-KrI", "50%-KrI"]
+    @test vl.labels == vl.entries == sort(vl.tips[2:end])
+    @test_throws ArgumentError to_vegalite(h * own(; band="{point} {width}"))
+    @test_throws ArgumentError to_vegalite(h * own(; observed="{width}"))
+end
+
 @testitem "Predictive histogram steps and hover in vdraw and standalone HTML" setup=[AoVChrome] tags=[:browser, :tidybayes] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -71,7 +124,7 @@ end
             fig = h * config(width=480, height=180)
             head = join(html(n) for n in vega_head(; source=:inline))
             displayed = head * html(vdraw(fig; id="displayed")) * html(vdraw(single; id="single")) *
-                html(vdraw(sparse; id="sparse"))
+                html(vdraw(sparse; id="sparse")) * html(vdraw(fig * locale_config(:de); id="german"))
             # Keep the standalone page free of the AoV runtime. Capture
             # vega-embed's result without changing the spec or options.
             capture = """<script>
@@ -101,7 +154,7 @@ end
                 if !isnothing(result)
                     report = JSON.parse(replace(result[1], "&lt;" => "<", "&gt;" => ">", "&amp;" => "&"))
                     @info "predictive histogram browser checks" name checks=report["checks"]
-                    @test report["checks"] >= 18
+                    @test report["checks"] >= (name == "displayed" ? 40 : 18)
                     @test isempty(report["failures"])
                 end
             end

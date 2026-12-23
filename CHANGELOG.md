@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.195
+
+- **A predictive histogram's tooltip and legend are in the figure's language.**
+  `ppc_histogram(...) * locale_config(:de)` reads "Klasse", "Beobachtet",
+  "Prädiktiver Median" and "95%-Intervall", where it read "Bin", "Observed",
+  "Predictive median" and "95% interval" over German numbers. The tooltip and the
+  legend use the same words. English figures are unchanged, and a label written
+  with `visual(label=…)` is never replaced. The words are `bin`, `observed`,
+  `predictive_median` and `band` of `config.locale.words`, which a figure can
+  replace: `config(config=(; locale=(; words=(; observed="Survey"))))`.
+
 ## 0.2.194
 
 - **An interval or ribbon tooltip's title is in the figure's language**, as its

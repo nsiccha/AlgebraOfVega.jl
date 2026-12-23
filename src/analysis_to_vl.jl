@@ -332,11 +332,13 @@ end
 _bands_estimate(point_col, widest, probs, point) =
     (something(point, point_col), isnothing(probs) ? widest : _estimate_width(probs))
 _estimate_width(probs) = string(round(Int, maximum(probs) * 100), "%")
-# Word the estimate rows of a finished tooltip list.
-function _word_estimates!(tooltip::AbstractVector, words)
+# Word the estimate rows and a predictive histogram's of a finished tooltip list.
+function _word_tooltip!(tooltip::AbstractVector, words, decimal)
     for row in tooltip
-        parts = row isa AbstractDict ? pop!(row, _AOV_ESTIMATE_PARTS, nothing) : nothing
+        row isa AbstractDict || continue
+        parts = pop!(row, _AOV_ESTIMATE_PARTS, nothing)
         isnothing(parts) || (row["title"] = _estimate_title(words, parts...))
+        _word_tagged!(row, "title", words, decimal)
     end
 end
 # First among the layer's transforms, in order: a coloured ribbon's group filter
@@ -691,21 +693,22 @@ _tidybayes_name(a::TidybayesAnalysis) = string(nameof(typeof(a)))
 # One target spans the whole bin, including when every count is zero.
 # Keep the median exact (integer or half-integer) and round each interval
 # independently using the same precision and locale as other ribbons.
-function _histogram_hover(x_label, bands, labels, last_edge)
-    tips = Dict{String,Any}[
-        _tooltip_entry("bin", "nominal", "Bin"),
-        Dict("field" => "observed", "type" => "quantitative", "title" => "Observed", "format" => ",.0f"),
-        Dict("field" => "median", "type" => "quantitative", "title" => "Predictive median", "format" => ",.1~f")]
+function _histogram_hover(x_label, bands, widths, last_edge)
+    row(field, type, word...; kw...) = _tag_word!(Dict{String,Any}("field" => field, "type" => type,
+        (string(k) => v for (k, v) in kw)...), "title", word...)
+    tips = Dict{String,Any}[row("bin", "nominal", "bin"),
+        row("observed", "quantitative", "observed"; format=",.0f"),
+        row("median", "quantitative", "predictive_median"; format=",.1~f")]
     enc = Dict{String,Any}(
         "x" => Dict{String,Any}("field" => "left", "type" => "quantitative", "title" => x_label),
         "x2" => Dict{String,Any}("field" => "right"), "tooltip" => tips, "opacity" => Dict{String,Any}("value" => 0))
     bin = "'[' + datum.left + ', ' + datum.right + (datum.right === $last_edge ? ']' : ')')"
     hover = Dict{String,Any}("mark" => "rect", "encoding" => enc,
         "transform" => Any[Dict("calculate" => bin, "as" => "bin")])
-    for (i, ((lo, hi), label)) in enumerate(zip(bands, labels))
+    for (i, ((lo, hi), width)) in enumerate(zip(bands, widths))
         field = "__aov_interval_$i"
         _push_estimate!(hover, "median", lo, hi; field, count_bounds=true)
-        push!(tips, _tooltip_entry(field, "nominal", label))
+        push!(tips, row(field, "nominal", "band", width))
     end
     hover
 end
@@ -720,20 +723,21 @@ function analysis_to_vl(a::PredictiveHistogramAnalysis, layer::Layer; is_sublaye
         x_type="quantitative", fixed_mark)
 
     # Draw the dashed median last so a coincident observation remains
-    # visible through the gaps. Use the same legends as visual(label=…).
+    # visible through the gaps. Use the same legends as visual(label=…), in the
+    # words of the tooltip rows (`_LOCALE_WORDS`).
     prediction = pop!(layers)
-    labels = [string(_ppc_width_label(p), " interval") for p in a.probs]
-    for (band, label) in zip(layers, labels)
-        band["_aov_label"] = label
+    widths = _ppc_width_label.(a.probs)
+    for (band, width) in zip(layers, widths)
+        _tag_word!(band, "_aov_label", "band", width)
         # Keep the short dashes visible over the overlapping fills.
         band["mark"]["opacity"] *= 0.4
     end
     observed = deepcopy(prediction)
     observed["encoding"]["y"]["field"] = "observed"
     observed["mark"] = Dict{String,Any}("type" => "line", "strokeWidth" => 2, "style" => _AOV_INK)
-    observed["_aov_label"] = "Observed"
+    _tag_word!(observed, "_aov_label", "observed")
     prediction["mark"]["strokeDash"] = [6, 4]
-    prediction["_aov_label"] = "Predictive median"
+    _tag_word!(prediction, "_aov_label", "predictive_median")
     push!(layers, observed, prediction)
 
     # Step after each left edge. Only the last bin contributes its right
@@ -748,7 +752,7 @@ function analysis_to_vl(a::PredictiveHistogramAnalysis, layer::Layer; is_sublaye
             Dict("fold" => ["left", "right"], "as" => ["side", "edge"]),
             Dict("filter" => "datum.side === 'left' || datum.right === $last_edge")]
     end
-    push!(layers, _histogram_hover(x_label, bands, labels, last_edge))
+    push!(layers, _histogram_hover(x_label, bands, widths, last_edge))
     Dict{String,Any}("data" => data_to_vl(table), "layer" => layers)
 end
 

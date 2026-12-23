@@ -691,7 +691,8 @@ function _apply_layer_labels!(units::AbstractVector, layers::AbstractVector)
     for (us, layer) in zip(units, layers)
         label = _layer_label(layer)
         isnothing(label) && continue
-        foreach(u -> u isa AbstractDict && (u["_aov_label"] = label), us)
+        # The author's words replace AoV's own, which would follow the locale.
+        foreach(u -> u isa AbstractDict && (delete!(u, _AOV_WORD); u["_aov_label"] = label), us)
     end
 end
 # `visual(...; legend=(; markersize=12))`, AoG's overrides for the symbols the layer
