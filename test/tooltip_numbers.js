@@ -28,8 +28,16 @@
         })(view.scenegraph().root, 0, 0);
         return out;
     }
-    // Row `title` of each item's tooltip, in the order of the readings.
-    const texts = (view, title) => items(view).sort((a, b) => a.item.datum.i - b.item.datum.i).map(p => p.item.tooltip[title]);
+    // Row `title` of the tooltips of each reading, in order. A scatter draws a
+    // point and the area around it that takes the pointer: both must agree.
+    const reading = p => (p.item.datum.datum || p.item.datum).i;
+    const texts = (view, title) => {
+        const byReading = new Map();
+        items(view).sort((a, b) => reading(a) - reading(b)).forEach(p => {
+            byReading.set(reading(p), (byReading.get(reading(p)) || new Set()).add(p.item.tooltip[title]));
+        });
+        return [...byReading.values()].map(seen => [...seen].join(' | '));
+    };
     const expect = (id, got, want) => check(same(got, want), id + ' reads ' + JSON.stringify(got) + ', not ' + JSON.stringify(want));
 
     const EN = ['68.89', '−0.9066', '34.84', '−59.61', '2,243,517', '22.43k', '2015', '3.812·10⁻⁵', '0.3', '0'];
@@ -41,7 +49,7 @@
         expect('tn-points colour', texts(points, 'Arm').slice(0, 2), ['a', 'b']);
         // Screen readers hear the same numbers, and a pulse that only changes
         // the width still keeps the texts as they are (_keepTextsPatch).
-        const first = items(points).find(p => p.item.datum.i === 1);
+        const first = items(points).find(p => reading(p) === 1 && p.item.description);
         check(/68\.89(?!\d)/.test(first.item.description), 'description: ' + first.item.description);
         check(AoV._readsRowOnly('{"a": aovNumber(datum["v"], {"from":10000})}'), 'aovNumber counts as reading more than its row');
         // The reporter's reading: the tooltip on the page.

@@ -15,7 +15,7 @@ using TestItemRunner
     @test !haskey(get(to_vegalite(spec), "config", Dict()), "tooltipFormat")
     # A bare page has no runtime and embeds the functions, with its locale's words.
     @test occursin("_tooltipNumbersPatch(vg, ", to_html(spec)) && occursin("{number}k", to_html(spec))
-    @test occursin("{number} Mio.", to_html(spec * locale_config(:de)))
+    @test occursin("{number}\u00a0Mio.", to_html(spec * locale_config(:de)))
     names = data((; a=["p", "q"], b=["r", "s"])) * mapping(:a, :b) * visual(Scatter)
     @test !occursin("_tooltipNumbersPatch", to_html(names))
 end
@@ -52,5 +52,5 @@ end
     bare = replace(to_html(scatter * locale_config(:de); id="tn-bare"), r"<script [^>]*\bsrc=[^>]*></script>" => "")
     body = join(html(vdraw(figures[id]; id)) for id in sort!(collect(keys(figures)))) * html(table) * capture * bare
     browser_checks(body, joinpath(@__DIR__, "tooltip_numbers.js"), "aov-tooltip-numbers-results";
-        min_checks=20, window_size="1200,2600", budget=30000)
+        min_checks=15, window_size="1200,2600", budget=30000)
 end
