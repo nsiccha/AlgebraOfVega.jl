@@ -88,6 +88,10 @@ the median and central intervals across simulations, **including zero counts**.
 These are counts per bin, even for unequal widths or dataset sizes. Give
 interval masses in `probs` as distinct numbers between zero and one.
 
+The axes are titled "Value" and "Count" unless the plot sets its own,
+`config(axis=(; xlabel="Dose (mg)"))`. With [`locale_config`](@ref)`(:de)` they
+and the tooltip and legend are in German.
+
 The result is a composable layer for [`vdraw`](@ref), [`to_html`](@ref) and
 [`vsave`](@ref). For predictions already indexed by x, see [`ppc_overlay`](@ref).
 """
@@ -101,6 +105,6 @@ function ppc_histogram(observed::AbstractVector, replicated::AbstractVector; bin
     bands = _ribbon_bands(masses)
     table = _predictive_histogram(observed, replicated, collect(bins), bands)
     columns = [Symbol(lo) => Symbol(hi) for (lo, hi, _) in bands]
-    data(table) * mapping(:left => "Value", :median => "Count") *
+    data(table) * mapping(:left => _LocaleText("value"), :median => _LocaleText("count")) *
         Layer(transformation=PredictiveHistogramAnalysis(columns, masses))
 end

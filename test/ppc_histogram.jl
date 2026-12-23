@@ -84,7 +84,7 @@ end
         @test got.tips == want
         # Every drawn series is named as its tooltip row is.
         @test got.labels == got.entries == sort(want[2:end])
-        @test !occursin("_aovWord", to_json(fig))
+        @test !occursin("_aovBins", to_json(fig))
     end
     # Only the locale differs: nothing else in an English figure moves.
     @test to_vegalite(h * en)["layer"] == to_vegalite(h)["layer"]
@@ -110,6 +110,37 @@ end
     @test_throws ArgumentError to_vegalite(h * own(; observed="{width}"))
 end
 
+# The axis titles "Value" and "Count" and the bins' decimal point stayed English in a
+# German figure. AoV's titles are worded, never the author's, whatever they say.
+@testitem "Predictive histogram's axes and bin ranges follow the figure's locale" tags=[:tidybayes, :locale] begin
+    using AlgebraOfVega
+    h = ppc_histogram([0.1, 0.7], [[0.2, 0.6], [0.7]]; bins=[0, 0.5, 1])
+    de = locale_config(:de)
+    titles(vl) = [unique(String[u["encoding"][c]["title"] for u in vl["layer"] if haskey(get(u["encoding"], c, Dict()), "title")])
+        for c in ("x", "y")]
+    range(vl) = only(t["calculate"] for t in last(vl["layer"])["transform"] if t["as"] == "bin")
+    @test titles(to_vegalite(h)) == [["Value"], ["Count"]]
+    @test titles(to_vegalite(h * de)) == [["Wert"], ["Anzahl"]]
+    @test titles(to_vegalite(h * de * locale_config(:en))) == [["Value"], ["Count"]]
+    for spec in (h, h * locale_config(:en))
+        @test range(to_vegalite(spec)) == "'[' + datum.left + ', ' + datum.right + (datum.right === 1.0 ? ']' : ')')"
+    end
+    @test range(to_vegalite(h * de)) == "'[' + replace('' + datum.left, '.', \",\") + '; ' + " *
+        "replace('' + datum.right, '.', \",\") + (datum.right === 1.0 ? ']' : ')')"
+
+    # The author's titles, in each way of writing them, in AoV's own words too.
+    @test titles(to_vegalite(h * de * config(axis=(; xlabel="Value", ylabel="Count")))) == [["Value"], ["Count"]]
+    @test titles(to_vegalite(h * de * config(axis=(; ylabel="Count")))) == [["Wert"], ["Count"]]
+    @test titles(to_vegalite(h * de, scales(X=(; label="Value")))) == [["Value"], ["Anzahl"]]
+    @test titles(to_vegalite(h * de * config(encoding=(; y=(; title="Count"))))) == [["Wert"], ["Count"]]
+    @test titles(to_vegalite(h * de * config(config=(; locale=(; words=(; value="Dosis")))))) == [["Dosis"], ["Anzahl"]]
+
+    # A default text is an ordinary string until then: every use but the last pass reads English.
+    t = AlgebraOfVega._LocaleText("band", "87.5%")
+    @test t == "87.5% interval" && String(t) isa String && hash(t) == hash("87.5% interval")
+    @test sprint(print, t) == "87.5% interval" && length(AlgebraOfVega._LocaleText("predictive_median")) == 17
+end
+
 @testitem "Predictive histogram steps and hover in vdraw and standalone HTML" setup=[AoVChrome] tags=[:browser, :tidybayes] begin
     using AlgebraOfVega, JSON
     html(x) = sprint(show, MIME"text/html"(), x)
@@ -124,7 +155,9 @@ end
             fig = h * config(width=480, height=180)
             head = join(html(n) for n in vega_head(; source=:inline))
             displayed = head * html(vdraw(fig; id="displayed")) * html(vdraw(single; id="single")) *
-                html(vdraw(sparse; id="sparse")) * html(vdraw(fig * locale_config(:de); id="german"))
+                html(vdraw(sparse; id="sparse")) * html(vdraw(fig * locale_config(:de); id="german")) *
+                join(html(vdraw(ppc_histogram([-0.2, 0.7], [[0.2, 0.6], [0.7]]; bins=[-0.5, 0.5, 1.25]) * c *
+                    config(width=300, height=120); id)) for (c, id) in ((locale_config(:de), "edges-de"), (config(), "edges")))
             # Keep the standalone page free of the AoV runtime. Capture
             # vega-embed's result without changing the spec or options.
             capture = """<script>
@@ -145,8 +178,10 @@ end
                 page = joinpath(dir, "$name.html")
                 write(page, "<!doctype html><meta charset='utf-8'><body>", body,
                     "<script>", driver, "</script></body>")
+                # The window holds the whole page. In a shorter one a scrollbar narrows
+                # the figures, whose delayed redraw clears the tooltip under a hover.
                 output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
-                    --user-data-dir=$(joinpath(dir, "profile")) --window-size=980,1400
+                    --user-data-dir=$(joinpath(dir, "profile")) --window-size=980,2000
                     --virtual-time-budget=30000 --dump-dom $("file://" * page)`,
                     joinpath(dir, "chrome.log"))
                 result = match(r"<pre id=\"ppc-results\">([^<]*)</pre>", output)
@@ -154,7 +189,7 @@ end
                 if !isnothing(result)
                     report = JSON.parse(replace(result[1], "&lt;" => "<", "&gt;" => ">", "&amp;" => "&"))
                     @info "predictive histogram browser checks" name checks=report["checks"]
-                    @test report["checks"] >= (name == "displayed" ? 40 : 18)
+                    @test report["checks"] >= (name == "displayed" ? 50 : 18)
                     @test isempty(report["failures"])
                 end
             end

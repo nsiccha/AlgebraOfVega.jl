@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.196
+
+- **A predictive histogram's axes and bin ranges are in the figure's language too.**
+  `ppc_histogram(...) * locale_config(:de)` titles its axes "Wert" and "Anzahl",
+  where they read "Value" and "Count", and writes a bin's range as `[0,5; 1)`,
+  where it read `[0.5, 1)`. English figures are unchanged, and a title
+  the figure sets, with `config(axis=(; xlabel, ylabel))` or a scale's `label`, is
+  never replaced. The words are `value` and `count` of `config.locale.words`.
+
 ## 0.2.195
 
 - **A predictive histogram's tooltip and legend are in the figure's language.**

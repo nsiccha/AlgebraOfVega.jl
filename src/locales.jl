@@ -41,13 +41,15 @@ end
 # what an estimate's tooltip row holds, `median (95% interval)`, German
 # `Median (95%-Intervall)`, after the value's label; their names and placeholders
 # are `PlotTexts`', whose texts word a summary's caption and are the page's, not the
-# figure's. The others name a predictive histogram's tooltip rows and legend
-# entries. `locale_config` carries them as `config.locale.words`.
+# figure's. The others name a predictive histogram's tooltip rows, legend entries
+# and axes. `locale_config` carries them as `config.locale.words`.
 const _LOCALE_WORDS = Dict(
     :en => Dict{String,Any}("median" => "median", "mean" => "mean", "interval" => "{point} ({width} interval)",
-        "bin" => "Bin", "observed" => "Observed", "predictive_median" => "Predictive median", "band" => "{width} interval"),
+        "bin" => "Bin", "observed" => "Observed", "predictive_median" => "Predictive median", "band" => "{width} interval",
+        "value" => "Value", "count" => "Count"),
     :de => Dict{String,Any}("median" => "Median", "mean" => "Mittelwert", "interval" => "{point} ({width}-Intervall)",
-        "bin" => "Klasse", "observed" => "Beobachtet", "predictive_median" => "Prädiktiver Median", "band" => "{width}-Intervall"))
+        "bin" => "Klasse", "observed" => "Beobachtet", "predictive_median" => "Prädiktiver Median", "band" => "{width}-Intervall",
+        "value" => "Wert", "count" => "Anzahl"))
 const _LOCALE_WORD_PLACEHOLDERS = Dict("interval" => (:point, :width), "band" => (:width,))
 
 # The words a lowered spec's locale names, English for each it does not name.
@@ -73,19 +75,54 @@ function _spec_decimal(spec::AbstractDict)
     mark isa AbstractString ? mark : "."
 end
 
-# A tooltip row or a labelled unit whose text (its `title`, its `_aov_label`) is one
-# of the words keeps the word's name and width here, the English text standing until
-# the figure's locale is known: `_word_tooltip!` words the rows, `_word_labels!`
-# the labels.
-const _AOV_WORD = "_aovWord"
-function _tag_word!(node, key, name, width="")
-    node[key] = _locale_word(_LOCALE_WORDS[:en], name, width)
-    node[_AOV_WORD] = (name, width)
-    node
+# A default text of AoV's own, a predictive histogram's axis titles, tooltip rows and
+# legend labels, by its word's name (and a `band`'s width). Until the figure's locale
+# is known it reads as its English text. A title or label the author sets replaces it
+# like any other string, so `_word_texts!` words only what is still AoV's.
+struct _LocaleText <: AbstractString
+    name::String
+    width::String
+    english::String
+    _LocaleText(name, width="") = new(name, width, _locale_word(_LOCALE_WORDS[:en], name, width))
 end
-function _word_tagged!(node, key, words, decimal)
-    word = pop!(node, _AOV_WORD, nothing)
-    isnothing(word) || (node[key] = _locale_word(words, word..., decimal))
+Base.ncodeunits(t::_LocaleText) = ncodeunits(t.english)
+Base.codeunit(t::_LocaleText) = codeunit(t.english)
+Base.codeunit(t::_LocaleText, i::Integer) = codeunit(t.english, i)
+Base.isvalid(t::_LocaleText, i::Integer) = isvalid(t.english, i)
+Base.iterate(t::_LocaleText, i::Integer=1) = iterate(t.english, i)
+Base.String(t::_LocaleText) = t.english
+
+# Write those texts, and a predictive histogram's bin ranges (`_bin_range`), in the
+# figure's locale. First of a figure's last passes, so the legends, the summary's
+# headings and the shared axis titles are made from the final words.
+_word_texts!(spec) = spec
+function _word_texts!(spec::Dict)
+    words, decimal = _spec_locale_words(spec), _spec_decimal(spec)
+    word!(_) = nothing
+    word!(d::Dict) = for (k, v) in d
+        v isa _LocaleText && (d[k] = _locale_word(words, v.name, v.width, decimal))
+    end
+    word!(v::AbstractVector) = foreach(word!, v)
+    _each_encoded(spec) do node, _
+        word!(node)
+        enc = node["encoding"]
+        enc isa Dict && foreach(word!, values(enc))
+        last_edge = pop!(node, _AOV_BINS, nothing)
+        isnothing(last_edge) || for t in node["transform"]
+            get(t, "as", nothing) == "bin" && (t["calculate"] = _bin_range(last_edge, decimal))
+        end
+    end
+    spec
+end
+
+# The expression of a bin's range, `[0.5, 1)`, its last bin closed, `[2.5, 3]`. A
+# locale whose decimal mark is a comma separates the edges by a semicolon, `[0,5; 1)`.
+# The bins' unit is tagged with the last edge until that locale is known.
+const _AOV_BINS = "_aovBins"
+function _bin_range(last_edge, decimal=".")
+    edge(f) = decimal == "." ? "datum.$f" : "replace('' + datum.$f, '.', $(_vl_json(decimal)))"
+    sep = decimal == "." ? ", " : "; "
+    "'[' + $(edge("left")) + '$sep' + $(edge("right")) + (datum.right === $last_edge ? ']' : ')')"
 end
 
 # A unit's text, `{number}` and what goes before and after it.
@@ -121,8 +158,9 @@ interval is written in, in the interval tooltip row and the readout, from
 `Level (cm): Mittelwert (95%-Intervall)` with `:de`,
 `Level (cm): mean (95% interval)` otherwise. `bin`, `observed`,
 `predictive_median` and `band` name the tooltip rows and legend entries of
-[`ppc_histogram`](@ref): "Klasse", "Beobachtet", "Prädiktiver Median" and
-"95%-Intervall" with `:de`. For a particular date or tick layout, compose
+[`ppc_histogram`](@ref), and `value` and `count` its axes: "Klasse",
+"Beobachtet", "Prädiktiver Median", "95%-Intervall", "Wert" and "Anzahl" with
+`:de`. For a particular date or tick layout, compose
 `config(config=(; timeFormat="%d.%m.%Y", axisTemporal=(; format="%d.%m.%Y")))`.
 Caption and control labels use [`plot_texts`](@ref) separately. This is a Vega
 setting (`vdraw`, `to_vegalite`, `vsave`); Makie's `sdraw` ignores it.
