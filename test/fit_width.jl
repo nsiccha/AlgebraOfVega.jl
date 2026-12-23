@@ -177,6 +177,27 @@ end
     browser_checks(body, joinpath(@__DIR__, "fit_width_swap.js"), "aov-fit-width-swap-results"; min_checks=24)
 end
 
+# One layer split only into rows keeps its rows as an encoding (`encoding.row`),
+# where two layers lower to a facet operator. The runtime sized it as a plot
+# without panels, so its shrink set the wrong signal and it ran 80px past a
+# 607px frame (snag single-layer-row-c1ef2036).
+@testitem "a one-layer plot split into rows fits its frame" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
+    probability = (; t=repeat([672.0, 1344.0, 2016.0], 2), p=[0.4, 0.3, 0.2, 0.1, 0.3, 0.4],
+        s=repeat(["S1", "S2"], inner=3))
+    axes = mapping(:t => "Hours", :p => "Probability")
+    rowwise = axes * mapping(; row=:s => "Subject")
+    plots = ["fr-row" => rowwise * visual(Scatter),
+        "fr-row-color" => rowwise * mapping(; color=:s => "Subject") * visual(Scatter),
+        "fr-layers" => rowwise * (visual(Scatter) + visual(Lines)),
+        "fr-single" => axes * visual(Scatter)]
+    spec = AlgebraOfVega._embed_spec(data(probability) * last(plots[1]))
+    @test haskey(spec["encoding"], "row") && !haskey(spec, "spec")
+    body = join("<div id='wrap-$id' style='width:607px'>" *
+        html(vdraw(data(probability) * plot * config(height=70); id)) * "</div>" for (id, plot) in plots)
+    browser_checks(body, joinpath(@__DIR__, "fit_width_rows.js"), "aov-fit-width-rows-results";
+        min_checks=59, window_size="1200,2000", budget=30000)
+end
+
 # A tabset panel hidden while its plots embed (`display: none`) offers them no
 # width. A page opened with `?tab=<name>` shows that panel from the restore
 # script the tabset renders as its last child; before plots rendered after the

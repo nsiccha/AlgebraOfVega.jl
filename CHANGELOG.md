@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.198
+
+- **A one-layer plot split only into rows fits its frame.** With
+  `mapping(…; row=:s) * visual(Scatter)` the plot was drawn wider than its frame
+  by the row labels and the y axis, 80px in a 607px frame, and scrolled
+  sideways. Its panels now narrow to make room for them, as they did with two
+  layers.
+
 ## 0.2.197
 
 - **The label of an `HLines` or `HSpan` layer stands at the right end of each
