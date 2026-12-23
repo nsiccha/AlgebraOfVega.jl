@@ -124,11 +124,14 @@ function _ref_label_node!(node::Dict, found, inside)
         node["layer"] = out
     elseif haskey(node, "mark") && !isnothing(_ref_kind(node))
         # A figure of one reference layer: its unit becomes the first of two layers.
-        unit = Dict{String,Any}(k => pop!(node, k) for k in ("mark", "encoding", "transform", "params", _REF_POSITION_TAG) if haskey(node, k))
-        label = _ref_label_unit!(unit)
-        node["layer"] = Any[unit, label]
-        found[] = true
-        _ref_inside(label) && (inside[] = true)
+        # Vega-Lite draws no panels for a facet inside a layer, so a figure split
+        # into panels takes the facet operator, as a figure of several layers does.
+        position = pop!(node, _REF_POSITION_TAG, nothing)
+        faceted = !isnothing(_operator_facet_form!(node))
+        faceted || (node["layer"] = Any[Dict{String,Any}(k => pop!(node, k) for k in ("mark", "encoding", "transform", "params") if haskey(node, k))])
+        unit = only((faceted ? node["spec"] : node)["layer"])
+        isnothing(position) || (unit[_REF_POSITION_TAG] = position)
+        return _ref_label_node!(node, found, inside)
     end
     inner = get(node, "spec", nothing)
     inner isa Dict && _ref_label_node!(inner, found, inside)
