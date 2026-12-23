@@ -57,6 +57,13 @@
             if (JSON.stringify(source) !== before) failures.push(id + ': summary changed source rows');
             figures++;
             const gotText = canonical(got), wantText = canonical(fixture.expected[id]);
+            if (fixture.axes[id]) {
+                // The rows' order is the one the chart draws.
+                checks++;
+                const read = got[0].rows.map(r => r[0]);
+                const drawn = AoV.views[id].scale(fixture.axes[id]).domain().map(String).filter(v => read.includes(v));
+                if (JSON.stringify(read) !== JSON.stringify(drawn)) failures.push(id + ': rows ' + read + ' but the chart ' + drawn);
+            }
             if (gotText !== wantText) failures.push(id + ': pane ' + gotText + ' but plot_summary_table ' + wantText);
         } catch (e) {
             failures.push(id + ': ' + String(e && e.stack || e));

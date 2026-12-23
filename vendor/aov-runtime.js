@@ -11085,15 +11085,17 @@ window.AoV = window.AoV || {
     // What a Vega-Lite spec says about its data's columns, by column name:
     // `titles` (the label of a channel that shows the column), `tips` (its row
     // in a tooltip), `axes` (the title of that channel's axis, legend or
-    // header), `types` (the channel types it has) and `drawn` (the columns a
-    // channel, a facet, a tooltip or a panel's axis title shows, also through
-    // a computed column). `value` is the label of a summary's estimate, which
+    // header), `types` (the channel types it has), `orders` (the order of its
+    // values, `_statedOrder`, an axis' before another channel's) and `drawn` (the
+    // columns a channel, a facet, a tooltip or a panel's axis title shows, also
+    // through a computed column). `value` is the label of a summary's estimate, which
     // an interval mark carries on its lower bound: such a channel, paired with
     // an unlabelled `x2`/`y2`, names the interval and not the bound's column.
     // LOCKSTEP: `_column_facts` (src/plot_summary_table.jl).
     _columnFacts: function(spec) {
         var self = this, map = function() { return Object.create(null); };
-        var facts = {titles: map(), tips: map(), axes: map(), types: map(), drawn: map(), value: null};
+        var facts = {titles: map(), tips: map(), axes: map(), types: map(), orders: map(), drawn: map(), value: null};
+        var axisOrders = map();
         var lower = map(), transforms = [];
         (((spec || {})._aovSummary || {}).bands || []).forEach(function(b) { lower[b[0]] = 1; });
         var words = function(t) {
@@ -11113,6 +11115,8 @@ window.AoV = window.AoV || {
             if (def.type) (facts.types[name] || (facts.types[name] = {}))[def.type] = 1;
             // An aggregate's label names the statistic, not the column.
             if (def.aggregate) return;
+            var order = self._statedOrder(def), orders = ch === 'x' || ch === 'y' ? axisOrders : facts.orders;
+            if (order && !orders[name]) orders[name] = order;
             if (pair && typeof pair.field === 'string' && words(pair.title) === null) {
                 var bound = lower[name] || self._COMPUTED_COLUMN.test(name);
                 if (bound && facts.value === null) facts.value = words(def.title);
@@ -11138,6 +11142,10 @@ window.AoV = window.AoV || {
             if (Array.isArray(view.transform)) transforms = transforms.concat(view.transform);
             ['layer', 'spec', 'hconcat', 'vconcat', 'concat'].forEach(function(k) { [].concat(view[k] || []).forEach(visit); });
         })(spec);
+        // Panels with a y scale each are a sequence of views (`_panel_order`, src/to_vegalite.jl).
+        var panelOrder = ((spec || {})._aov || {}).panelOrder || {};
+        Object.keys(panelOrder).forEach(function(n) { if (!facts.orders[n]) facts.orders[n] = {list: panelOrder[n]}; });
+        Object.assign(facts.orders, axisOrders);
         var panels = ((spec || {})._aov || {}).panelLabels || {};
         Object.keys(panels).forEach(function(ch) { if (panels[ch].field) facts.drawn[panels[ch].field] = 1; });
         // A drawn column a transform computes shows the columns it reads.
@@ -11150,6 +11158,61 @@ window.AoV = window.AoV || {
             });
         }
         return facts;
+    },
+    // The order a categorical channel states for its column, as Vega-Lite reads
+    // it, or null when it is drawn ascending: {list} (a scale's values, which come
+    // before `sort`, or a `sort` list), {own: true} (`"sort": null`, the rows' own
+    // order), {descending: true}, or that and {field, op} for a measure.
+    // LOCKSTEP: `_stated_order` (src/plot_summary_table.jl).
+    _statedOrder: function(def) {
+        if (def.type === 'quantitative' || def.type === 'temporal') return null;
+        var domain = def.scale && def.scale.domain, sort = def.sort;
+        if (Array.isArray(domain)) return {list: domain};
+        if (sort === null) return {own: true};
+        if (Array.isArray(sort)) return {list: sort};
+        if (sort === 'descending') return {descending: true};
+        var op = sort && typeof sort.field === 'string' ? sort.op || 'min' : null;
+        return ['min', 'max', 'sum', 'mean', 'average', 'median'].indexOf(op) === -1 ? null :
+            {field: this._fieldName(sort.field), op: op, descending: sort.order === 'descending'};
+    },
+    // The place of each of `rows` in such an order of column `c`. Values the order
+    // does not list follow those it does, in the rows' order, as in the chart.
+    // LOCKSTEP: `_summary_places` (src/plot_summary_table.jl).
+    _statedPlaces: function(order, rows, c) {
+        var self = this, key = JSON.stringify, sign = order.descending ? -1 : 1, seen = new Map();
+        rows.forEach(function(r) {
+            var v = r[c], m = order.field && r[order.field];
+            if (v === null || v === undefined) return;
+            if (!seen.has(key(v))) seen.set(key(v), {value: v, ms: []});
+            if (typeof m === 'number' && isFinite(m)) seen.get(key(v)).ms.push(m);
+        });
+        var present = Array.from(seen.values()), listed = present.slice();
+        var value = function(f) { return f.value; };
+        if (order.field) {
+            listed = listed.filter(function(f) { return f.ms.length; });
+            listed.forEach(function(f) { f.by = self._measure(order.op, f.ms); });
+            listed.sort(function(a, b) { return sign * (a.by - b.by); });
+        } else if (order.descending) listed.sort(function(a, b) { return -self._compareKeys(a.value, b.value); });
+        var place = new Map();
+        (order.list || listed.map(value)).concat(present.map(value)).forEach(function(v) {
+            if (!place.has(key(v))) place.set(key(v), place.size);
+        });
+        return rows.map(function(r) { return place.get(key(r[c])); });
+    },
+    _measure: function(op, xs) {
+        if (op === 'min' || op === 'max') return xs.reduce(function(a, b) { return Math[op](a, b); });
+        if (op === 'median') {
+            var s = xs.slice().sort(function(a, b) { return a - b; }), h = s.length >> 1;
+            return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2;
+        }
+        var sum = xs.reduce(function(a, b) { return a + b; });
+        return op === 'sum' ? sum : sum / xs.length;
+    },
+    // Two keys of a summary: numbers by value, anything else by its text.
+    // LOCKSTEP: `_summary_compare` (src/plot_summary_table.jl).
+    _compareKeys: function(x, y) {
+        if (typeof x !== 'number' || typeof y !== 'number') { x = String(x); y = String(y); }
+        return x === y ? 0 : x < y ? -1 : 1;
     },
     // The columns a transform writes (`as`) and those it reads: its `field`s
     // and the `datum` columns of its expressions.
@@ -11863,23 +11926,27 @@ window.AoV = window.AoV || {
         var cols = this._chosenColumns(choice, allKeys.concat([label])) ||
             this._summaryKeys(rows, allKeys, facts.drawn).concat([label]).map(function(n) { return {name: n, given: null}; });
         var shown = cols.map(function(c) { return c.name; });
-        // Rows read along the columns shown, then along the others.
+        // Rows read along the columns shown, then along the others, each in the
+        // order the figure states for it.
         var keyCols = shown.filter(function(c) { return c !== label; });
         keyCols = keyCols.concat(allKeys.filter(function(c) { return keyCols.indexOf(c) === -1; }));
 
         // Julia's summaries come in hash order, so read along the key columns.
         // `order[i]` is the place in `rows` of the row built into `built[i]`.
         var empty = function(v) { return v === null || v === undefined; };
+        var places = {};
+        keyCols.forEach(function(c) { if (facts.orders[c]) places[c] = self._statedPlaces(facts.orders[c], rows, c); });
         var order = rows.map(function(r, i) { return i; }).sort(function(ia, ib) {
             var a = rows[ia], b = rows[ib];
             for (var i = 0; i < keyCols.length; i++) {
-                var x = a[keyCols[i]], y = b[keyCols[i]];
+                var c = keyCols[i], x = a[c], y = b[c];
                 if (empty(x) || empty(y)) {
                     if (empty(x) && empty(y)) continue;
                     return empty(x) ? 1 : -1;
                 }
-                if (typeof x !== 'number' || typeof y !== 'number') { x = String(x); y = String(y); }
-                if (x !== y) return x < y ? -1 : 1;
+                if (places[c] && places[c][ia] !== places[c][ib]) return places[c][ia] < places[c][ib] ? -1 : 1;
+                var d = self._compareKeys(x, y);
+                if (d) return d;
             }
             return ia - ib;
         });

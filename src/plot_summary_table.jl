@@ -49,6 +49,10 @@ figure, as `HTMXObjects.render_table(t.table; t.columns)` takes them. The key
 columns are those the figure draws or names in a tooltip, and any other that
 rows would otherwise share.
 
+Rows follow the key columns, each in the order the figure states for its values
+(`sorter`, `presorted`, `scales(…=(; categories))` or a Vega-Lite `sort`), else
+by number or text.
+
 An estimate and its interval are one cell, written as the figure's tooltip
 writes them: `22 (13–34)`, and in the figure's own language (`locale_config`),
 `−0,079 (−0,120 – −0,038)`. The interval's width sets the digits; `sigfigs` gives
@@ -147,9 +151,11 @@ function _summary_rows(rows, meta, ci, figure)
     allkeys = vcat(sort!(filter(c -> !numeric[c], visible)), sort!(filter(c -> numeric[c], visible)))
     keycols = _summary_keys(rows, allkeys, facts.drawn)
 
-    # Rows read along the columns shown, then along the others.
+    # Rows read along the columns shown, then along the others, each in the
+    # order the figure states for it.
     along = vcat(keycols, setdiff(allkeys, keycols))
-    sorted = sort(rows; alg=MergeSort, lt=(a, b) -> _summary_row_less(a, b, along))
+    places = Dict(c => _summary_places(facts.orders[c], rows, c) for c in along if haskey(facts.orders, c))
+    sorted = rows[sort(collect(eachindex(rows)); alg=MergeSort, lt=(i, j) -> _summary_row_less(rows, i, j, along, places))]
     cell(r, c) = _summary_value(get(r, c, nothing))
     names = (Symbol.(keycols)..., Symbol(label))
     columns = ([_summary_key_cell(cell(r, c)) for r in sorted] for c in keycols)
@@ -169,10 +175,11 @@ end
 const _COMPUTED_COLUMN = r"^(?:__point__|__median__|(?:lo|hi)_[0-9]+(?:_[0-9]+)?_)$"
 
 # `_columnFacts` (vendor/aov-runtime.js), which says what each part is and why
-# an interval's channel names no column: `titles`, `tips` and `axes` by column
-# name, the `drawn` columns, and the estimate's label `value`.
+# an interval's channel names no column: `titles`, `tips`, `axes` and `orders` by
+# column name, the `drawn` columns, and the estimate's label `value`.
 function _column_facts(vl::AbstractDict)
     titles, tips, axes = Dict{String,String}(), Dict{String,String}(), Dict{String,String}()
+    orders, axis_orders = Dict{String,Any}(), Dict{String,Any}()
     drawn, transforms = Set{String}(), Any[]
     value = Ref{Union{Nothing,String}}(nothing)
     bands = _spec_get(_spec_get(vl, "_aovSummary"), "bands")
@@ -193,6 +200,8 @@ function _column_facts(vl::AbstractDict)
         name = _vl_field_name(field)
         push!(drawn, name)
         isnothing(_spec_get(def, "aggregate")) || return
+        order = _stated_order(def)
+        isnothing(order) || get!(ch in ("x", "y") ? axis_orders : orders, name, order)
         pair, title = _spec_get(enc, ch * "2"), _spec_get(def, "title")
         if _spec_get(pair, "field") isa AbstractString && isnothing(words(_spec_get(pair, "title")))
             isnothing(value[]) && (name in lower || occursin(_COMPUTED_COLUMN, name)) && (value[] = words(title))
@@ -224,6 +233,8 @@ function _column_facts(vl::AbstractDict)
         end
         append!(transforms, parts(get(view, "transform", nothing)))
     end
+    panel_order = _spec_get(_spec_get(vl, "_aov"), "panelOrder")
+    panel_order isa AbstractDict && foreach(((name, vals),) -> get!(orders, string(name), vals), pairs(panel_order))
     panels = _spec_get(_spec_get(vl, "_aov"), "panelLabels")
     panels isa AbstractDict && for p in values(panels)
         field = _spec_get(p, "field")
@@ -239,7 +250,50 @@ function _column_facts(vl::AbstractDict)
             more = true
         end
     end
-    (; titles, tips, axes, drawn, value=value[])
+    (; titles, tips, axes, orders=merge(orders, axis_orders), drawn, value=value[])
+end
+
+# `_statedOrder`: the order a categorical channel states for its column, as
+# Vega-Lite reads it. A scale's list of values comes before `sort`, which is a
+# list, `null` (`presorted`: the rows' own order), `"descending"` or a measure
+# (`{field, op, order}`). `nothing` for any other, which is drawn ascending.
+function _stated_order(def)
+    string(_spec_get(def, "type")) in ("quantitative", "temporal") && return nothing
+    domain, sort = _spec_get(_spec_get(def, "scale"), "domain"), _spec_get(def, "sort")
+    domain isa AbstractVector && return domain
+    isnothing(sort) && return _spec_has(def, "sort") ? _DataOrder() : nothing
+    sort isa AbstractVector && return sort
+    sort isa Union{AbstractString,Symbol} && return string(sort) == "descending" ? "descending" : nothing
+    field, op = _spec_get(sort, "field"), string(something(_spec_get(sort, "op"), "min"))
+    field isa Union{AbstractString,Symbol} && haskey(_SORT_MEASURES, op) || return nothing
+    (; field=_vl_field_name(string(field)), measure=_SORT_MEASURES[op], descending=string(_spec_get(sort, "order")) == "descending")
+end
+_spec_has(d::AbstractDict, key) = haskey(d, key)
+_spec_has(d::NamedTuple, key) = haskey(d, Symbol(key))
+const _SORT_MEASURES = Dict{String,Function}("min" => minimum, "max" => maximum, "sum" => sum,
+    "mean" => mean, "average" => mean, "median" => median)
+
+# `_statedPlaces`: each row's place in the order stated for column `c`. Values the
+# order does not list follow those it does, in the rows' order, as in the chart.
+function _summary_places(order, rows, c)
+    values = Any[_summary_value(get(r, c, nothing)) for r in rows]
+    present = unique(_summary_identity, filter(!isnothing, values))
+    listed = order isa AbstractVector ? Any[_summary_value(v) for v in order] : copy(present)
+    if order == "descending"
+        sort!(listed; alg=MergeSort, lt=(x, y) -> _summary_compare(x, y) > 0)
+    elseif order isa NamedTuple
+        measured = Dict{Any,Vector{Float64}}()
+        for (r, v) in zip(rows, values)
+            m = _summary_value(get(r, order.field, nothing))
+            _summary_is_number(m) && push!(get!(measured, _summary_identity(v), Float64[]), _js_float(m))
+        end
+        filter!(v -> haskey(measured, _summary_identity(v)), listed)
+        by = Dict(k => (order.descending ? -1 : 1) * order.measure(ms) for (k, ms) in measured)
+        sort!(listed; alg=MergeSort, by=v -> by[_summary_identity(v)])
+    end
+    place = Dict{Any,Int}()
+    foreach(v -> get!(place, _summary_identity(v), length(place)), vcat(listed, present))
+    Int[get(place, _summary_identity(v), -1) for v in values]       # an empty value has none
 end
 
 const _DATUM_COLUMN = r"""\bdatum(?:\.([A-Za-z_$][A-Za-z0-9_$]*)|\["((?:[^"\\]|\\.)*)"\]|\['((?:[^'\\]|\\.)*)'\])"""
@@ -340,22 +394,28 @@ function _summary_numeric_column(rows, c)
     false
 end
 
-function _summary_row_less(a, b, keycols)
+# Whether row `i` reads before row `j` along `keycols`: empty values last, then by
+# the order the figure states for a column (`places`), then by value.
+function _summary_row_less(rows, i, j, keycols, places)
     for c in keycols
-        x, y = _summary_value(get(a, c, nothing)), _summary_value(get(b, c, nothing))
+        x, y = _summary_value(get(rows[i], c, nothing)), _summary_value(get(rows[j], c, nothing))
         if isnothing(x) || isnothing(y)
             isnothing(x) && isnothing(y) && continue
-            return isnothing(y)     # empty values go last
+            return isnothing(y)
         end
-        if _summary_is_number(x) && _summary_is_number(y)
-            x == y && continue
-            return x < y
+        if haskey(places, c) && places[c][i] != places[c][j]
+            return places[c][i] < places[c][j]
         end
-        xs, ys = _summary_text(x), _summary_text(y)
-        xs == ys && continue
-        return xs < ys
+        d = _summary_compare(x, y)
+        d == 0 || return d < 0
     end
     false
+end
+
+# `_compareKeys`: numbers by value, anything else by its text.
+function _summary_compare(x, y)
+    _summary_is_number(x) && _summary_is_number(y) || ((x, y) = (_summary_text(x), _summary_text(y)))
+    x == y ? 0 : x < y ? -1 : 1
 end
 
 # Row identifiers keep their values; an empty value is `missing`.
