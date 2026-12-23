@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.195
+
+- **The label of an `HLines` or `HSpan` layer stands at the right end of each
+  panel in a faceted figure**, as it does in an unfaceted one. With `col=`,
+  `row=` or `layout=` it stood at every panel's left edge, over the y axis tick
+  labels.
+
 ## 0.2.194
 
 - **An interval or ribbon tooltip's title is in the figure's language**, as its

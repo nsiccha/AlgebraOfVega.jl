@@ -14,7 +14,7 @@
 # label before it (`_layoutRefLabels`, vendor/aov-runtime.js), through the
 # `aov_ref_rows` parameter the labels' height reads. A label whose line is zoomed
 # out of view is hidden. A horizontal reference (HLines, HSpan) is labelled at
-# the plot's right end, just above its line. Labels let the pointer through
+# the plot's right end (each panel's, in a facet), just above its line. Labels let the pointer through
 # (`aov-passive`) and take the line's colour, or the page ink.
 #
 # `visual(VLines; text_position=:inside)` (and VSpan) stands the labels inside
@@ -186,7 +186,10 @@ function _ref_label_unit!(u::Dict)
         label_enc["opacity"] = Dict{String,Any}("condition" => Dict{String,Any}(
             "test" => "$row === -1", "value" => 0), "value" => 1)
     else
-        label_enc["x"] = Dict{String,Any}("value" => Dict{String,Any}("expr" => "width"))
+        # Vega-Lite's own "width" is the width of the panel the label is drawn in, as
+        # for the line itself. The expression `width` is the whole view's signal,
+        # which is 0 in a facet (snag `hlines-label-lef-58f3ecea`).
+        label_enc["x"] = Dict{String,Any}("value" => "width")
         merge!(label_mark, Dict{String,Any}("align" => "right", "baseline" => "bottom", "dx" => -3, "dy" => -2))
     end
     label = Dict{String,Any}("mark" => label_mark, "encoding" => label_enc)

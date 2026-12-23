@@ -33,7 +33,7 @@ using TestItemRunner
     # A horizontal reference is labelled at the plot's right end.
     h = to_vegalite(line + data((; lv=[0.5], name=["Limit"])) * mapping(:lv; text=:name) * visual(HLines))
     hl = h["layer"][end]
-    @test hl["encoding"]["y"]["field"] == "lv" && hl["encoding"]["x"]["value"] == Dict("expr" => "width")
+    @test hl["encoding"]["y"]["field"] == "lv" && hl["encoding"]["x"]["value"] == "width"
     # In a `vconcat` stack the rows parameter is the stack's (a value parameter
     # lives at the top of a Vega-Lite spec), and vsave draws the labels.
     stack = to_vegalite(vconcat(line + data(refs) * mapping(:t; text=:name) * visual(VLines), line))
@@ -123,6 +123,28 @@ end
             end
         end
     end
+end
+
+# The label of a horizontal reference stands at the right end of the panel it is
+# drawn in. It read the view's `width` signal, which is 0 in a facet, so in every
+# panel the label covered the y axis (snag `hlines-label-lef-58f3ecea`).
+@testitem "horizontal reference labels stand at each panel's right end in the browser" setup=[AoVChrome] tags=[:reflabels, :facet, :browser, :regression] begin
+    using AlgebraOfVega, JSON
+    include(joinpath(@__DIR__, "browser_checks.jl"))
+    points = (; x=collect(1.0:10), y=collect(1.0:10), k=repeat(["A", "B"], 5))
+    refs = (; k=["A", "B"], level=[5.0, 6.0], lower=[3.0, 4.0], upper=[5.0, 6.0])
+    text = direct("LLOQ")
+    figure(; p...) = data(points) * mapping(:x, :y; p...) * visual(Scatter) +
+        data(refs) * mapping(:level; text, p...) * visual(HLines; color="#bf616a")
+    band(; p...) = data(points) * mapping(:x, :y; p...) * visual(Scatter) +
+        data(refs) * mapping(:lower, :upper; text, p...) * visual(HSpan; color="#bf616a", alpha=0.2)
+    own_axes = config(facet=(; linkxaxes=:none, linkyaxes=:none))
+    figs = ["plain" => figure(), "col" => figure(col=:k), "row" => figure(row=:k), "layout" => figure(layout=:k),
+        "own-axes" => figure(col=:k) * own_axes, "band" => band(col=:k), "stack" => vconcat(figure(), figure())]
+    body = join("<div style='width:592px'>" * html(vdraw(f; id)) * "</div>" for (id, f) in figs) *
+        "<script>window.AOV_REF_FIGURES = " * JSON.json(first.(figs)) * ";</script>"
+    browser_checks(body, joinpath(@__DIR__, "ref_labels_facets.js"), "aov-ref-facet-results";
+        min_checks=50, window_size="1200,3600", budget=20000)
 end
 
 # `visual(VLines; text_position=:inside)` (and VSpan) stands the labels inside
