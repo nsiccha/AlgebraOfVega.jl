@@ -35,6 +35,16 @@
             id + ' indistinguishable lines');
     }
 
+    // The drawn legend's entries.
+    function entries(view) {
+        const out = [];
+        (function walk(it) {
+            if (it.role === 'legend-label') (it.items || []).forEach(l => out.push(l.text));
+            else (it.items || []).forEach(walk);
+        })(view.scenegraph().root);
+        return out.sort().join('|');
+    }
+
     async function hover(id, view, value, expected) {
         const canvas = document.querySelector('#' + id + ' canvas'), r = canvas.getBoundingClientRect();
         const [u, v] = view.origin(), pad = view.padding();
@@ -75,6 +85,12 @@
             const sparse = await ready('sparse');
             await hover('sparse', sparse, 0, {'95% interval':'0–1', '50% interval':'0–1'});
             await hover('sparse', sparse, 2, {'95% interval':'0–0.9', '50% interval':'0–0'});
+            // The words follow the locale as the numbers do, in the legend too.
+            const german = await ready('german');
+            await hover('german', german, 1.05, {Klasse:'[1, 3)', Beobachtet:'2', 'Prädiktiver Median':'3',
+                '95%-Intervall':'1,1–4,9', '50%-Intervall':'2–4'});
+            check(entries(view) === '50% interval|95% interval|Observed|Predictive median', 'legend ' + entries(view));
+            check(entries(german) === '50%-Intervall|95%-Intervall|Beobachtet|Prädiktiver Median', 'German legend ' + entries(german));
         }
     } catch (e) {
         failures.push(e.stack || String(e));

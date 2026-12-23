@@ -37,13 +37,18 @@ function _spec_compact_words(spec::AbstractDict)
     haskey(loc, "number") ? nothing : _COMPACT_WORDS[:en]
 end
 
-# What an estimate's tooltip row says its numbers are, `median (95% interval)`,
-# German `Median (95%-Intervall)`, after the value's label. The names and
-# placeholders are `PlotTexts`', whose texts word a summary's caption and are the
-# page's, not the figure's. `locale_config` carries them as `config.locale.words`.
+# The words AoV itself writes into a figure. `median`, `mean` and `interval` say
+# what an estimate's tooltip row holds, `median (95% interval)`, German
+# `Median (95%-Intervall)`, after the value's label; their names and placeholders
+# are `PlotTexts`', whose texts word a summary's caption and are the page's, not the
+# figure's. The others name a predictive histogram's tooltip rows and legend
+# entries. `locale_config` carries them as `config.locale.words`.
 const _LOCALE_WORDS = Dict(
-    :en => Dict{String,Any}("median" => "median", "mean" => "mean", "interval" => "{point} ({width} interval)"),
-    :de => Dict{String,Any}("median" => "Median", "mean" => "Mittelwert", "interval" => "{point} ({width}-Intervall)"))
+    :en => Dict{String,Any}("median" => "median", "mean" => "mean", "interval" => "{point} ({width} interval)",
+        "bin" => "Bin", "observed" => "Observed", "predictive_median" => "Predictive median", "band" => "{width} interval"),
+    :de => Dict{String,Any}("median" => "Median", "mean" => "Mittelwert", "interval" => "{point} ({width}-Intervall)",
+        "bin" => "Klasse", "observed" => "Beobachtet", "predictive_median" => "Prädiktiver Median", "band" => "{width}-Intervall"))
+const _LOCALE_WORD_PLACEHOLDERS = Dict("interval" => (:point, :width), "band" => (:width,))
 
 # The words a lowered spec's locale names, English for each it does not name.
 function _spec_locale_words(spec::AbstractDict)
@@ -55,9 +60,32 @@ function _spec_locale_words(spec::AbstractDict)
         haskey(_LOCALE_WORDS[:en], name) || throw(ArgumentError(string("config.locale.words has no word ", repr(name),
             "; words are ", join(sort!(collect(keys(_LOCALE_WORDS[:en]))), ", "))))
         text isa AbstractString || throw(ArgumentError(string("config.locale.words.", name, " must be a text; got ", repr(text))))
-        _check_placeholders("config.locale.words." * name, text, name == "interval" ? _PLOT_TEXT_PLACEHOLDERS.interval : ())
+        _check_placeholders("config.locale.words." * name, text, get(_LOCALE_WORD_PLACEHOLDERS, name, ()))
     end
     merge(_LOCALE_WORDS[:en], own)
+end
+
+# One of those words, `width` a `band`'s (`87.5%`), its decimal mark the locale's.
+_locale_word(words, name, width="", decimal=".") = replace(words[name], "{width}" => replace(width, "." => decimal))
+function _spec_decimal(spec::AbstractDict)
+    at(d, k) = d isa AbstractDict ? get(d, k, nothing) : nothing
+    mark = at(at(at(at(spec, "config"), "locale"), "number"), "decimal")
+    mark isa AbstractString ? mark : "."
+end
+
+# A tooltip row or a labelled unit whose text (its `title`, its `_aov_label`) is one
+# of the words keeps the word's name and width here, the English text standing until
+# the figure's locale is known: `_word_tooltip!` words the rows, `_word_labels!`
+# the labels.
+const _AOV_WORD = "_aovWord"
+function _tag_word!(node, key, name, width="")
+    node[key] = _locale_word(_LOCALE_WORDS[:en], name, width)
+    node[_AOV_WORD] = (name, width)
+    node
+end
+function _word_tagged!(node, key, words, decimal)
+    word = pop!(node, _AOV_WORD, nothing)
+    isnothing(word) || (node[key] = _locale_word(words, word..., decimal))
 end
 
 # A unit's text, `{number}` and what goes before and after it.
@@ -91,7 +119,10 @@ interval is written in, in the interval tooltip row and the readout, from
 `format_interval` writes them. The same row's title is worded by
 `config.locale.words`, whose `median`, `mean` and `interval` a plot may replace:
 `Level (cm): Mittelwert (95%-Intervall)` with `:de`,
-`Level (cm): mean (95% interval)` otherwise. For a particular date or tick layout, compose
+`Level (cm): mean (95% interval)` otherwise. `bin`, `observed`,
+`predictive_median` and `band` name the tooltip rows and legend entries of
+[`ppc_histogram`](@ref): "Klasse", "Beobachtet", "Prädiktiver Median" and
+"95%-Intervall" with `:de`. For a particular date or tick layout, compose
 `config(config=(; timeFormat="%d.%m.%Y", axisTemporal=(; format="%d.%m.%Y")))`.
 Caption and control labels use [`plot_texts`](@ref) separately. This is a Vega
 setting (`vdraw`, `to_vegalite`, `vsave`); Makie's `sdraw` ignores it.
