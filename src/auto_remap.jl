@@ -130,6 +130,19 @@ function _layer_channel_defaults(layers)
     defaults
 end
 
+# The labels a figure's mappings give its fields (`color=:dose => "Dose group"`),
+# for the picker's dimensions that carry none of their own. The first layer to
+# label a field decides, its legend or facet label before an axis title. A blank
+# label hides a title in the figure; it cannot name an entry of a list.
+function _mapping_labels(layers)
+    labels = Dict{String,String}()
+    for layer in layers, sels in (values(layer.named), layer.positional), sel in sels
+        label = sel isa Pair ? _selector_label(last(sel)) : nothing
+        isnothing(label) || isempty(strip(label)) || get!(labels, _field_name(sel), string(label))
+    end
+    labels
+end
+
 # Union of positional field names across all layers. Used by the pinned
 # catch-all in `resolve_channels` so positionally-assigned dims aren't
 # absorbed by the combo even when :x/:y aren't picker-exposed channels.
@@ -441,11 +454,15 @@ end
     auto_remap_node(plot_id, spec; dims, fixed=Dict(), pinned=:row, axes=false, texts=plot_texts())
 
 Render a figure with controls that assign dimensions to color, row, column,
-and detail channels. `dims` is a vector of `field => label` pairs. `fixed` maps
-channels to fields that cannot be reassigned by the reader; `pinned` selects
-the channel that retains dimensions otherwise
-unassigned. `axes` enables axis remapping for marks whose axes are not bound
-to computed analysis columns. `texts` controls UI labels.
+and detail channels. `dims` is a vector of `field => label` pairs. A field given
+without a label, like a `fixed` or `axes` field missing from `dims`, takes the
+label the figure's `mapping` gives it (`color=:dose => "Dose group"`), else its
+name made readable. The controls, legends and facet titles share that label.
+`fixed` maps channels to fields that cannot be reassigned by the reader;
+`pinned` selects the channel that retains dimensions otherwise unassigned.
+`axes` enables axis remapping for marks whose axes are not bound to computed
+analysis columns. `texts` controls UI labels and the help line above
+the controls (`plot_texts(; picker_hint="…")`; an empty one leaves it out).
 
 Use a stable `plot_id`. When updating or exporting the figure, pass the same
 remapping options as `auto_remap` to `update_spec`, `to_vegalite`, or `to_json`.
@@ -525,7 +542,7 @@ function _auto_remap_lowering(spec; dims, fixed=Dict(), pinned::Symbol=:row,
         listed = Set{String}(_dim_first(d) for d in dims_vec)
         for f in pos_all
             f in listed && continue
-            push!(dims_vec, f => join(uppercasefirst.(split(f, "_")), " "))
+            push!(dims_vec, f)
             push!(listed, f)
         end
         dims_vec
@@ -556,7 +573,7 @@ function _auto_remap_lowering(spec; dims, fixed=Dict(), pinned::Symbol=:row,
         detail_default,
         x_default, y_default, off_default,
         channels, pinned, fixed,
-        extra_assigned)
+        extra_assigned, labels=_mapping_labels(layers))
     resolved = refine_channels(resolved, dfs...)
 
     # Cartesian-product fill missing FACET fields, then build combo columns.
@@ -675,8 +692,6 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
     dims = resolved.dims
     defaults = resolved.defaults
     fixed_js = resolved.fixed
-    dim_label_map = resolved.dim_label_map
-    _prettify(f) = get(dim_label_map, f, join(uppercasefirst.(split(f, "_")), " "))
     pinned_str = string(resolved.pinned)
 
     # Validate dimension fields exist in the table if provided
@@ -799,7 +814,7 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
     end
 
     dim_fields = _vl_json([first(d) for d in dims])
-    dim_labels = _vl_json(Dict(first(d) => _prettify(first(d)) for d in dims))
+    dim_labels = _vl_json(Dict(dims))
     fixed_js_str = _vl_json(fixed_js)
     channels_json = _vl_json(all_ch_strs)
 
@@ -1012,12 +1027,8 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
     })();
     """)
 
-    hint = h.small(; class="u-text-muted u-mb-1")(
-        "Assign dimensions to channels (multi-select). ",
-        "The pinned channel (", h.strong("●"), ") auto-fills with unassigned dimensions. ",
-        "Selecting 2+ dimensions in one channel combines them. ",
-        "“Pooled” removes a dimension from the plot entirely — its values merge into one.",
-    )
+    hint_text = _plot_text(texts, :picker_hint; ungrouped=texts.ungrouped, pooled=texts.pooled)
+    hint = isempty(hint_text) ? "" : h.small(; class="u-text-muted u-mb-1")(hint_text)
 
     h.div()(
         hint,

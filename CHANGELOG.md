@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.194
+
+- **The channel picker names its dimensions as the figure's mapping does.** A
+  dimension given to `auto_remap_node`, or in `auto_remap=(; dims)`, by its
+  field name alone takes the mapping's label (`color=:dose => "Dose group"`), as
+  do a `fixed` field and an `axes=true` field that `dims` does not list. The
+  picker, the legend and the facet headers all show it. They showed the bare
+  field name for the first and "Dose" for the others, in the figure too. A
+  field without a label reads as its name does, `dose_group` as "Dose Group". A
+  label written in `dims` is used as before.
+- `resolve_channels` has `labels`, a `Dict` of field name to label for the
+  dimensions and `fixed` fields given without one.
+- **The picker's help line is written for the figure's readers** and follows
+  `texts`, in German with `plot_texts(:de)`; it was English in every locale.
+  `plot_texts(; picker_hint="…")` replaces it and an empty one leaves it out.
+
 ## 0.2.193
 
 - **A captioned figure's "Show data" and "Show summary" tables read like the

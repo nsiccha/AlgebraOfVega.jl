@@ -70,9 +70,9 @@ against that writer's output rather than pinning its spelling.
     picker = with_plot_caption(spec, cap; plot_id="radon-pick", auto_remap=remap)
     picker_report = with_plot_caption(spec, cap; plot_id="radon-pick", auto_remap=remap, static_image="p.png")
     @test html(picker_report) == html(picker)
-    @test occursin("Assign dimensions", md(picker))
+    @test occursin("Choose what the colors", md(picker))
     m = md(picker_report)
-    @test !occursin("Assign dimensions", m) && !occursin("**Vega-Lite figure**", m)
+    @test !occursin("Choose what the colors", m) && !occursin("**Vega-Lite figure**", m)
     @test occursin(img_md("p.png", "Radon nach Kreis — Median je Kreis, 2025"), m)
 
     # refused: a report figure is never decorative, so empty alt text would
@@ -128,7 +128,7 @@ rendered an image with `vsave` and passed it as `static_image`.
             @test !occursin("data:image/svg+xml", md(fig))
         end
         # The picker stays in an ordinary read, as before.
-        @test occursin("Assign dimensions", md(first(figures[2])))
+        @test occursin("Choose what the colors", md(first(figures[2])))
         # A report does render, so it needs the tool, and says which.
         err = try report_md(first(figures[1])); nothing catch e; e end
         @test err isa ErrorException && occursin("AOV_VL_CONVERT", sprint(showerror, err))
@@ -215,7 +215,7 @@ Needs the vl-convert tool.
     remap = (; dims=["g" => "Group"], pinned=:row)
     m = report_md(with_plot_caption(spec, cap; plot_id="pick", auto_remap=remap))
     @test occursin(img_md(svg_uri(spec; auto_remap=remap), alt), m) && count_svgs(m) == 1
-    @test !occursin("Assign dimensions", m) && !occursin("**Vega-Lite figure**", m)
+    @test !occursin("Choose what the colors", m) && !occursin("**Vega-Lite figure**", m)
 
     # The node form, and a node holding two plots, which draws both.
     @test occursin(img_md(uri, alt), report_md(with_plot_caption(vdraw(spec; id="n"), cap; plot_id="n")))
