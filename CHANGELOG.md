@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.194
+
+- **An interval or ribbon tooltip's title is in the figure's language**, as its
+  numbers are. With `locale_config(:de)` the estimate row reads
+  `Level (cm): Mittelwert (95%-Intervall)` or `Level (cm): Median (95%-Intervall)`,
+  where it read `Level (cm): mean (95% interval)`. English figures are unchanged,
+  and a `bands=` figure that does not state `probs=` and `point=` still names its
+  columns, `Level (cm): q50 (q025–q975)`. The words are `config.locale.words`
+  (`median`, `mean`, `interval`), which a figure can replace:
+  `config(config=(; locale=(; words=(; interval="{point} ({width} credible interval)"))))`.
+
 ## 0.2.193
 
 - **A captioned figure's "Show data" and "Show summary" tables read like the

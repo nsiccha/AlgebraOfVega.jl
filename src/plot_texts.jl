@@ -210,13 +210,17 @@ function plot_texts(locale::Symbol=:en; texts...)
     end
     merged = merge(getfield(_PLOT_TEXT_LOCALES, locale), (; (k => string(v) for (k, v) in pairs(texts))...))
     for name in names
-        allowed = get(_PLOT_TEXT_PLACEHOLDERS, name, ())
-        for m in eachmatch(r"\{([A-Za-z_]+)\}", merged[name])
-            Symbol(m[1]) in allowed || throw(ArgumentError(string("plot_texts: ", name, " has no placeholder {",
-                m[1], "}", isempty(allowed) ? "" : string("; it takes ", join(("{$p}" for p in allowed), ", ")))))
-        end
+        _check_placeholders(string("plot_texts: ", name), merged[name], get(_PLOT_TEXT_PLACEHOLDERS, name, ()))
     end
     PlotTexts((merged[name] for name in names)...)
+end
+
+# Refuse a placeholder the text `what` names does not take.
+function _check_placeholders(what, text, allowed)
+    for m in eachmatch(r"\{([A-Za-z_]+)\}", text)
+        Symbol(m[1]) in allowed || throw(ArgumentError(string(what, " has no placeholder {",
+            m[1], "}", isempty(allowed) ? "" : string("; it takes ", join(("{$p}" for p in allowed), ", ")))))
+    end
 end
 
 const _EN_PLOT_TEXTS = plot_texts(:en)

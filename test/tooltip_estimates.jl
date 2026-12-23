@@ -110,11 +110,15 @@ end
                 config(width=300, height=160)
             dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5],
                 q025=[0.5, 1.5, 2.5, 1.0, 2.0, 3.0], q975=[1.5, 2.5, 3.5, 2.0, 3.0, 4.0])
+            # The reported figure: what it states its bounds are, in German.
+            stated = data((; merkmal=["x"], bayes=[1.0], lo=[0.5], hi=[2.0])) *
+                mapping(:bayes => "Zu- oder Abschlag (€/m²)", y=:merkmal => "") *
+                pointinterval(bands=[:lo => :hi], probs=[0.95], point=:mean) * locale_config(:de) * config(width=300, height=60)
             ribbon = data(dose) * mapping(:d, :q50; color=:g) * lineribbon(bands=[:q025 => :q975]) * config(width=300, height=160)
             # A d3 number definition composed by hand names no unit words: in full.
             handmade = config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:de]["number"])))
             page = [vdraw(spec; id="te-en"), vdraw(spec * locale_config(:de); id="te-de"), vdraw(ribbon; id="te-rib"),
-                vdraw(spec * handmade; id="te-hand")]
+                vdraw(spec * handmade; id="te-hand"), vdraw(stated; id="te-stated")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = """
             (async function () {
@@ -133,6 +137,11 @@ end
                     for (let i = 0; i < 500 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await new Promise(r => setTimeout(r, 10));
                     out[id] = estimates(id);
                 }
+                for (let i = 0; i < 500 && !(AoV.views['te-stated'] && !AoV._inFlight['te-stated']); i++) await new Promise(r => setTimeout(r, 10));
+                (function walk(it) {
+                    if (it.tooltip && typeof it.tooltip === 'object') out['te-stated'] = it.tooltip;
+                    (it.items || []).forEach(walk);
+                })(AoV.views['te-stated'].scenegraph().root);
                 AoV.setRibbonView('te-rib', AoV._ribbonViews['te-rib'] && AoV._ribbonViews['te-rib'].view === 'ribbons' ? 'intervals' : 'ribbons');
                 for (let i = 0; i < 300; i++) { await new Promise(r => setTimeout(r, 10)); if (!AoV._inFlight['te-rib']) break; }
                 await new Promise(r => setTimeout(r, 200));
@@ -152,6 +161,7 @@ end
             if !isnothing(result)
                 r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
                 @info "estimate texts" r
+                @test r["te-stated"]["Zu- oder Abschlag (€/m²): Mittelwert (95%-Intervall)"] == "1,0 (0,5–2,0)"
                 @test r["te-en"]["wide"] == "139.2 (134.8–144.4)"
                 @test r["te-en"]["neg"] == "−0.2 (−0.9 – 0.4)"
                 @test r["te-en"]["flat"] == "2 (2–2)"
@@ -233,4 +243,67 @@ end
     @test_throws ArgumentError to_vegalite(ribbon * bad)
     @test_throws ArgumentError to_vegalite(ribbon * config(config=(; locale=(; compact=(;
         thousand="{number}k", million="{number}M", billion="{number}B", trillion="{number}T")))))
+end
+
+# The estimate row's title follows the figure's locale too: it read `mean (95%
+# interval)` over German numbers (snag `interval-tooltip-ef8f74e8`). The words are
+# `config.locale.words`, beside the units' `compact`; a data column's name is
+# never worded. The parts the lowering leaves on the row are gone from the spec.
+@testitem "the estimate row's title follows the figure's locale" tags=[:tooltips, :locale] begin
+    using AlgebraOfVega
+    titles(vl) = begin
+        out = String[]
+        walk(n) = n isa AbstractDict ? (get(n, "field", nothing) == "__aov_estimate" && push!(out, n["title"]);
+            foreach(walk, values(n))) : n isa AbstractVector ? foreach(walk, n) : nothing
+        walk(vl)
+        unique(out)
+    end
+    de, en = locale_config(:de), locale_config(:en)
+    summ = (; site=["a", "b"], mean=[0.1, 1.0], lo=[-0.9, 0.4], hi=[0.4, 1.7])
+    bands(; kw...) = data(summ) * mapping(:mean => "Change"; y=:site) * pointinterval(bands=[:lo => :hi]; kw...)
+    dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), mean=[1.0, 2, 3, 1.5, 2.5, 3.5],
+        lo=[0.5, 1.5, 2.5, 1.0, 2.0, 3.0], hi=[1.5, 2.5, 3.5, 2.0, 3.0, 4.0])
+    ribbon(; kw...) = data(dose) * mapping(:d, :mean => "Change"; color=:g) * lineribbon(bands=[:lo => :hi]; kw...)
+    draws = (; site=repeat(["a", "b"], inner=40), panel=repeat(["p", "q"], 40), v=sin.(1:80))
+    raw(analysis) = data(draws) * mapping(:v => "Change"; y=:site, col=:panel) * analysis
+    curves = data((; x=repeat(1.0:4, inner=20), y=sin.(1:80))) * mapping(:x, :y => "Change") * lineribbon()
+    for (spec, english, german) in (
+            (bands(; probs=[0.95], point=:mean), "mean (95% interval)", "Mittelwert (95%-Intervall)"),
+            (bands(; probs=[0.9], point=:median), "median (90% interval)", "Median (90%-Intervall)"),
+            (bands(; point=:mean), "mean (lo–hi)", "Mittelwert (lo–hi)"),
+            (bands(; probs=[0.95]), "mean (95% interval)", "mean (95%-Intervall)"),
+            (bands(), "mean (lo–hi)", "mean (lo–hi)"),
+            (ribbon(; probs=[0.95], point=:mean), "mean (95% interval)", "Mittelwert (95%-Intervall)"),
+            (ribbon(), "mean (lo–hi)", "mean (lo–hi)"),
+            (raw(pointinterval()), "median (95% interval)", "Median (95%-Intervall)"),
+            (raw(pointinterval(probs=[0.5, 0.8], point=:mean)), "mean (80% interval)", "Mittelwert (80%-Intervall)"),
+            (raw(gradient_interval()), "median (95% interval)", "Median (95%-Intervall)"),
+            (raw(dotinterval()), "median (95% interval)", "Median (95%-Intervall)"),
+            (curves, "median (95% interval)", "Median (95%-Intervall)"),
+            (curves + curves, "median (95% interval)", "Median (95%-Intervall)"))
+        for (localized, want) in ((spec, english), (spec * en, english), (spec * de, german),
+                                  (spec * en * de, german), (spec * de * en, english))
+            vl = to_vegalite(localized)
+            @test titles(vl) == ["Change: " * want]
+            @test !occursin("_aovEstimate", to_json(localized))
+        end
+    end
+    # Both drawings of a coloured ribbon.
+    vl = to_vegalite(ribbon(; probs=[0.95], point=:mean) * de)
+    @test titles(vl["layer"]) == titles(vl["_aov"]["ribbonView"]["alt"]) == ["Change: Mittelwert (95%-Intervall)"]
+    # The statistics are the caption's words.
+    texts = plot_texts(:de)
+    @test AlgebraOfVega._LOCALE_WORDS[:de]["median"] == texts.median && AlgebraOfVega._LOCALE_WORDS[:de]["mean"] == texts.mean
+
+    # A figure words its own, all or some; a hand-written number locale, whose
+    # language AoV cannot tell, stays English.
+    stated = bands(; probs=[0.95], point=:mean)
+    words(; kw...) = config(config=(; locale=(; words=(; kw...))))
+    @test titles(to_vegalite(stated * de * words(; interval="{point}, {width}-KrI"))) == ["Change: Mittelwert, 95%-KrI"]
+    @test titles(to_vegalite(stated * words(; mean="average"))) == ["Change: average (95% interval)"]
+    number = config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:de]["number"])))
+    @test titles(to_vegalite(stated * number)) == ["Change: mean (95% interval)"]
+    @test_throws ArgumentError to_vegalite(stated * words(; interval="{point} ({widht})"))
+    @test_throws ArgumentError to_vegalite(stated * words(; average="average"))
+    @test_throws ArgumentError to_vegalite(stated * words(; mean=1))
 end
