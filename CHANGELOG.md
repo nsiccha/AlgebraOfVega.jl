@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.202
+
+- **`vdraw` draws a list of columns.** `mapping(:x, [:a, :b]; color=dims(1))` wrote the
+  list itself as a constant position; it now draws every column, as AlgebraOfGraphics
+  and `sdraw` do. `dims(1)` works on every named channel (`color`, `col`, `row`,
+  `layout`, …) and takes a `renamer` and a label, and two lists draw side by side or,
+  with a row `[:c :d]`, in every combination. The plot's rows are a long table with the
+  columns `value` and `column`. A list that cannot be drawn is an `ArgumentError` that
+  says why: over a `by_url`, named or `bound(…)` table, of numbers with categories,
+  beside `bands=`, and in a summary such as `density()` without `dims(…)`.
+- **A column's own label titles it in `vdraw`.** The `label` metadata of a column
+  (`colmetadata!(df, :x, "label", "Dose (mg)")` of DataFrames) titles its axis, legend,
+  panels and tooltip row, as in `sdraw`, where `vdraw` showed the column's name. A
+  label in the mapping still wins; `:x => "x"` keeps the name.
+
 ## 0.2.201
 
 - **`vdraw` applies a function in a mapping.** `mapping(:dose => log10 => "log10 dose")`

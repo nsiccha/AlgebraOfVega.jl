@@ -167,6 +167,8 @@ end
                 data(rows) * mapping(:x, :y; color = :g) * lineribbon(bands = [:y => :y], detail = [:k]); id = "u-r"),
             "a function in a mapping" => () -> to_node(
                 data(rows) * mapping(:x => (v -> 2v), :y) * visual(Lines); id = "u-r"),
+            "a list of columns" => () -> to_node(
+                data(rows) * mapping(:x, [:y, :x]; color = dims(1)) * visual(Lines); id = "u-r"),
             "a faceted figure whose layers draw different tables" => () -> to_node(
                 (data(OBS) * mapping(:x, :y) * visual(Scatter) + data(rows) * mapping(:x, :y) * visual(Lines)) *
                 mapping(; col = :g); id = "u-r"),

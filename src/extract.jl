@@ -39,7 +39,7 @@ _columns_pregrouped(_) = false
 _has_column_index(_) = false
 _has_column_index(::Integer) = true
 _has_column_index(sel::Pair) = _has_column_index(first(sel))
-_has_column_index(sel::Tuple) = any(_has_column_index, sel)
+_has_column_index(sel::Union{Tuple,AbstractArray}) = any(_has_column_index, sel)
 _has_column_index(layer::Layer) =
     !isnothing(layer.data) && !is_pregrouped(layer) &&
     (any(_has_column_index, layer.positional) || any(_has_column_index, values(layer.named)))
@@ -47,7 +47,7 @@ _has_column_index(layer::Layer) =
 _resolve_column_selector(sel, names) = sel
 _resolve_column_selector(sel::Integer, names) = Symbol(names[sel])
 _resolve_column_selector(sel::Pair, names) = _resolve_column_selector(first(sel), names) => last(sel)
-_resolve_column_selector(sel::Tuple, names) = map(s -> _resolve_column_selector(s, names), sel)
+_resolve_column_selector(sel::Union{Tuple,AbstractArray}, names) = map(s -> _resolve_column_selector(s, names), sel)
 
 function _resolve_column_indices(layer::Layer)
     _has_column_index(layer) || return layer
@@ -62,9 +62,12 @@ _resolve_column_indices(layers::Layers) = any(_has_column_index, layers.layers) 
     Layers(map(_resolve_column_indices, layers.layers)) : layers
 
 # Every selector as readers take it: a column of the layer's table by its name.
-# A function becomes the column it computes (src/computed_columns.jl). `page`
-# refuses a table whose rows a page brings; `sdraw` has every table's rows.
-_resolve_column_selectors(x::Union{Layer,Layers}; page::Bool=true) = _compute_selectors(_resolve_column_indices(x); page)
+# A function becomes the column it computes and a column's own label its title
+# (src/computed_columns.jl). For a `page`, a list of columns becomes one long table
+# (src/wide_columns.jl), and a table whose rows the page brings is refused; `sdraw`
+# has every table's rows, and AoG draws lists itself.
+_resolve_column_selectors(x::Union{Layer,Layers}; page::Bool=true) =
+    _label_selectors(_widen_selectors(_compute_selectors(_resolve_column_indices(x); page); page))
 
 # `spec` with its selectors resolved, so that a function runs once per figure
 # however many passes read the layers.
