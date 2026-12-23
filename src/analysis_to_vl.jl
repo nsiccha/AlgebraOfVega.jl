@@ -314,7 +314,31 @@ function _estimate_expr(point, lo, hi; count_bounds=false)
         " + " * sep * " + " * full(hi) * " + ')') : " * ok(point) * " ? (" * power * " > 0 ? " * worded(point) *
         " : " * short(point) * ") : ''"
 end
-_estimate_tooltip(title) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal", "title" => title)
+# The estimate's tooltip row, titled `Level (cm): median (95% interval)`: the
+# value's label, then what the numbers are. `point` is the statistic (`:median`,
+# `:mean`) or, for a `bands=` figure that does not state it, its column's name;
+# `width` the widest interval's (`95%`) or that figure's pair of bound columns,
+# `q50 (q025–q975)`. The parts stay on the row until `_apply_tooltip_titles!`
+# words them in the figure's locale, the English title standing until then.
+const _AOV_ESTIMATE_PARTS = "_aovEstimate"
+_estimate_tooltip(value, point, width) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal",
+    "title" => _estimate_title(_LOCALE_WORDS[:en], value, point, width), _AOV_ESTIMATE_PARTS => (value, point, width))
+function _estimate_title(words, value, point, width)
+    name = point isa Symbol ? words[string(point)] : point
+    string(value, ": ", width isa Tuple ? string(name, " (", width[1], "–", width[2], ")") :
+        replace(words["interval"], "{point}" => name, "{width}" => width))
+end
+# The parts of a `bands=` figure's row, as it states them (`point=`, `probs=`).
+_bands_estimate(point_col, widest, probs, point) =
+    (something(point, point_col), isnothing(probs) ? widest : _estimate_width(probs))
+_estimate_width(probs) = string(round(Int, maximum(probs) * 100), "%")
+# Word the estimate rows of a finished tooltip list.
+function _word_estimates!(tooltip::AbstractVector, words)
+    for row in tooltip
+        parts = row isa AbstractDict ? pop!(row, _AOV_ESTIMATE_PARTS, nothing) : nothing
+        isnothing(parts) || (row["title"] = _estimate_title(words, parts...))
+    end
+end
 # First among the layer's transforms, in order: a coloured ribbon's group filter
 # stays last (the runtime finds it there, `_regroupRibbons`), and a facet merge's
 # `__src` filter goes in front.
@@ -350,26 +374,23 @@ function _apply_estimate_units!(spec::Dict)
 end
 _apply_estimate_units!(spec) = spec
 # The group and colour rows of an interval tooltip, titled with their mapping
-# labels, then the estimate with its widest interval as one row under `title`
-# (`_push_estimate!` writes the text).
-function _interval_tooltips(f, title)
+# labels, then the estimate with its widest interval as one row
+# (`_estimate_tooltip`; `_push_estimate!` writes the text).
+function _interval_tooltips(f, point, width)
     tt = Dict{String,Any}[]
     !isnothing(f.group.field) && push!(tt, _tooltip_entry(f.group.field, "nominal", f.group.label))
     !isnothing(f.color.field) && f.color.field != f.group.field &&
         push!(tt, _tooltip_entry(f.color.field, "nominal", f.color.label))
-    push!(tt, _estimate_tooltip(title))
+    push!(tt, _estimate_tooltip(f.value.label, point, width))
 end
 
 # --- Analysis → Vega-Lite spec ---
-
-# Computed from draws: `Change (%/yr): median (95% interval)`.
-_computed_estimate_title(a, f) = "$(f.value.label): $(a.point) ($(round(Int, maximum(a.probs)*100))% interval)"
 
 function analysis_to_vl(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis}, layer::Layer; is_sublayer=false)
     f = _extract_interval_fields(layer, a.orientation)
     rows, _ = _interval_summary(a, f)
     _intervals_to_vl(a, layer, f, rows, Dict{String,Any}("values" => rows), _prob_bands(a.probs);
-        title=_computed_estimate_title(a, f), is_sublayer)
+        estimate=(a.point, _estimate_width(a.probs)), is_sublayer)
 end
 
 function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublayer=false)
@@ -382,19 +403,19 @@ function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublaye
     # The columns name the estimate and its bounds, `Change (%/yr): q50 (q025–q975)`,
     # unless the figure states them: `Change (%/yr): mean (95% interval)`.
     _intervals_to_vl(a, layer, f, table_to_rows(f.table), data_to_vl(f.table), bands; point_field=f.value.field,
-        title=_bands_estimate_title(f.value.label, f.value.field, first(bands)..., a.probs, a.point), is_sublayer)
+        estimate=_bands_estimate(f.value.field, first(bands), a.probs, a.point), is_sublayer)
 end
 
 # The median point's area in px², smaller on a gradient's flat bands.
 _interval_point_area(_) = 80
 _interval_point_area(::Union{GradientIntervalAnalysis,DotIntervalAnalysis}) = 50
 
-function _intervals_to_vl(a, layer, f, rows, data, bands; title, is_sublayer, point_field="__point__")
+function _intervals_to_vl(a, layer, f, rows, data, bands; estimate, is_sublayer, point_field="__point__")
     name = _tidybayes_name(a)
     fixed_mark = _interval_fixed_mark(layer, name, f.color.field; point_size=true)
     layers = _interval_layers(f, _interval_offset(rows, f), bands, _interval_styles(a, length(bands)), fixed_mark;
         point_field, _interval_point_size(layer, name, _interval_point_area(a))...)
-    _add_analysis_tooltips!(layers, _interval_tooltips(f, title); estimate=(point_field, first(bands)...))
+    _add_analysis_tooltips!(layers, _interval_tooltips(f, estimate...); estimate=(point_field, first(bands)...))
     _analysis_spec(data, layers, f.facet; is_sublayer)
 end
 
@@ -404,26 +425,11 @@ end
 # otherwise.
 _ribbon_x_type(col) = vl_type(col) == "temporal" ? "temporal" : "quantitative"
 
-# A `bands=` figure's estimate row title: the point and the widest band by
-# their columns, `Level (cm): q50 (q025–q975)`, or as the figure states them
-# (`point=`, `probs=`), `Level (cm): mean (95% interval)`.
-_bands_estimate_title(value, point_col, widest_lo, widest_hi, probs, point) =
-    string(value, ": ", isnothing(point) ? point_col : string(point), " (",
-           isnothing(probs) ? string(widest_lo, "–", widest_hi) : string(round(Int, first(probs) * 100), "% interval"), ")")
-
-# x, colour, then the median with the widest band as one row: titled
-# `Level (cm): median (95% interval)` for computed bands, and for `bands=` by
-# the columns, `Level (cm): q50 (q025–q975)`, or as the figure states them.
-function _ribbon_tooltips(x_field, x_label, median_col, color, band_cols, band_labels; x_type::String,
-        y_label=nothing, stated=nothing)
-    widest_lo, widest_hi = band_cols[1]
-    value = something(y_label, median_col)
-    title = !isnothing(stated) ? _bands_estimate_title(value, median_col, widest_lo, widest_hi, stated.probs, stated.point) :
-        isnothing(band_labels) ? "$value: $median_col ($(widest_lo)–$(widest_hi))" :
-        "$value: median ($(band_labels[1]) interval)"
+# x, colour, then the median with the widest band as one row (`_estimate_tooltip`).
+function _ribbon_tooltips(x_field, x_label, y_label, color, estimate; x_type::String)
     tt = Dict{String,Any}[_tooltip_entry(x_field, x_type, x_label)]
     !isnothing(color.field) && push!(tt, _tooltip_entry(color.field, "nominal", color.label))
-    push!(tt, _estimate_tooltip(title))
+    push!(tt, _estimate_tooltip(y_label, estimate...))
     tt
 end
 
@@ -572,11 +578,12 @@ function _ribbon_to_vl(
     color=_mapped(nothing),
     detail_fields::Vector{String}=String[],
     facet=nothing, show_line::Bool=true, is_sublayer::Bool=false,
-    band_labels::Union{Vector{String},Nothing}=nothing,
-    stated=nothing,
+    estimate,
     single_x_glyph::Bool=true, facet_fields::Vector{String}=String[],
     fixed_color=nothing, data=nothing, on_marked_rows=nothing
 )
+    # `estimate`: what the tooltip says the line and the widest band are
+    # (`_estimate_tooltip`'s point and width).
     # `data`: the dataset when it is not `summary` itself (a `bands=` table's
     # own rows, `data_to_vl`), and `on_marked_rows` is called when the single-x
     # glyph below marks `summary`'s rows in Julia.
@@ -653,8 +660,8 @@ function _ribbon_to_vl(
         end
     end
 
-    _add_analysis_tooltips!(layers, _ribbon_tooltips(x_field, x_label, median_col, color, band_cols, band_labels;
-        x_type, y_label, stated); estimate=(median_col, band_cols[1]...))
+    _add_analysis_tooltips!(layers, _ribbon_tooltips(x_field, x_label, y_label, color, estimate; x_type);
+        estimate=(median_col, band_cols[1]...))
 
     spec = Dict{String,Any}("data" => summary_data, "layer" => layers)
     if !isnothing(color.field)
@@ -754,14 +761,13 @@ function analysis_to_vl(a::LineRibbonAnalysis, layer::Layer; is_sublayer=false)
     detail_strs = string.(a.detail_fields)
     summary = compute_ribbon_summary(table, x.field, y.field, group_field, a.probs; color_field=color.field, facet_fields, detail_fields=detail_strs)
 
-    sorted_probs = sort(a.probs, rev=true)
     band_cols = _prob_bands(a.probs)
-    band_labels = String["$(round(Int, p*100))%" for p in sorted_probs]
 
     _ribbon_to_vl(summary, x.field, x.label, y.label, "__median__", band_cols;
         x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x.field))),
         color, detail_fields=detail_strs,
-        facet, show_line=a.show_line, is_sublayer, band_labels,
+        facet, show_line=a.show_line, is_sublayer,
+        estimate=(:median, _estimate_width(a.probs)),
         single_x_glyph=a.single_x_glyph, facet_fields,
         fixed_color=_analysis_fixed_color(layer, _ribbon_name(a)))
 end
@@ -796,7 +802,7 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
         x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x_field))),
         color=_mapped(layer, :color), detail_fields=detail_strs,
         facet, show_line=a.show_line, is_sublayer,
-        stated=(; a.probs, a.point),
+        estimate=_bands_estimate(median_col, first(band_cols), a.probs, a.point),
         single_x_glyph=a.single_x_glyph, facet_fields,
         fixed_color=_analysis_fixed_color(layer, _ribbon_name(a)),
         data=rows, on_marked_rows=marked)
@@ -832,7 +838,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
     interval_layers = _interval_layers(f, offset, bands, _interval_styles(a, length(bands)), fixed_mark;
         titled=false, rule_mark=isempty(fixed_mark) ? Dict{String,Any}("style" => _AOV_INK) : fixed_mark,
         size=_interval_point_area(a))
-    _add_analysis_tooltips!(interval_layers, _interval_tooltips(f, _computed_estimate_title(a, f));
+    _add_analysis_tooltips!(interval_layers, _interval_tooltips(f, a.point, _estimate_width(a.probs));
         estimate=("__point__", first(bands)...))
 
     layers = Dict{String,Any}[

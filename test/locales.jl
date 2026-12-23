@@ -31,6 +31,8 @@ end
         end
         # The units an estimate's interval is written in (test/compact_numbers.jl).
         expected["compact"] = AlgebraOfVega._COMPACT_WORDS[lang]
+        # The words of its tooltip title (test/tooltip_estimates.jl).
+        expected["words"] = AlgebraOfVega._LOCALE_WORDS[lang]
         cfg = locale_config(lang)
         @test cfg isa AlgebraOfVega.Config
         for interactive in (true, false)

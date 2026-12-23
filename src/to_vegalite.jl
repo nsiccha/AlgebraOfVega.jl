@@ -4006,17 +4006,21 @@ function _finish_vegalite!(spec, v, sc=nothing)
     _each_ribbon_view!(_apply_tooltip_titles!, spec)
 end
 
-# Complete the histogram defaults, then tell repeated titles apart so
-# every row is shown (`_distinct_tooltip_titles`, src/vl_helpers.jl).
+# Complete the histogram defaults, word the estimate rows in the figure's
+# locale (`_word_estimates!`), then tell repeated titles apart so every row is
+# shown (`_distinct_tooltip_titles`, src/vl_helpers.jl).
 _apply_tooltip_titles!(spec) = spec
 function _apply_tooltip_titles!(spec::Dict)
+    words = _spec_locale_words(spec)
     _each_encoded(spec) do node, _
         enc = node["encoding"]
         source = pop!(node, _AOV_HISTOGRAM, nothing)
         enc isa AbstractDict || return
         isnothing(source) || _histogram_tooltip!(node, source, get(spec, "config", nothing))
         tt = get(enc, "tooltip", nothing)
-        tt isa AbstractVector && length(tt) > 1 || return
+        tt isa AbstractVector || return
+        _word_estimates!(tt, words)
+        length(tt) > 1 || return
         distinct = _distinct_tooltip_titles(tt)
         distinct === tt || (enc["tooltip"] = distinct)
     end
