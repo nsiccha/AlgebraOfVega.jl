@@ -63,6 +63,7 @@
             ['b', '8,211', '70,12', '120.345', '2015', '11000', ''],
             ['a', '1.234.567', '65,5', '77', '2016', '12000', '1,5'],
             ['c', '−3,812·10⁻⁵', '9999', '9999', '2014', '13000', '12.346']]], 'German scatter rows');
+        same(tables('tl-points-chosen', 'raw')[0].slice(0, 2), [['Wohnungen', 'Miete (€/m²)'], ['120.345', '8,211']], 'chosen scatter columns');
         // Sorting reads the exact numbers, not the German texts.
         const points = bodyOf('tl-points', 'raw').querySelector('table');
         const ids = () => [...points.tBodies[0].rows].map(tr => tr.cells[0].textContent).join('');

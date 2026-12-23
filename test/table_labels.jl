@@ -42,13 +42,16 @@ using TestItemRunner
     err(spec, columns) = try cap(spec, "tl-err"; table_columns=columns); "" catch e; e isa ArgumentError ? e.msg : rethrow() end
     @test occursin("names \"q5\", which no table of this figure has", err(effect, [:wert, :q5]))
     @test occursin("\"q50\"", err(effect, [:wert, :q5]))
+    # A figure without a summary, and one whose table stays as its columns.
+    @test isempty(err(points, [:miete, :n => "Wohnungen"])) && occursin("names \"q5\"", err(points, [:miete, :q5]))
+    @test occursin("its columns are \"x\", \"n\"", err(long, [:q5]))
     @test occursin("names \"q5\"", err(two, Dict(:obs => [:dose], "_s1" => [:q5])))
     @test occursin("a column twice", err(effect, [:wert, "wert" => "Jahr"]))
     @test occursin("lists no column", err(effect, Symbol[]))
     @test occursin("list of column names", err(effect, [:wert, 3])) && occursin("list of column names", err(effect, :wert))
     # The column AoV summarised is known by its name, a raw-draws figure's others too.
     @test isempty(err(interval, [:parameter, :value]))
-    @test !isempty(err(interval, [:parameter, :chain]))
+    @test occursin("\"value\"", err(interval, [:parameter, :chain]))
     # A consumer's own table takes the figure's headings from the same summary.
     t = only(plot_summary_table(effect))
     own = html(render_table(t.table; t.caption, t.columns))
@@ -68,6 +71,7 @@ using TestItemRunner
                 cap(effect, "tl-effect"; texts=de),
                 cap(effect, "tl-chosen"; texts=de, table_columns=ok),
                 cap(points, "tl-points"; texts=de),
+                cap(points, "tl-points-chosen"; texts=de, table_columns=[:n => "Wohnungen", :miete]),
                 cap(long, "tl-long"; texts=de),
                 cap(interval, "tl-interval"),
                 cap(interval, "tl-interval-chosen"; table_columns=[:value, :parameter => "Which"]),
@@ -94,7 +98,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] == 34
+                @test report["checks"] == 35
                 @test isempty(report["failures"])
                 @info "table label browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))

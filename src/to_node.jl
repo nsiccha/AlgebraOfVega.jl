@@ -593,12 +593,14 @@ function _row_names(vl)
         rows = data isa AbstractDict ? get(data, "values", nothing) : nothing
         known &= rows isa AbstractVector && !isempty(rows)
         known || return
-        for r in rows
-            r isa AbstractDict && foreach(k -> push!(names, string(k)), keys(r))
-        end
+        _each_row_name(k -> push!(names, k), rows)
     end
     known && !isempty(names) ? collect(names) : nothing
 end
+_each_row_name(f, rows) = foreach(r -> r isa AbstractDict && foreach(k -> f(string(k)), keys(r)), rows)
+# A table still held as its columns names them without building its rows.
+_each_row_name(f, t::_TableRows) =
+    isnothing(_columns_if_unbuilt(t)) ? _each_row_name(f, _rows!(t)) : foreach(f, t.names)
 
 # The Vega-Lite dict `to_node`/`update_spec` embed: `spec` with the width/height
 # overrides and the responsive-sizing defaults applied. A spec the runtime should

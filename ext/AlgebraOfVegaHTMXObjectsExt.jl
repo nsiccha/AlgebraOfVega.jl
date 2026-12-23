@@ -286,9 +286,11 @@ _check_table_columns(columns::AbstractDict, names::AbstractVector, value) =
     foreach(list -> _check_table_columns(list, names, value), values(columns))
 function _check_table_columns(columns::AbstractVector, names::AbstractVector, value)
     unknown = [name for (name, _) in columns if !(name in names) && name != value]
-    isempty(unknown) || throw(ArgumentError("with_plot_caption: `table_columns` names " *
-        "$(join(repr.(unknown), ", ")), which no table of this figure has; its columns are " *
-        join(repr.(filter(n -> !startswith(n, "__"), names)), ", ")))
+    isempty(unknown) && return
+    known = filter(n -> !startswith(n, "__"), names)
+    isnothing(value) || value in known || push!(known, value)
+    throw(ArgumentError("with_plot_caption: `table_columns` names $(join(repr.(unknown), ", ")), " *
+        "which no table of this figure has; its columns are $(join(repr.(known), ", "))"))
 end
 
 # The figure encloses the plot, so a figure with the plot's id is the element
@@ -558,7 +560,8 @@ function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::
         build()
     else
         parts, names = _with_row_names(build)
-        _check_table_columns(columns, names, get(something(_summary_meta(spec), (;)), "value_label", nothing))
+        meta = _summary_meta(spec)
+        _check_table_columns(columns, names, isnothing(meta) ? nothing : get(meta, "value_label", nothing))
         parts
     end
 
