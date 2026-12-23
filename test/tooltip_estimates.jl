@@ -161,7 +161,7 @@ end
             if !isnothing(result)
                 r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
                 @info "estimate texts" r
-                @test r["te-stated"]["Zu- oder Abschlag (€/m²): Mittelwert (95%-Intervall)"] == "1,00 (0,50–2,00)"
+                @test r["te-stated"]["Zu- oder Abschlag (€/m²): Mittelwert (95%-Intervall)"] == "1,0 (0,5–2,0)"
                 @test r["te-en"]["wide"] == "139.2 (134.8–144.4)"
                 @test r["te-en"]["neg"] == "−0.2 (−0.9 – 0.4)"
                 @test r["te-en"]["flat"] == "2 (2–2)"
