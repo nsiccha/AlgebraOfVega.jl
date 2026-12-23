@@ -70,8 +70,12 @@
         AoV._lazyRenderDataView(details, 'raw');
         return [...body.querySelectorAll('table')].map(t => [...t.querySelectorAll('thead th')].map(th => th.textContent));
     }
-    // The pane and the files list the same columns, in the same order.
-    const agree = (id, files, message) => same(paneColumnsOf(id), files.map(f => f.header), message + ': pane and CSV columns');
+    // The pane and the files list the same columns, in the same order. The pane
+    // says what a column AoV computed holds; the file keeps its name.
+    const said = {__point__: 'Median', __median__: 'Median'};
+    const read = c => said[c] || c.replace(/^(lo|hi)_0_(\d+)_$/, (m, end, p) =>
+        Number('0.' + p) * 100 + '% ' + (end === 'lo' ? 'lower' : 'upper'));
+    const agree = (id, files, message) => same(paneColumnsOf(id), files.map(f => f.header.map(read)), message + ': pane and CSV columns');
     const names = files => files.map(f => f.filename);
     const counts = files => files.map(f => f.rows);
 

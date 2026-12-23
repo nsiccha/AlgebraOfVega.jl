@@ -99,6 +99,28 @@ using TestItemRunner
             mapping(:m; y=:g) * pointinterval(bands=[:lo => :hi]))
         figures
     end
+
+    # Figures with labels of their own, a locale, and columns they do not draw.
+    function labelled_figures()
+        effects = (; art=fill("baujahr", 3), wert=[1918.0, 1943.4406779661017, 1997.0], mean=[-0.048, -0.0795, 0.33],
+            q025=[-0.086, -0.12, 0.25], q50=[-0.048, -0.0785, 0.33], q975=[-0.008, -0.038, 0.40])
+        rents = (; m=[2_240_000.0, 812_000.0], lo=[1_960_000.0, 640_000.0], hi=[2_550_000.0, 990_000.0], g=["a", "b"])
+        repeated = (; m=[1.0, 2.0, 3.0], lo=[0.5, 1.5, 2.5], hi=[1.5, 2.5, 3.5], g=["a", "a", "b"],
+            study=["s1", "s2", "s1"], note=["x", "x", "x"])
+        bands = pointinterval(bands=[:lo => :hi])
+        Pair{String,Any}[
+            "german-labelled" => data(effects) * mapping(:wert => "Baujahr", :q50 => "Effekt auf die Miete (log)") *
+                lineribbon(bands=[:q025 => :q975]) * locale_config(:de),
+            "german-millions" => data(rents) * mapping(:m; y=:g) * bands * locale_config(:de),
+            "same-label" => data(rents) * mapping(:m => "Wert"; y=:g => "Wert") * bands,
+            "undrawn-tells-apart" => data(repeated) * mapping(:m; y=:g) * bands,
+            "tooltip-column" => data(summary) * mapping(:m; y=:g) * pointinterval(bands=[:lo95 => :hi95]) *
+                config(encoding=(; tooltip=[(; field="dose", title="Dose (mg)"), (; field="m", title="Median")])),
+            "raw-labelled" => data(draws) * mapping(:value => "Effect"; y=:parameter => "Parameter", col=:chain => "Chain") *
+                pointinterval(),
+            "counts" => ppc_histogram([0.1, 0.2, 1.4], [fill(0.5, k ÷ 8) for k in 0:40]; bins=0:1:2),
+        ]
+    end
 end
 
 @testitem "plot_summary_table returns the summary's rows and labels" setup=[AoVSummaryTableFixtures] tags=[:summary, :tidybayes] begin
@@ -108,10 +130,10 @@ end
     @test length(tables) == 1
     t = only(tables)
     @test isnothing(t.label)
-    @test t.caption == "Median [95% credible interval]"
+    @test t.caption == "Median (95% credible interval)"
     @test cols(t) == ["parameter", "value"]
     @test t.table.parameter == ["a", "b"]
-    @test t.table.value == ["22 [11, 33]", "220 [110, 330]"]
+    @test t.table.value == ["22 (11–33)", "220 (110–330)"]
 
     # A figure's forms: the spec itself, its lowered dict and that dict after JSON.
     spec = interval(gradient_interval())
@@ -120,7 +142,7 @@ end
     # What a route's Markdown payload carries: the spec's Vega-Lite JSON show.
     payload = sprint(show, MIME"application/vnd.vegalite.v5+json"(), spec * config(width=300))
     @test only(plot_summary_table(JSON.parse(payload))).table.parameter == ["a", "b"]
-    @test only(plot_summary_table(spec)).table.value == ["22 [11, 33]", "220 [110, 330]"]
+    @test only(plot_summary_table(spec)).table.value == ["22 (11–33)", "220 (110–330)"]
     @test only(plot_summary_table(interval(dotinterval()))).table.parameter == ["a", "b"]
     @test only(plot_summary_table(interval(pointinterval()) * config(width=300))).table.parameter == ["a", "b"]
 
@@ -131,21 +153,20 @@ end
     @test cols(t) == ["group", "x", "y"]
     @test t.table.group == repeat(["g1", "g2"]; inner=4)
     @test t.table.x == repeat([10.0, 25.0, 40.0, 1234.0], 2)
-    @test t.table.y[1] == "10 [4.3, 16]"
-    @test only(plot_summary_table(data(preds) * mapping(:x, :y; group=:draw, color=:group) * ribbon())).table.y[1] == "10 [4.3, 16]"
+    @test t.table.y[1] == "10 (4–16)"
+    @test only(plot_summary_table(data(preds) * mapping(:x, :y; group=:draw, color=:group) * ribbon())).table.y[1] == "10 (4–16)"
 
     # `bands=`: the point and band columns are the table's own, named by the spec.
     bands = data(summary) * mapping(:m; y=:g) * pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50])
     for vl in (to_vegalite(bands), roundtrip(to_vegalite(bands)))
         local t = only(plot_summary_table(vl))
-        @test t.caption == "Median [lo95–hi95 credible interval]"
-        @test cols(t) == ["g", "dose", "m"]
+        @test t.caption == "Median (lo95–hi95 credible interval)"
+        # `dose`, which the figure does not draw, is left out: `g` tells the rows apart.
+        @test cols(t) == ["g", "m"]
         @test t.table.g == ["a", "b", "c"]
-        @test t.table.dose == [5, 10, 20]
-        @test eltype(t.table.dose) <: Integer
-        @test t.table.m == ["5 [4, 6]", "8 [7, 9]", "2 [1, 3]"]
-        @test only(plot_summary_table(vl; ci=:inner)).table.m[1] == "5 [4.5, 5.5]"
-        @test only(plot_summary_table(vl; ci=:inner)).caption == "Median [lo50–hi50 credible interval]"
+        @test t.table.m == ["5.0 (4.0–6.0)", "8.0 (7.0–9.0)", "2.0 (1.0–3.0)"]
+        @test only(plot_summary_table(vl; ci=:inner)).table.m[1] == "5.0 (4.5–5.5)"
+        @test only(plot_summary_table(vl; ci=:inner)).caption == "Median (lo50–hi50 credible interval)"
     end
 
     # What a `bands=` figure states, `probs=` and `point=`, names the caption's
@@ -157,24 +178,24 @@ end
         pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.95, 0.5], point=:mean)
     for vl in (to_vegalite(stated), roundtrip(to_vegalite(stated)))
         local t = only(plot_summary_table(vl))
-        @test t.caption == "Mean [95% credible interval]"
-        @test t.table.m == ["5 [4, 6]", "8 [7, 9]", "2 [1, 3]"]
-        @test only(plot_summary_table(vl; ci=0.5)).caption == "Mean [50% credible interval]"
-        @test only(plot_summary_table(vl; ci=0.5)).table.m[1] == "5 [4.5, 5.5]"
-        @test only(plot_summary_table(vl; texts=plot_texts(:de))).caption == "Mittelwert [95%-Kredibilitätsintervall]"
+        @test t.caption == "Mean (95% credible interval)"
+        @test t.table.m == ["5.0 (4.0–6.0)", "8.0 (7.0–9.0)", "2.0 (1.0–3.0)"]
+        @test only(plot_summary_table(vl; ci=0.5)).caption == "Mean (50% credible interval)"
+        @test only(plot_summary_table(vl; ci=0.5)).table.m[1] == "5.0 (4.5–5.5)"
+        @test only(plot_summary_table(vl; texts=plot_texts(:de))).caption == "Mittelwert (95%-Kredibilitätsintervall)"
         @test only(plot_summary_table(vl; texts=plot_texts(:en; interval="Simulation mean [{width} interval]"))).caption ==
             "Simulation mean [95% interval]"
     end
     @test only(plot_summary_table(bands; texts=plot_texts(:de; interval="Simulationsmittelwert [{width}-Intervall]"))).caption ==
         "Simulationsmittelwert [lo95–hi95-Intervall]"
     @test only(plot_summary_table(data(ribbon_rows) * mapping(:x, :m) *
-        lineribbon(bands=[:lo => :hi], probs=[0.9], point=:mean))).caption == "Mean [90% credible interval]"
+        lineribbon(bands=[:lo => :hi], probs=[0.9], point=:mean))).caption == "Mean (90% credible interval)"
     @test only(plot_summary_table(data(ribbon_rows) * mapping(:x, :m) * ribbon(bands=[:lo => :hi]))).caption ==
-        "Median [lo–hi credible interval]"
+        "Median (lo–hi credible interval)"
     # A raw-draws summary of means says so.
-    @test only(plot_summary_table(interval(pointinterval(point=:mean)))).caption == "Mean [95% credible interval]"
+    @test only(plot_summary_table(interval(pointinterval(point=:mean)))).caption == "Mean (95% credible interval)"
     @test only(plot_summary_table(interval(dotinterval(point=:mean)); texts=plot_texts(:de))).caption ==
-        "Mittelwert [95%-Kredibilitätsintervall]"
+        "Mittelwert (95%-Kredibilitätsintervall)"
     # A statement that cannot hold is refused.
     @test_throws ArgumentError pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.95])
     @test_throws ArgumentError pointinterval(bands=[:lo95 => :hi95, :lo50 => :hi50], probs=[0.5, 0.95])
@@ -188,13 +209,14 @@ end
         local t = only(plot_summary_table(data(ribbon_rows) * mapping(:x, :m) * a))
         @test cols(t) == ["x", "m"]
         @test t.table.x == [1.0, 2.0, 3.0]
-        @test t.table.m == ["1 [0.5, 1.5]", "2 [1.5, 2.5]", "3 [2.5, 3.5]"]
+        @test t.table.m == ["1.0 (0.5–1.5)", "2.0 (1.5–2.5)", "3.0 (2.5–3.5)"]
     end
 
-    # An empty band value (NaN, which is `null` on the wire) leaves its place empty.
+    # An empty bound (NaN, which is `null` on the wire) leaves the estimate alone,
+    # and an empty estimate reads as a dash.
     gap = data((; m=[2.0, NaN], lo=[1.0, 1.0], hi=[NaN, 3.0], g=["x", "y"])) * mapping(:m; y=:g) * pointinterval(bands=[:lo => :hi])
     for vl in (to_vegalite(gap), roundtrip(to_vegalite(gap)))
-        @test only(plot_summary_table(vl)).table.m == ["2 [1, ]", " [1, 3]"]
+        @test only(plot_summary_table(vl)).table.m == ["2", "–"]
     end
 
     # A key that is empty reads as missing and sorts last.
@@ -210,11 +232,11 @@ end
 
     # The options, as on a captioned plot.
     two = interval(pointinterval(probs=[0.5, 0.8]))
-    @test only(plot_summary_table(two)).caption == "Median [80% credible interval]"
-    @test only(plot_summary_table(two; ci=:inner)).caption == "Median [50% credible interval]"
-    @test only(plot_summary_table(two; ci=0.6)).caption == "Median [50% credible interval]"
-    @test only(plot_summary_table(two; sigfigs=3)).table.value[1] == "22 [12.4, 31.6]"
-    @test only(plot_summary_table(two; texts=plot_texts(:de))).caption == "Median [80%-Kredibilitätsintervall]"
+    @test only(plot_summary_table(two)).caption == "Median (80% credible interval)"
+    @test only(plot_summary_table(two; ci=:inner)).caption == "Median (50% credible interval)"
+    @test only(plot_summary_table(two; ci=0.6)).caption == "Median (50% credible interval)"
+    @test only(plot_summary_table(two; sigfigs=3)).table.value[1] == "22 (12.4–31.6)"
+    @test only(plot_summary_table(two; texts=plot_texts(:de))).caption == "Median (80%-Kredibilitätsintervall)"
     @test_throws ArgumentError plot_summary_table(two; sigfigs=0)
     @test_throws ArgumentError plot_summary_table(two; ci=:widest)
 
@@ -236,10 +258,14 @@ end
 
     # A faceted figure's merged rows: its summary source, under its name.
     merged = last(only(filter(f -> first(f) == "merged", summary_figures())))
-    t = only(plot_summary_table(merged))
-    @test !isnothing(t.label)
-    relabelled = only(plot_summary_table(merged; labels=Dict(t.label => "Posterior")))
+    @test any(r -> get(r, "__src", nothing) == "_s1", to_vegalite(merged)["data"]["values"])
+    # Its only summary takes a heading a page gives, never the internal name.
+    @test isnothing(only(plot_summary_table(merged)).label)
+    relabelled = only(plot_summary_table(merged; labels=Dict("_s1" => "Posterior")))
     @test relabelled.label == "Posterior"
+
+    # `columns` heads each column as the figure does, for `render_table(…; columns)`.
+    @test only(plot_summary_table(interval(pointinterval()))).columns == [:parameter => "parameter", :value => "value"]
 
     # The table is a Tables.jl source.
     t = only(plot_summary_table(interval(pointinterval())))
@@ -258,7 +284,7 @@ end
                 @test eltype(t.table.key) == eltype(keys)
                 @test input == before
                 if kind === :bands
-                    value = Dict(1 => "1 [1, 2]", 2 => "1.2 [0.99, 2]", 4 => "1.234 [0.9876, 1.988]")[digits]
+                    value = Dict(1 => "1 (1–2)", 2 => "1.2 (0.99–2)", 4 => "1.234 (0.9876–1.988)")[digits]
                     @test t.table.m == fill(value, length(keys))
                 end
             end
@@ -271,6 +297,36 @@ end
     for input in (to_vegalite(bools), roundtrip(to_vegalite(bools)))
         @test isequal(only(plot_summary_table(input)).table.g, [false, true, missing])
     end
+end
+
+"""
+The headings are the figure's own labels and the numbers its locale's, while the
+table keeps the data's names and exact keys (snag `show-data-tables-17203faa`:
+a German figure's table read `wert`, `q50`, `1943.4406779661017`, `-0.079 [-0.12, -0.038]`).
+"""
+@testitem "plot_summary_table reads like the figure" setup=[AoVSummaryTableFixtures] tags=[:summary, :tidybayes, :regression] begin
+    figures = Dict(labelled_figures())
+    t = only(plot_summary_table(figures["german-labelled"]))
+    @test t.columns == [:wert => "Baujahr", :q50 => "Effekt auf die Miete (log)"]
+    @test t.table.wert == [1918.0, 1943.4406779661017, 1997.0]
+    @test t.table.q50 == ["−0,048 (−0,086 – −0,008)", "−0,079 (−0,120 – −0,038)", "0,33 (0,25–0,40)"]
+    @test plot_summary_table(roundtrip(to_vegalite(figures["german-labelled"]))) == plot_summary_table(figures["german-labelled"])
+    # From 10,000 on in the locale's compact unit.
+    @test only(plot_summary_table(figures["german-millions"])).table.m == ["2,24\u00a0Mio. (1,96–2,55\u00a0Mio.)", "810\u00a0Tsd. (640–990\u00a0Tsd.)"]
+
+    # Two columns under one label: each takes its tooltip's, else its name.
+    @test last.(only(plot_summary_table(figures["same-label"])).columns) == ["Wert (g)", "Wert (m)"]
+    # An undrawn column stays where rows would otherwise read as the same, and one
+    # that a tooltip names is drawn.
+    @test cols(only(plot_summary_table(figures["undrawn-tells-apart"]))) == ["g", "study", "m"]
+    named = only(plot_summary_table(figures["tooltip-column"]))
+    @test named.columns == [:g => "g", :dose => "Dose (mg)", :m => "m"]
+    @test eltype(named.table.dose) <: Integer
+    # A picker's or `labels=` facet and an estimate from raw draws carry their labels too.
+    @test only(plot_summary_table(figures["raw-labelled"])).columns ==
+        [:chain => "Chain", :parameter => "Parameter", :value => "Effect"]
+    # A predictive histogram counts: whole numbers stay whole.
+    @test last(only(plot_summary_table(figures["counts"])).table) == ["2 (0–4)", "0 (0–0)"]
 end
 
 """
@@ -326,8 +382,9 @@ end
 
 """
 LOCKSTEP. The runtime's "Show summary" pane and `plot_summary_table` read the same
-for every figure shape: heading, caption, columns and every cell, row by row. A
-second fixture holds numbers against `toPrecision`/`toString` directly, ties and
+for every figure shape: heading, caption, columns and every cell, row by row, a
+key by its exact value. A second fixture compares an estimate's text over many
+magnitudes in three locales. A third holds numbers against `toPrecision`/`toString` directly, ties and
 both notations included, plus values spread over many magnitudes. The figure list includes the
 shapes the pane got wrong before: rows in hash order, a summary whose layer is not
 the first (the pane listed the other layer's rows raw) and a sparse grid (its pad
@@ -343,19 +400,20 @@ rows read as estimates for a combination without data).
     # to both sides.
     sections(vl; kw...) = let tables = plot_summary_table(vl; kw...)
         isnothing(tables) ? Any[] : Any[
-            Dict("label" => t.label, "caption" => t.caption, "columns" => String.(collect(keys(t.table))),
+            Dict("label" => t.label, "caption" => t.caption, "columns" => last.(t.columns),
                  "rows" => [[text(t.table[c][i]) for c in keys(t.table)] for i in 1:length(first(t.table))])
             for t in tables]
     end
 
     de = plot_texts(:de)
     asspec(fig) = fig isa AlgebraOfVega.VegaSpec ? fig : vlspec(fig)
-    cases = Any[(; id=name, spec=asspec(fig), kw=(;), cap=(;), lower=(;)) for (name, fig) in summary_figures()]
+    cases = Any[(; id=name, spec=asspec(fig), kw=(;), cap=(;), lower=(;)) for (name, fig) in vcat(summary_figures(), labelled_figures())]
     two = vlspec(interval(pointinterval(probs=[0.5, 0.8])))
     push!(cases, (; id="inner-3-sigfigs", spec=two, kw=(; ci=:inner, sigfigs=3),
         cap=(; summary_ci=:inner, summary_sigfigs=3), lower=(;)))
     push!(cases, (; id="near-prob", spec=two, kw=(; ci=0.6), cap=(; summary_ci=0.6), lower=(;)))
     push!(cases, (; id="german", spec=vlspec(interval(pointinterval())), kw=(; texts=de), cap=(; texts=de), lower=(;)))
+    push!(cases, (; id="english-compact", spec=interval(pointinterval()) * locale_config(:en), kw=(;), cap=(;), lower=(;)))
     # Through the channel picker, as a consumer lowers it (`to_vegalite(spec; auto_remap)`).
     picker = (; dims=["chain" => "Chain", "parameter" => "Parameter"], pinned=:row)
     push!(cases, (; id="picker", spec=vlspec(data(draws) * mapping(:value; y=:parameter, color=:chain) * pointinterval()),
@@ -372,8 +430,23 @@ rows read as estimates for a combination without data).
     format_cases = [(x, p, AlgebraOfVega._js_number_string(AlgebraOfVega._js_round(x, p)), AlgebraOfVega._js_number_string(x))
                     for x in numbers for p in (1, 2, 3, 6)]
 
+    # An estimate and its bounds as each side writes them, per figure's locale:
+    # median, lo, hi, counts, sigfigs, text.
+    triples = Any[(m, m - w * f, m + w * (1 - f / 2)) for (i, m) in enumerate(vcat(magnitudes[1:2:end], -magnitudes[2:6:end]))
+                  for (w, f) in ((abs(m) * exp(6 * sin(2.9 * i)), 0.3 + 0.4 * abs(sin(i))),)]
+    append!(triples, Any[(0.0, 0.0, 0.0), (5.0, 5.0, 5.0), (-3.0, -3.0, -3.0), (0.0, -1.0, 1.0), (1.0, 0.0, 9.96), (9999.5, 9990.0, 10010.0),
+        (9999.4, 9000.0, 9999.4), (999_950.0, 999_000.0, 1_000_400.0), (3.81e-5, 1.0e-5, 9.99e-5), (3.0, 1.0, 6.0),
+        (2015.0, 2010.0, 2020.0), (12.5, 2.5, 22.5), (0.125, 0.025, 0.225), (1.0e15, 9.0e14, 1.1e15), (1.5e21, 1.0e21, 2.0e21)])
+    append!(triples, Any[(m, nothing, nothing) for (m, _, _) in triples])
+    estimate_cases = Dict(map(("pointinterval", "german-labelled", "english-compact")) do id
+        vl = to_vegalite(only(filter(c -> c.id == id, cases)).spec)
+        locale, words = AlgebraOfVega._spec_number_locale(vl), AlgebraOfVega._spec_compact_words(vl)
+        id => [(m, lo, hi, counts, sigfigs, AlgebraOfVega._summary_cell(locale, words, m, lo, hi; sigfigs, counts))
+               for (m, lo, hi) in triples for (counts, sigfigs) in ((false, nothing), (true, nothing), (false, 1), (false, 3), (false, 17))]
+    end)
+
     page = to_html(h.div(cards...); source=:inline)
-    payload = replace(JSON.json((; expected, numbers=format_cases)), "</" => "<\\/")
+    payload = replace(JSON.json((; expected, numbers=format_cases, estimates=estimate_cases)), "</" => "<\\/")
     driver = read(joinpath(@__DIR__, "plot_summary_table.js"), String)
 
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
@@ -398,9 +471,10 @@ rows read as estimates for a combination without data).
                     # Every figure's sections and all the number cases were compared.
                     @test report["figures"] == length(cases)
                     @test report["numbers"] == length(format_cases)
+                    @test report["estimates"] == sum(length, values(estimate_cases))
                     @test report["checks"] == length(cases) + 2
                     @test isempty(report["failures"])
-                    isempty(report["failures"]) || println(JSON.json(report["failures"]))
+                    isempty(report["failures"]) || println(JSON.json(first(report["failures"], 12)))
                 end
             end
         end

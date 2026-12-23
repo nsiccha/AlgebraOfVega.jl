@@ -4,7 +4,7 @@ using JSON, Tables, Statistics
 import GLM
 import StatsBase
 using Dictionaries: Dictionary, dictionary
-using OrderedCollections: OrderedDict
+using OrderedCollections: OrderedDict, OrderedSet
 # Colour values (`RGBAf`, `parse(RGBA{Float32}, "red")`): the colour types Makie
 # itself uses, so a colour reads the same on the Vega-Lite and the static path.
 import Colors
@@ -233,6 +233,7 @@ include("cell_charts.jl")
 include("plot_size.jl")
 include("vconcat.jl")
 include("auto_remap.jl")
+include("number_text.jl")
 include("plot_summary_table.jl")
 include("y_range.jl")
 include("singular_domain.jl")

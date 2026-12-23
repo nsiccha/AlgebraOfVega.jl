@@ -10,7 +10,8 @@
 
 # What the lowered rows alone cannot say: the value column's name (a raw-draws
 # summary replaces it by `__point__`/`__median__`), which statistic the point is
-# (`"point" => "mean"`; absent for the median), and which columns hold a
+# (`"point" => "mean"`; absent for the median), whether it counts things
+# (`"counts"`, a predictive histogram's), and which columns hold a
 # pre-aggregated figure's estimate and bands, each `[lo, hi, width]` plus its
 # central mass when the figure states it (`probs=`). `nothing` for a figure
 # without an automatic summary. Recorded as `_aovSummary`, not under `_aov`: the runtime
@@ -20,6 +21,7 @@ function _summary_meta(spec)
     isnothing(args) && return nothing
     meta = Dict{String,Any}("value_label" => string(args.value))
     args.point === :mean && (meta["point"] = "mean")
+    get(args, :counts, false) && (meta["counts"] = true)
     if args.kind === :precomputed_ribbon
         meta["point_col"] = args.point_col
         meta["bands"] = Any[isnothing(p) ? Any[lo, hi, width] : Any[lo, hi, width, p]
@@ -35,29 +37,40 @@ function _record_summary!(vl::AbstractDict, spec)
 end
 
 """
-    plot_summary_table(vl; ci=:outer, sigfigs=2, texts=plot_texts(), labels=nothing)
+    plot_summary_table(vl; ci=:outer, sigfigs=nothing, texts=plot_texts(), labels=nothing)
     plot_summary_table(spec; kwargs...)
 
 Return summary data for a figure containing interval or ribbon analyses.
-The result is a vector of named tuples with `table`, `caption`, and `label`
-fields, or `nothing` when the figure has no supported summary. Each `table`
-is a Tables.jl column table, ready for a separate table renderer.
+The result is a vector of named tuples with `table`, `caption`, `label` and
+`columns` fields, or `nothing` when the figure has no supported summary. Each
+`table` is a Tables.jl column table under the data's column names, ready for a
+separate table renderer; `columns` pairs each name with its heading in the
+figure, as `HTMXObjects.render_table(t.table; t.columns)` takes them. The key
+columns are those the figure draws or names in a tooltip, and any other that
+rows would otherwise share.
+
+An estimate and its interval are one cell, written as the figure's tooltip
+writes them: `22 (13–34)`, and in the figure's own language (`locale_config`),
+`−0,079 (−0,120 – −0,038)`. The interval's width sets the digits; `sigfigs` gives
+every number that many significant digits instead. Numeric row keys retain their
+values.
 
 `ci` selects the outer, inner, or nearest requested probability interval.
-`sigfigs` controls estimate and interval precision; numeric row keys retain
-their values independently of `sigfigs`. `texts` supplies caption words;
-`labels` maps source names to headings. The input may be a drawable or the
-dictionary returned by `to_vegalite`.
+`texts` supplies caption words; `labels` maps source names to headings, the
+`label` of a table (`nothing` for a figure's only summary without one). The
+input may be a drawable or the dictionary returned by `to_vegalite`.
 """
-function plot_summary_table(vl::AbstractDict; ci=:outer, sigfigs::Integer=2,
+function plot_summary_table(vl::AbstractDict; ci=:outer, sigfigs::Union{Nothing,Integer}=nothing,
                             texts::PlotTexts=_EN_PLOT_TEXTS, labels=nothing)
-    1 <= sigfigs <= 100 || throw(ArgumentError("plot_summary_table: `sigfigs` must be between 1 and 100, got $sigfigs"))
+    isnothing(sigfigs) || 1 <= sigfigs <= 100 ||
+        throw(ArgumentError("plot_summary_table: `sigfigs` must be between 1 and 100, got $sigfigs"))
     ci isa Real || string(ci) in ("outer", "inner") ||
         throw(ArgumentError("plot_summary_table: `ci` must be :outer, :inner or a probability, got $(repr(ci))"))
     meta = get(vl, "_aovSummary", nothing)
     meta isa AbstractDict || return nothing
+    figure = (; facts=_column_facts(vl), locale=_spec_number_locale(vl), words=_spec_compact_words(vl), sigfigs, texts)
     for rows in _inline_datasets(vl)
-        tables = _summary_tables(rows, meta, ci, Int(sigfigs), texts, labels)
+        tables = _summary_tables(rows, meta, ci, figure, labels)
         isempty(tables) || return tables
     end
     nothing
@@ -72,16 +85,22 @@ _inline_datasets(vl::AbstractDict) = filter!(!isempty, _inline_row_sets(vl))
 
 # A dataset's summary tables, one for each source that has a summary. The
 # `__aov_pad` rows are not data: they only keep a sparse facet grid's panels.
-function _summary_tables(rows, meta, ci, sigfigs, texts, labels)
+#
+# A figure's only summary needs no heading, so a merged dataset's own `_s1` is not
+# given for one. (The pane heads that summary when it lists another layer's rows
+# below it.)
+function _summary_tables(rows, meta, ci, figure, labels)
     real = [r for r in rows if r isa AbstractDict && get(r, "__aov_pad", nothing) !== true]
-    out = NamedTuple{(:label, :caption, :table),Tuple{Union{Nothing,String},String,NamedTuple}}[]
+    out = NamedTuple{(:label, :caption, :table, :columns),
+        Tuple{Union{Nothing,String},String,NamedTuple,Vector{Pair{Symbol,String}}}}[]
     isempty(real) && return out
-    for (source, group) in _split_by_source(real)
-        built = _summary_rows(group, meta, ci, sigfigs, texts)
-        isnothing(built) && continue
-        label = isnothing(source) ? nothing :
-                isnothing(labels) ? source : string(get(labels, source, source))
-        push!(out, (; label, built.caption, built.table))
+    summaries = [source => built for (source, group) in _split_by_source(real)
+                 for built in (_summary_rows(group, meta, ci, figure),) if !isnothing(built)]
+    for (source, built) in summaries
+        given = isnothing(source) || isnothing(labels) ? nothing : get(labels, source, nothing)
+        own = length(summaries) == 1 && !isnothing(source) && occursin(r"^_s[0-9]+$", source)
+        label = !isnothing(given) ? string(given) : own ? nothing : source
+        push!(out, (; label, built.caption, built.table, built.columns))
     end
     out
 end
@@ -103,7 +122,7 @@ function _split_by_source(rows)
 end
 
 # `_buildPrettyRows`. `nothing` when these rows hold no summary.
-function _summary_rows(rows, meta, ci, sigfigs, texts)
+function _summary_rows(rows, meta, ci, figure)
     first_row = first(rows)
     point_col = let explicit = get(meta, "point_col", nothing)
         !isnothing(explicit) ? String(explicit) :
@@ -116,6 +135,7 @@ function _summary_rows(rows, meta, ci, sigfigs, texts)
     isempty(bands) && return nothing
     pick = _summary_pick(bands, ci)
 
+    (; facts, texts) = figure
     hidden = Set{String}([point_col, "__src"])
     for b in bands
         push!(hidden, b.lo, b.hi)
@@ -124,19 +144,154 @@ function _summary_rows(rows, meta, ci, sigfigs, texts)
     visible = String[string(c) for c in keys(first_row)
                      if !(string(c) in hidden) && !startswith(string(c), "__") && string(c) != label]
     numeric = Dict(c => _summary_numeric_column(rows, c) for c in visible)
-    keycols = vcat(sort!(filter(c -> !numeric[c], visible)), sort!(filter(c -> numeric[c], visible)))
+    allkeys = vcat(sort!(filter(c -> !numeric[c], visible)), sort!(filter(c -> numeric[c], visible)))
+    keycols = _summary_keys(rows, allkeys, facts.drawn)
 
-    sorted = sort(rows; alg=MergeSort, lt=(a, b) -> _summary_row_less(a, b, keycols))
+    # Rows read along the columns shown, then along the others.
+    along = vcat(keycols, setdiff(allkeys, keycols))
+    sorted = sort(rows; alg=MergeSort, lt=(a, b) -> _summary_row_less(a, b, along))
     cell(r, c) = _summary_value(get(r, c, nothing))
     names = (Symbol.(keycols)..., Symbol(label))
     columns = ([_summary_key_cell(cell(r, c)) for r in sorted] for c in keycols)
-    values = String[string(_summary_format(cell(r, point_col), sigfigs), " [",
-                           _summary_format(cell(r, pick.lo), sigfigs), ", ",
-                           _summary_format(cell(r, pick.hi), sigfigs), "]") for r in sorted]
+    counts = get(meta, "counts", false) === true
+    values = String[_summary_cell(figure.locale, figure.words, cell(r, point_col), cell(r, pick.lo), cell(r, pick.hi);
+                                  figure.sigfigs, counts) for r in sorted]
+    said(name, source, value=nothing) = (; name, title=something(get(facts.titles, source, nothing), Some(value)),
+        tip=get(facts.tips, source, nothing), axis=get(facts.axes, source, nothing))
+    headings = _distinct_headings([(said(c, c) for c in keycols)..., said(label, point_col, facts.value)])
     point = get(meta, "point", "median") == "mean" ? texts.mean : texts.median
     caption = replace(texts.interval, "{point}" => point, "{width}" => pick.label)
-    (; caption, table=NamedTuple{names}((columns..., values)))
+    (; caption, table=NamedTuple{names}((columns..., values)), columns=Pair{Symbol,String}[names .=> headings;])
 end
+
+# --- What a figure says about its data's columns ------------------------------
+
+const _COMPUTED_COLUMN = r"^(?:__point__|__median__|(?:lo|hi)_[0-9]+(?:_[0-9]+)?_)$"
+
+# `_columnFacts` (vendor/aov-runtime.js), which says what each part is and why
+# an interval's channel names no column: `titles`, `tips` and `axes` by column
+# name, the `drawn` columns, and the estimate's label `value`.
+function _column_facts(vl::AbstractDict)
+    titles, tips, axes = Dict{String,String}(), Dict{String,String}(), Dict{String,String}()
+    drawn, transforms = Set{String}(), Any[]
+    value = Ref{Union{Nothing,String}}(nothing)
+    bands = _spec_get(_spec_get(vl, "_aovSummary"), "bands")
+    lower = Set{String}(bands isa AbstractVector ? (string(first(b)) for b in bands) : ())
+    words(t::AbstractString) = all(isspace, t) ? nothing : String(t)
+    words(t::AbstractVector) = words(join(t, " "))
+    words(_) = nothing
+    function note!(into, name, t)
+        t = words(t)
+        isnothing(t) || t == name || get!(into, name, t)
+    end
+    parts(x) = isnothing(x) ? () : x isa AbstractVector ? x : (x,)
+    names(x) = sort!(String[string(k) for k in keys(x)])
+    function channel(enc, ch, def)
+        foreach(c -> channel(nothing, ch, c), parts(_spec_get(def, "condition")))
+        field = _spec_get(def, "field")
+        field isa AbstractString || return
+        name = _vl_field_name(field)
+        push!(drawn, name)
+        isnothing(_spec_get(def, "aggregate")) || return
+        pair, title = _spec_get(enc, ch * "2"), _spec_get(def, "title")
+        if _spec_get(pair, "field") isa AbstractString && isnothing(words(_spec_get(pair, "title")))
+            isnothing(value[]) && (name in lower || occursin(_COMPUTED_COLUMN, name)) && (value[] = words(title))
+            return
+        end
+        note!(titles, name, title)
+        foreach(k -> note!(axes, name, _spec_get(_spec_get(def, k), "title")), ("axis", "legend", "header"))
+    end
+    _each_view(vl) do view
+        facet, enc = get(view, "facet", nothing), get(view, "encoding", nothing)
+        if _spec_get(facet, "field") isa AbstractString
+            channel(nothing, "facet", facet)
+        elseif facet isa Union{AbstractDict,NamedTuple}
+            foreach(k -> channel(nothing, k, _spec_get(facet, k)), names(facet))
+        end
+        for ch in (enc isa Union{AbstractDict,NamedTuple} ? names(enc) : String[])
+            def = _spec_get(enc, ch)
+            if ch != "tooltip"
+                channel(enc, ch, def)
+                continue
+            end
+            for t in parts(def)
+                field = _spec_get(t, "field")
+                field isa AbstractString || continue
+                name = _vl_field_name(field)
+                push!(drawn, name)
+                isnothing(_spec_get(t, "aggregate")) && note!(tips, name, _spec_get(t, "title"))
+            end
+        end
+        append!(transforms, parts(get(view, "transform", nothing)))
+    end
+    panels = _spec_get(_spec_get(vl, "_aov"), "panelLabels")
+    panels isa AbstractDict && for p in values(panels)
+        field = _spec_get(p, "field")
+        field isa AbstractString && push!(drawn, field)
+    end
+    # A drawn column a transform computes shows the columns it reads.
+    flows, more = _transform_columns.(transforms), true
+    while more
+        more = false
+        for (; as, reads) in flows
+            any(in(drawn), as) && !issubset(reads, drawn) || continue
+            union!(drawn, reads)
+            more = true
+        end
+    end
+    (; titles, tips, axes, drawn, value=value[])
+end
+
+const _DATUM_COLUMN = r"""\bdatum(?:\.([A-Za-z_$][A-Za-z0-9_$]*)|\["((?:[^"\\]|\\.)*)"\]|\['((?:[^'\\]|\\.)*)'\])"""
+# `_transformColumns`: the columns a transform writes and those it reads.
+function _transform_columns(t)
+    as, reads = String[], String[]
+    walk(x::Union{AbstractDict,NamedTuple}, _) = foreach(((k, v),) -> walk(v, string(k)), pairs(x))
+    walk(x::Union{AbstractVector,Tuple}, key) = foreach(e -> walk(e, key), x)
+    walk(_, key) = nothing
+    function walk(x::AbstractString, key)
+        key == "as" && return push!(as, x)
+        key == "field" && return push!(reads, _vl_field_name(x))
+        for m in eachmatch(_DATUM_COLUMN, x)
+            push!(reads, isnothing(m[1]) ? replace(something(m[2], m[3]), r"\\(.)" => s"\1") : m[1])
+        end
+    end
+    walk(t, "")
+    (; as, reads)
+end
+
+# `_distinctHeadings`: the figure's label for each column, the tooltip's, the
+# axis' or its name; two that would read alike take their tooltip's label, then
+# their name in brackets.
+function _distinct_headings(cols)
+    heads = String[something(c.title, c.tip, c.axis, c.name) for c in cols]
+    for other in ((c, h) -> something(c.tip, h), (c, h) -> h == c.name ? h : "$h ($(c.name))")
+        alike = [count(==(h), heads) > 1 for h in heads]
+        heads = String[a ? other(c, h) : h for (a, c, h) in zip(alike, cols, heads)]
+    end
+    heads
+end
+
+# `_summaryKeys`: the key columns the figure draws, and an undrawn one where rows
+# would otherwise read as the same.
+function _summary_keys(rows, keycols, drawn)
+    shown = filter(in(drawn), keycols)
+    length(shown) == length(keycols) && return keycols
+    combinations(cols) = length(Set([_summary_identity(_summary_value(get(r, c, nothing))) for c in cols] for r in rows))
+    all_of_them = combinations(keycols)
+    combinations(shown) == all_of_them && return shown
+    foldl(reverse(keycols); init=keycols) do kept, c
+        c in drawn && return kept
+        less = filter(!=(c), kept)
+        combinations(less) == all_of_them ? less : kept
+    end
+end
+# A key as JSON tells it from another: `true` is not `1`, and `-0.0` is `0`.
+_summary_identity(::Nothing) = nothing
+_summary_identity(v::Bool) = (:bool, v)
+_summary_identity(v::Real) = iszero(v) ? 0.0 : _js_float(v)
+_summary_identity(v::AbstractString) = String(v)
+_summary_identity(v) = (:json, _vl_json(v))
 
 # The bands, inner to outer: as given (outermost first, `bands=`, with a stated
 # central mass as a fourth entry), or read off the `lo_<prob>_`/`hi_<prob>_`
@@ -207,43 +362,17 @@ end
 _summary_key_cell(::Nothing) = missing
 _summary_key_cell(v) = v
 
-# The cell of a summary's value column, one number of it: `fmt` in `_buildPrettyRows`.
-_summary_format(::Nothing, sigfigs) = ""
-_summary_format(v, sigfigs) = _summary_text(v)
-_summary_format(v::Real, sigfigs) = _js_number_string(_js_round(v, sigfigs))
-_summary_format(v::Bool, sigfigs) = _summary_text(v)
-
 # A cell as the browser writes it (`String(v)`).
 _summary_text(::Union{Nothing,Missing}) = ""
 _summary_text(v) = string(v)
 _summary_text(v::Real) = _js_number_string(v)
 _summary_text(v::Bool) = string(v)
 
-# `parseFloat(x.toPrecision(p))`: the `p`-digit decimal nearest the double's exact
-# value, a tie going to the larger magnitude. `round(x; sigdigits=p)` does neither:
-# it rounds a tie to even and works on an inexact scaled value.
-function _js_round(x::Real, p::Integer)
-    f = Float64(x)
-    (iszero(f) || !isfinite(f)) && return f
-    exact = abs(Rational{BigInt}(f))
-    pow10(k) = k >= 0 ? big(10)^k // big(1) : big(1) // big(10)^(-k)
-    e = floor(Int, log10(abs(f)))
-    while exact >= pow10(e + 1)
-        e += 1
-    end
-    while exact < pow10(e)
-        e -= 1
-    end
-    n = floor(BigInt, exact / pow10(e - p + 1) + big(1) // big(2))
-    # Rounding the largest doubles up leaves the range; `parseFloat` says Infinity.
-    copysign(something(tryparse(Float64, string(n, "e", e - p + 1)), Inf), f)
-end
-
 # `Number.prototype.toString`: the shortest digits that read back as the same
 # double (Julia's `string` finds the same ones), in positional notation for
 # 1e-6 ≤ |x| < 1e21 and exponent notation outside it.
 function _js_number_string(x::Real)
-    f = Float64(x)
+    f = _js_float(x)
     iszero(f) && return "0"
     isnan(f) && return "NaN"
     isinf(f) && return f > 0 ? "Infinity" : "-Infinity"

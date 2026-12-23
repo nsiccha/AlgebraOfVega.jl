@@ -5997,16 +5997,19 @@ window.AoV = window.AoV || {
         });
         self.whenReady(id, function() {
             self._syncCsvEntries(id);
-            delete self._dataLinks[id];
-            var sel = '[data-aov-plot-id="' + id + '"]';
-            document.querySelectorAll('.aov-data-raw-body' + sel + ', .aov-data-pretty-body' + sel)
-                .forEach(function(body) {
-                    if (body.dataset.aovRendered !== '1') return;
-                    delete body.dataset.aovRendered;
-                    var details = body.closest('details');
-                    if (details && details.open) self._lazyRenderDataView(details,
-                        body.classList.contains('aov-data-raw-body') ? 'raw' : 'pretty');
-                });
+            self._refreshTables(id);
+        });
+    },
+    // The open data tables of plot `id` anew, the closed ones when opened.
+    _refreshTables: function(id) {
+        var self = this, sel = '[data-aov-plot-id="' + id + '"]';
+        delete self._dataLinks[id];
+        document.querySelectorAll('.aov-data-raw-body' + sel + ', .aov-data-pretty-body' + sel).forEach(function(body) {
+            if (body.dataset.aovRendered !== '1') return;
+            delete body.dataset.aovRendered;
+            var details = body.closest('details');
+            if (details && details.open) self._lazyRenderDataView(details,
+                body.classList.contains('aov-data-raw-body') ? 'raw' : 'pretty');
         });
     },
 
@@ -10035,20 +10038,22 @@ window.AoV = window.AoV || {
             max > 0 && isFinite(max) ? Math.floor(Math.log(max) / Math.LN10 + 1e-12) - 2 : -2;
         var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
         var unit = this._compactUnit(vals, e, words), self = this;
-        var f, a = '', b = '';
+        // Whole counts (`s.counts`, a predictive histogram's) drop the zeros the
+        // place would give them.
+        var f, a = '', b = '', kind = s.counts ? '~f' : 'f';
         if (!sets) {
             var scale = Math.pow(10, unit ? unit.power : 0);
             if (unit) { a = unit.before; b = unit.after; }
             f = function(v) { return self._shortText(fmt, v / scale); };
         } else if (unit) {
-            var inUnit = fmt(',.' + Math.max(0, unit.power - e) + 'f');
+            var inUnit = fmt(',.' + Math.max(0, unit.power - e) + kind);
             a = unit.before; b = unit.after;
             f = function(v) {
                 var n = e > 0 ? Math.round(Math.abs(v) / Math.pow(10, e)) : Math.round(Math.abs(v) * Math.pow(10, -e));
                 return inUnit((v < 0 ? -1 : 1) * n * Math.pow(10, e - unit.power));
             };
         } else {
-            var place = Math.pow(10, e), fixed = fmt(',.' + Math.min(10, Math.max(0, -e)) + 'f');
+            var place = Math.pow(10, e), fixed = fmt(',.' + Math.min(10, Math.max(0, -e)) + kind);
             f = function(v) { return fixed(e > 0 ? (v < 0 ? -1 : 1) * Math.round(Math.abs(v) / place) * place : v); };
         }
         var range = f(s.lo) + sep + a + f(s.hi) + b;
@@ -10059,12 +10064,15 @@ window.AoV = window.AoV || {
     // or digit set. toExponential also handles subnormals and rounding carries.
     _readoutNumber: function(fmt, v) {
         var a = Math.abs(v);
-        if (a > 0 && a < 1e-4) {
-            var parts = Number(v).toExponential(3).split('e-');
-            if (parts[1] !== '4') return fmt('.3~f')(+parts[0]) + '·10⁻' +
-                parts[1].replace(/\d/g, function(d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]; });
-        }
-        return fmt('.4~r')(v);
+        return (a > 0 && a < 1e-4 && this._powerText(fmt, v, 4)) || fmt('.4~r')(v);
+    },
+    // `v` at `p` significant digits as a power of ten, `3,81·10⁻⁵`; null for
+    // one that rounds up to 10⁻⁴, which is written in full.
+    _powerText: function(fmt, v, p) {
+        var m = /^(.+)e([+-])(\d+)$/.exec(Number(v).toExponential(p - 1));
+        if (m[2] === '-' && m[3] === '4') return null;
+        return fmt('.' + (p - 1) + '~f')(+m[1]) + '·10' + (m[2] === '-' ? '⁻' : '') +
+            m[3].replace(/\d/g, function(d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]; });
     },
     // A number without an interval (`_readoutText`): `estimate` for one
     // whose band has no bounds here.
@@ -10430,11 +10438,12 @@ window.AoV = window.AoV || {
         if (!groups.length) groups = all.filter(nonEmpty);
         if (!groups.length) return [{label: null, rows: [], sources: []}];
         return groups.map(function(g) {
-            if (g.label !== null || groups.length < 2) return {label: g.label, rows: g.rows, sources: g.sources};
-            var position = '_s' + g.place;
-            return self._givenTableName(g.dataset) ?
-                {label: g.dataset, position: position, rows: g.rows, sources: g.sources} :
-                {label: position, rows: g.rows, sources: g.sources};
+            var position = '_s' + g.place, given = self._givenTableName(g.dataset);
+            // Every name a page can call the table by (`_columnChoice`).
+            var names = g.label !== null ? [g.label] : given ? [g.dataset, position] : [position];
+            if (g.label !== null || groups.length < 2) return {label: g.label, names: names, rows: g.rows, sources: g.sources};
+            return given ? {label: g.dataset, position: position, names: names, rows: g.rows, sources: g.sources} :
+                {label: position, names: names, rows: g.rows, sources: g.sources};
         });
     },
 
@@ -11038,7 +11047,7 @@ window.AoV = window.AoV || {
     // (`plot_texts`, src/plot_texts.jl); without that attribute they are
     // English. LOCKSTEP: `_TEXTS_EN` is the English set of
     // `_RUNTIME_TEXT_NAMES` in src/plot_texts.jl; test/plot_texts.jl pins them.
-    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} [{width} credible interval]", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "no_server": "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row.", "readout_keys": "The left and right arrow keys read out the values"},
+    _TEXTS_EN: {"render_error": "Plot could not be rendered", "no_data": "(no data available)", "no_summary": "(no summary data available)", "median": "Median", "mean": "Mean", "interval": "{point} ({width} credible interval)", "lower": "{width} lower", "upper": "{width} upper", "value": "value", "untitled": "AoV plot", "lang": "en", "play": "Play", "pause": "Pause", "ribbons": "Ribbons", "intervals": "Intervals", "ribbon_view": "Drawing", "overlap": "Bands overlap {score} of the y range", "overlap_auto": "Bands overlap {score} of the y range; intervals above {threshold}", "show_intervals": "Show intervals", "scrollable": "Scrollable plot", "scrollable_table": "Scrollable table", "reset_zoom": "Reset zoom", "select_hint": "Click an item to show it here", "no_server": "In the live app, a selection in this plot updates the page from its server. This page has no server: a selection here changes only the plot.", "table_rows": "Rows {from}–{to} of {total}", "table_pages": "Table pages", "previous_page": "Previous", "next_page": "Next", "table_page": "Page {page}", "table_sorts_all": "A click on a column heading sorts all {total} rows.", "table_csv": "{csv} holds every row.", "readout_keys": "The left and right arrow keys read out the values"},
     _texts: function(el) {
         var host = el && el.closest ? el.closest('[data-aov-texts]') : null;
         var texts = host ? JSON.parse(host.dataset.aovTexts) : {};
@@ -11051,24 +11060,289 @@ window.AoV = window.AoV || {
         };
     },
 
+    // --- A data table reads like its figure ---
+    // "Show data" and "Show summary" head a column with the label the figure
+    // gives it, and write numbers in the figure's locale, rounded for reading
+    // (snag show-data-tables-17203faa, design decision `0pu1l34`). The exact
+    // value stays in the cell, for sorting, and in ⬇ CSV, which keeps the
+    // data's column names. All of it is read off the spec the plot is drawn
+    // from, so a channel pick and `update_spec` change the tables too.
+
+    // What the tables of plot `id` need of its figure.
+    _tableFigure: function(id) {
+        var view = this.views[id], cur = this._cur[id], spec = (cur && cur.spec) || this._origSpecs[id];
+        var loc = view && view.locale ? view.locale() : null, made = {};
+        return {view: view, loc: loc, facts: this._columnFacts(spec), meta: (spec && spec._aovSummary) || {},
+            words: this._compactWords(spec),
+            fmt: function(f) {
+                return made[f] || (made[f] = loc && loc.format ? loc.format(f) : function(v) { return String(v); });
+            }};
+    },
+
+    // The columns AoV computes for a summary of raw draws.
+    _COMPUTED_COLUMN: /^(?:__point__|__median__|(lo|hi)_(\d+(?:_\d+)?)_)$/,
+
+    // What a Vega-Lite spec says about its data's columns, by column name:
+    // `titles` (the label of a channel that shows the column), `tips` (its row
+    // in a tooltip), `axes` (the title of that channel's axis, legend or
+    // header), `types` (the channel types it has) and `drawn` (the columns a
+    // channel, a facet, a tooltip or a panel's axis title shows, also through
+    // a computed column). `value` is the label of a summary's estimate, which
+    // an interval mark carries on its lower bound: such a channel, paired with
+    // an unlabelled `x2`/`y2`, names the interval and not the bound's column.
+    // LOCKSTEP: `_column_facts` (src/plot_summary_table.jl).
+    _columnFacts: function(spec) {
+        var self = this, map = function() { return Object.create(null); };
+        var facts = {titles: map(), tips: map(), axes: map(), types: map(), drawn: map(), value: null};
+        var lower = map(), transforms = [];
+        (((spec || {})._aovSummary || {}).bands || []).forEach(function(b) { lower[b[0]] = 1; });
+        var words = function(t) {
+            if (Array.isArray(t)) t = t.join(' ');
+            return typeof t === 'string' && t.trim() ? t : null;
+        };
+        var note = function(into, name, t) {
+            t = words(t);
+            if (t !== null && t !== name && into[name] === undefined) into[name] = t;
+        };
+        var channel = function(enc, ch, def) {
+            if (!def || typeof def !== 'object') return;
+            [].concat(def.condition || []).forEach(function(c) { channel({}, ch, c); });
+            if (typeof def.field !== 'string') return;
+            var name = self._fieldName(def.field), pair = enc[ch + '2'];
+            facts.drawn[name] = 1;
+            if (def.type) (facts.types[name] || (facts.types[name] = {}))[def.type] = 1;
+            // An aggregate's label names the statistic, not the column.
+            if (def.aggregate) return;
+            if (pair && typeof pair.field === 'string' && words(pair.title) === null) {
+                var bound = lower[name] || self._COMPUTED_COLUMN.test(name);
+                if (bound && facts.value === null) facts.value = words(def.title);
+                return;
+            }
+            note(facts.titles, name, def.title);
+            ['axis', 'legend', 'header'].forEach(function(k) { if (def[k]) note(facts.axes, name, def[k].title); });
+        };
+        (function visit(view) {
+            if (!view || typeof view !== 'object') return;
+            var facet = view.facet, enc = view.encoding || {};
+            if (facet && typeof facet.field === 'string') channel({}, 'facet', facet);
+            else if (facet) Object.keys(facet).sort().forEach(function(k) { channel({}, k, facet[k]); });
+            Object.keys(enc).sort().forEach(function(ch) {
+                if (ch !== 'tooltip') { channel(enc, ch, enc[ch]); return; }
+                [].concat(enc[ch] || []).forEach(function(t) {
+                    if (!t || typeof t.field !== 'string') return;
+                    var name = self._fieldName(t.field);
+                    facts.drawn[name] = 1;
+                    if (!t.aggregate) note(facts.tips, name, t.title);
+                });
+            });
+            if (Array.isArray(view.transform)) transforms = transforms.concat(view.transform);
+            ['layer', 'spec', 'hconcat', 'vconcat', 'concat'].forEach(function(k) { [].concat(view[k] || []).forEach(visit); });
+        })(spec);
+        var panels = ((spec || {})._aov || {}).panelLabels || {};
+        Object.keys(panels).forEach(function(ch) { if (panels[ch].field) facts.drawn[panels[ch].field] = 1; });
+        // A drawn column a transform computes shows the columns it reads.
+        var parts = transforms.map(function(t) { return self._transformColumns(t); });
+        for (var more = true; more;) {
+            more = false;
+            parts.forEach(function(p) {
+                if (!p.as.some(function(n) { return facts.drawn[n]; })) return;
+                p.reads.forEach(function(n) { if (!facts.drawn[n]) { facts.drawn[n] = 1; more = true; } });
+            });
+        }
+        return facts;
+    },
+    // The columns a transform writes (`as`) and those it reads: its `field`s
+    // and the `datum` columns of its expressions.
+    _transformColumns: function(t) {
+        var self = this, out = {as: [], reads: []};
+        (function walk(x, key) {
+            if (Array.isArray(x)) { x.forEach(function(e) { walk(e, key); }); return; }
+            if (x && typeof x === 'object') { Object.keys(x).forEach(function(k) { walk(x[k], k); }); return; }
+            if (typeof x !== 'string') return;
+            if (key === 'as') out.as.push(x);
+            else if (key === 'field') out.reads.push(self._fieldName(x));
+            else x.replace(/\bdatum(?:\.([A-Za-z_$][\w$]*)|\["((?:[^"\\]|\\.)*)"\]|\['((?:[^'\\]|\\.)*)'\])/g, function(m, dot, dq, sq) {
+                out.reads.push(dot !== undefined ? dot : (dq !== undefined ? dq : sq).replace(/\\(.)/g, '$1'));
+            });
+        })(t, null);
+        return out;
+    },
+
+    // The headings of a table's columns, each {name, given, title, tip, axis}:
+    // the label the page gave it (`table_columns`), else the figure's, the
+    // tooltip's or the axis', else its name. Two columns that would read alike
+    // take their tooltip's label, then their name: `Miete (alt)`, `Miete (neu)`.
+    // LOCKSTEP: `_distinct_headings` (src/plot_summary_table.jl).
+    _distinctHeadings: function(cols) {
+        var heads = cols.map(function(c) { return c.given || c.title || c.tip || c.axis || c.name; });
+        [function(c, h) { return c.tip || h; },
+         function(c, h) { return h === c.name ? h : h + ' (' + c.name + ')'; }].forEach(function(other) {
+            var n = new Map();
+            heads.forEach(function(h) { n.set(h, (n.get(h) || 0) + 1); });
+            heads = heads.map(function(h, i) { return cols[i].given || n.get(h) < 2 ? h : other(cols[i], h); });
+        });
+        return heads;
+    },
+    // The heading of each raw column, `cols` as `_chosenColumns` gives them.
+    // The columns AoV computed read "Median", "95% lower", "95% upper".
+    _rawHeadings: function(fig, cols, text) {
+        var self = this, facts = fig.facts;
+        return this._distinctHeadings(cols.map(function(c) {
+            var m = self._COMPUTED_COLUMN.exec(c.name);
+            var own = !m ? null : !m[1] ? text(c.name === '__point__' && fig.meta.point === 'mean' ? 'mean' : 'median') :
+                text(m[1] === 'lo' ? 'lower' : 'upper', {width: Math.round(parseFloat(m[2].replace('_', '.')) * 100) + '%'});
+            var title = own || facts.titles[c.name] || (c.name === fig.meta.point_col ? facts.value : null);
+            return {name: c.name, given: c.given, title: title, tip: facts.tips[c.name], axis: facts.axes[c.name]};
+        }));
+    },
+
+    // The columns a page lists for table `g` (`with_plot_caption(…;
+    // table_columns)`), as [[name, label or null], …]: `columns` itself, or its
+    // entry under one of the table's names. null without a list.
+    _columnChoice: function(columns, g) {
+        if (!columns || Array.isArray(columns)) return columns || null;
+        var name = (g.names || [g.label]).filter(function(n) { return n !== null && columns[n]; })[0];
+        return name === undefined ? null : columns[name];
+    },
+    // Those of `choice` the table has, as [{name, given}], in the list's order.
+    // `value`, the name of the column AoV summarised, stands for the columns it
+    // computed from it. null when the table has none of them: a figure of
+    // several tables can take one list, and a table it does not mention keeps
+    // its own columns.
+    _chosenColumns: function(choice, names, value) {
+        if (!choice) return null;
+        var self = this, out = [], seen = Object.create(null);
+        var add = function(name, given) { if (!seen[name]) { seen[name] = 1; out.push({name: name, given: given || null}); } };
+        choice.forEach(function(c) {
+            if (names.indexOf(c[0]) !== -1) add(c[0], c[1]);
+            else if (c[0] === value) names.forEach(function(n) { if (self._COMPUTED_COLUMN.test(n)) add(n); });
+        });
+        return out.length ? out : null;
+    },
+    // A listed name that no table of the figure has is said once in the
+    // console. Julia refuses it where it holds the rows (`_check_table_columns`,
+    // ext/AlgebraOfVegaHTMXObjectsExt.jl); this covers rows it never saw.
+    _columnWarnings: {},
+    _warnColumns: function(id, columns, groups, fig) {
+        var self = this, names = [], tables = [];
+        if (!columns) return;
+        groups.forEach(function(g) { names = names.concat(self._rowColumns(g.rows)); tables = tables.concat(g.names || []); });
+        if (!names.length) return;
+        var warn = function(what) {
+            var key = id + ': ' + what;
+            if (!self._columnWarnings[key]) { self._columnWarnings[key] = 1; console.warn('AoV: `table_columns` of ' + key); }
+        };
+        var lists = Array.isArray(columns) ? [columns] : Object.keys(columns).map(function(k) {
+            if (tables.length && tables.indexOf(k) === -1) warn('the figure has no table "' + k + '"');
+            return columns[k];
+        });
+        lists.forEach(function(l) {
+            l.forEach(function(c) {
+                if (names.indexOf(c[0]) === -1 && c[0] !== fig.meta.value_label) warn('no table has a column "' + c[0] + '"');
+            });
+        });
+    },
+
+    // How the cells of a table read: `heads`, one per column; `text(row,
+    // column)`, what the cell shows; `value(row, column)`, the exact value it
+    // is sorted by. A summary's estimate column (`own.estimate`) shows the
+    // text its rows hold and sorts by the estimate, `own.of(row)`; `own.exact`
+    // holds the texts of its numeric keys (`_distinctNumbers`).
+    _tableLook: function(fig, heads, own) {
+        var self = this;
+        own = own || {exact: {}};
+        return {
+            heads: heads,
+            estimate: own.estimate,
+            text: function(r, c) {
+                var v = r[c];
+                if (c === own.estimate) return v;
+                var t = typeof v === 'number' && own.exact[c] && own.exact[c].get(v);
+                return t || self._tableText(fig, c, v);
+            },
+            value: function(r, c) {
+                var v = c === own.estimate ? own.of(r) : r[c];
+                return v instanceof Date ? +v : v;
+            }
+        };
+    },
+    _tableText: function(fig, name, v) {
+        if (v === null || v === undefined) return '';
+        var types = fig.facts.types[name] || {};
+        if (v instanceof Date || (typeof v === 'number' && types.temporal)) {
+            return isFinite(+v) ? this._readoutTimeText(fig.loc, +v, +v % 864e5 === 0) : '';
+        }
+        return typeof v === 'number' && isFinite(v) ? this._tableNumber(fig.fmt, v, 4, this._isCode(types)) : String(v);
+    },
+    // Whether a column's numbers name things (a category axis, a colour per
+    // region code) rather than measure them.
+    _isCode: function(types) { return !!(types.nominal || types.ordinal) && !types.quantitative; },
+    // A number in a table: at `p` significant digits that never cut a whole
+    // unit, a plain value as the readout writes it (`_readoutNumber`), grouped
+    // from 10,000 on, so that a year reads `2015`: `8,211`, `1.234.567`. A code
+    // is not grouped.
+    _tableNumber: function(fmt, v, p, code) {
+        var a = Math.abs(v), power = a >= 1e16 || (a > 0 && a < 1e-4) ? this._powerText(fmt, v, p) : null;
+        if (power) return power;
+        var whole = a < 1 ? 0 : Math.floor(Math.log(a) / Math.LN10 + 1e-12) + 1;
+        return fmt((a >= 9999.5 && !code ? ',' : '') + '.' + Math.max(p, whole) + '~r')(v);
+    },
+    // The texts of a summary's numeric key column, value → text: four
+    // significant digits, and as many more as it takes where two different
+    // keys would read alike.
+    _distinctNumbers: function(fmt, values, code) {
+        var self = this, texts = new Map();
+        var left = Array.from(new Set(values.filter(function(v) { return typeof v === 'number' && isFinite(v); })));
+        for (var p = 4; left.length && p <= 17; p++) {
+            var alike = new Map();
+            left.forEach(function(v) {
+                var t = self._tableNumber(fmt, v, p, code);
+                texts.set(v, t);
+                if (!alike.has(t)) alike.set(t, []);
+                alike.get(t).push(v);
+            });
+            left = [];
+            alike.forEach(function(vs) { if (vs.length > 1) left = left.concat(vs); });
+        }
+        return texts;
+    },
+
+    // A table's heading, above it: `_groupHeading`. A figure's only table
+    // needs none, so a merged dataset's own `_s1` is not shown there.
+    _addTableHeading: function(container, groups, g, labels) {
+        var own = groups.length === 1 && /^_s\d+$/.test(g.label || '') && !labels[g.label];
+        if (g.label === null || own) return;
+        var h = document.createElement('h6');
+        h.textContent = this._groupHeading(g, labels);
+        h.style.margin = '0.5rem 0 0.25rem';
+        container.appendChild(h);
+    },
+    // The rows of one dataset of `_plotGroups` as a table: every column in the
+    // rows' order, or those the page lists.
+    _rawTable: function(id, g, fig, columns, host, text) {
+        var names = this._rowColumns(g.rows);
+        var cols = this._chosenColumns(this._columnChoice(columns, g), names, fig.meta.value_label) ||
+            names.map(function(n) { return {name: n, given: null}; });
+        return this._buildSortableTable(g.rows, cols.map(function(c) { return c.name; }), host,
+            this._tableLink(id, g.rows, g.sources), this._tableLook(fig, this._rawHeadings(fig, cols, text)));
+    },
+
     // Public: render the plot's data as sortable HTML table(s) into `container`.
-    // Builds lazily — call from the <details> "toggle" event.
-    showPlotData: function(id, container, labels) {
+    // Builds lazily — call from the <details> "toggle" event. `labels` heads
+    // the datasets of a figure with several; `columns` chooses and labels the
+    // columns (`_columnChoice`).
+    showPlotData: function(id, container, labels, columns) {
         labels = labels || {};
         if (container.dataset.aovRendered === '1') return;
         var groups = this._plotGroups(id);
         if (!groups) { container.textContent = this._texts(container)('no_data'); container.dataset.aovRendered = '1'; return; }
         container.innerHTML = '';
-        var self = this;
+        var self = this, fig = this._tableFigure(id), text = this._texts(container);
         groups.forEach(function(g) {
-            if (g.label !== null) {
-                var h = document.createElement('h6');
-                h.textContent = self._groupHeading(g, labels);
-                h.style.margin = '0.5rem 0 0.25rem';
-                container.appendChild(h);
-            }
-            container.appendChild(self._buildSortableTable(g.rows, null, container, self._tableLink(id, g.rows, g.sources)));
+            self._addTableHeading(container, groups, g, labels);
+            container.appendChild(self._rawTable(id, g, fig, columns, container, text));
         });
+        this._warnColumns(id, columns, groups, fig);
         this._frameTables(container);
         container.dataset.aovRendered = '1';
     },
@@ -11128,8 +11402,9 @@ window.AoV = window.AoV || {
     // ⬇ CSV lists them. `host` is the element the table goes into, for the words
     // of a paged table's pager (`_texts`); without it they are English. `link`
     // ({group, keys}, _tableLink) joins the table to a link group: a row's key
-    // is `keys.get(row)`.
-    _buildSortableTable: function(rows, cols, host, link) {
+    // is `keys.get(row)`. `look` (_tableLook) says how the headings and cells
+    // read; without it they are the column names and the values.
+    _buildSortableTable: function(rows, cols, host, link, look) {
         var table = document.createElement('table');
         table.className = 'striped';
         table.setAttribute('role', 'grid');
@@ -11140,20 +11415,20 @@ window.AoV = window.AoV || {
         if (!cols) cols = this._rowColumns(rows);
         var keys = link ? link.keys : null;
         if (link) table.dataset.htmxoLink = link.group;
-        if (rows.length > this._TABLE_PAGE) return this._pagedTable(table, rows, cols, host, keys);
+        if (rows.length > this._TABLE_PAGE) return this._pagedTable(table, rows, cols, host, keys, look);
         table.appendChild(this._tableHead(cols, function(i, th) {
             if (typeof window.sortTable === 'function') window.sortTable(i, th);
-        }));
-        table.appendChild(this._tableBody(rows, cols, keys));
+        }, look));
+        table.appendChild(this._tableBody(rows, cols, keys, look));
         this._linkShown(table);
         return table;
     },
-    _tableHead: function(cols, sort) {
+    _tableHead: function(cols, sort, look) {
         var thead = document.createElement('thead');
         var trh = document.createElement('tr');
         cols.forEach(function(c, i) {
             var th = document.createElement('th');
-            th.textContent = c;
+            th.textContent = look ? look.heads[i] : c;
             th.style.cursor = 'pointer';
             th.onclick = function() { sort(i, th); };
             trh.appendChild(th);
@@ -11161,7 +11436,10 @@ window.AoV = window.AoV || {
         thead.appendChild(trh);
         return thead;
     },
-    _tableBody: function(rows, cols, keys) {
+    // A cell that shows a number as the figure writes it carries the exact one in
+    // `data-sort-value`, which HTMXObjects' `sortTable` reads: `−0,078` and
+    // `1.234.567` do not read as numbers.
+    _tableBody: function(rows, cols, keys, look) {
         var tbody = document.createElement('tbody');
         rows.forEach(function(r) {
             var tr = document.createElement('tr');
@@ -11169,8 +11447,9 @@ window.AoV = window.AoV || {
             if (key !== undefined) tr.dataset.htmxoLinkKey = key;
             cols.forEach(function(c) {
                 var td = document.createElement('td');
-                var v = r[c];
-                td.textContent = (v === null || v === undefined) ? '' : String(v);
+                var v = look ? look.value(r, c) : r[c], none = v === null || v === undefined;
+                td.textContent = look ? look.text(r, c) : none ? '' : String(v);
+                if (look && (typeof v === 'number' || c === look.estimate)) td.dataset.sortValue = none ? '' : String(v);
                 tr.appendChild(td);
             });
             tbody.appendChild(tr);
@@ -11188,16 +11467,16 @@ window.AoV = window.AoV || {
     // (`_frameTables`); the pagers stay outside it, in reach. The pages
     // state lives on the wrapper (`_aovPages`): a saved page (⬇ HTML) drops
     // the rendered preview and builds it again.
-    _pagedTable: function(table, rows, cols, host, keys) {
+    _pagedTable: function(table, rows, cols, host, keys, look) {
         var self = this, wrap = document.createElement('div');
         wrap.className = 'aov-table-pages';
         var text = this._texts(host), lang = text('lang');
         var figure = host && host.closest ? host.closest('figure') : null;
         var csv = figure && figure.querySelector('button[data-aov-csv]');
         // `rows` belongs to the caller: sorting works on a copy.
-        wrap._aovPages = {rows: rows, view: rows.slice(), cols: cols, keys: keys || null, page: 0, text: text,
+        wrap._aovPages = {rows: rows, view: rows.slice(), cols: cols, keys: keys || null, look: look || null, page: 0, text: text,
             number: function(n) { return Number(n).toLocaleString(lang); }};
-        table.appendChild(this._tableHead(cols, function(i, th) { self._sortPages(wrap, i, th); }));
+        table.appendChild(this._tableHead(cols, function(i, th) { self._sortPages(wrap, i, th); }, look));
         table.appendChild(document.createElement('tbody'));
         var pager = function(live) {
             var nav = document.createElement('nav');
@@ -11231,7 +11510,7 @@ window.AoV = window.AoV || {
         st.page = Math.max(0, Math.min(st.page, pages - 1));
         var from = st.page * size, to = Math.min(from + size, st.view.length);
         var table = wrap.querySelector('table');
-        table.replaceChild(this._tableBody(st.view.slice(from, to), st.cols, st.keys), table.tBodies[0]);
+        table.replaceChild(this._tableBody(st.view.slice(from, to), st.cols, st.keys, st.look), table.tBodies[0]);
         this._linkShown(table);
         var frame = table.closest('.aov-table-frame');
         if (frame) frame.scrollTop = 0;
@@ -11295,11 +11574,11 @@ window.AoV = window.AoV || {
         again.focus();
     },
     // Sorts every row by column `col` and shows the first page. The order is
-    // HTMXObjects' `sortTable`'s on the text a cell shows: two texts that read
-    // as numbers by their number (an equal number by the texts, numbers in
-    // them read whole), else the texts in the reader's language; a second
-    // click reverses it. LOCKSTEP: `sortTable` in HTMXObjects, which sorts a
-    // table of up to `_TABLE_PAGE` rows.
+    // HTMXObjects' `sortTable`'s on the exact value a cell carries, or else its
+    // text: two that read as numbers by their number (an equal number by the
+    // texts, numbers in them read whole, a number cell before a text one), else
+    // the texts in the reader's language; a second click reverses it. LOCKSTEP:
+    // `sortTable` in HTMXObjects, which sorts a table of up to `_TABLE_PAGE` rows.
     _sortPages: function(wrap, col, th) {
         var st = wrap._aovPages, c = st.cols[col];
         var asc = th.dataset.sortDir !== 'asc';
@@ -11311,14 +11590,14 @@ window.AoV = window.AoV || {
         var words = new Intl.Collator().compare;
         var natural = new Intl.Collator(undefined, {numeric: true}).compare;
         var keyed = st.rows.map(function(r) {
-            var v = r[c], s = ((v === null || v === undefined) ? '' : String(v)).trim();
-            return {row: r, text: s, number: parseFloat(s)};
+            var v = st.look ? st.look.value(r, c) : r[c], s = ((v === null || v === undefined) ? '' : String(v)).trim();
+            return {row: r, text: s, number: parseFloat(s), numeric: !!st.look && typeof v === 'number'};
         });
         keyed.sort(function(a, b) {
             var d;
             if (!isNaN(a.number) && !isNaN(b.number)) {
                 d = a.number < b.number ? -1 : a.number > b.number ? 1 : 0;
-                if (!d) d = natural(a.text, b.text);
+                if (!d) d = Number(b.numeric) - Number(a.numeric) || (a.numeric ? 0 : natural(a.text, b.text));
             } else d = words(a.text, b.text);
             return asc ? d : -d;
         });
@@ -11351,7 +11630,8 @@ window.AoV = window.AoV || {
             if (body && body.dataset.aovRendered !== '1') {
                 var pid = body.dataset.aovPlotId;
                 var labels = body.dataset.aovLabels ? JSON.parse(body.dataset.aovLabels) : {};
-                if (pid) this.showPlotData(pid, body, labels);
+                var columns = body.dataset.aovColumns ? JSON.parse(body.dataset.aovColumns) : null;
+                if (pid) this.showPlotData(pid, body, labels, columns);
             }
         } else if (view === 'pretty') {
             var body = details.querySelector('.aov-data-pretty-body');
@@ -11365,7 +11645,7 @@ window.AoV = window.AoV || {
         this._frameTables(details);
     },
 
-    // Public: render a "point [lo, hi]" pretty summary table from the live
+    // Public: render a "point (lo–hi)" pretty summary table from the live
     // Vega view's source_0, which already holds the aggregated columns
     // produced by Julia. Two modes:
     //   1. Auto-detect: looks for __point__ or __median__ as the central col,
@@ -11376,9 +11656,12 @@ window.AoV = window.AoV || {
     //      mass (`95%`, `prob` its number) or the bound columns (`q025–q975`).
     //
     //   opts.ci: 'outer' (default, widest band) | 'inner' | Number (closest prob)
-    //   opts.sigfigs: significant figures for estimates and bounds (default 2)
-    //      Numeric row keys keep their values independently of this setting.
-    //   opts.value_label: header for the formatted value column (default 'value')
+    //   opts.sigfigs: significant figures for estimates and bounds. Without it
+    //      the interval's width sets the digits, as in the tooltip.
+    //      Numeric row keys stay distinct independently of this setting.
+    //   opts.value_label: the name of the value column (default 'value'), its
+    //      heading when the figure gives it no label
+    //   opts.table_columns: the columns to show (`_columnChoice`)
     //   opts.point: 'mean' when the point is the mean (default: the median)
     //   opts.point_label: a caption word replacing the median/mean text
     renderPrettySummary: function(id, container, opts) {
@@ -11393,17 +11676,12 @@ window.AoV = window.AoV || {
         }
         container.innerHTML = '';
         var labels = opts.labels || {};
-        var self = this;
+        var self = this, fig = this._tableFigure(id);
         groups.forEach(function(g) {
-            if (g.label !== null) {
-                var heading = document.createElement('h6');
-                heading.textContent = self._groupHeading(g, labels);
-                heading.style.margin = '0.5rem 0 0.25rem';
-                container.appendChild(heading);
-            }
-            var built = self._buildPrettyRows(g.rows, opts, text);
+            self._addTableHeading(container, groups, g, labels);
+            var built = self._buildPrettyRows(g.rows, opts, text, fig, self._columnChoice(opts.table_columns, g));
             if (!built) {
-                container.appendChild(self._buildSortableTable(g.rows, null, container, self._tableLink(id, g.rows, g.sources)));
+                container.appendChild(self._rawTable(id, g, fig, opts.table_columns, container, text));
                 return;
             }
             if (built.caption) {
@@ -11414,34 +11692,43 @@ window.AoV = window.AoV || {
             }
             var sources = g.sources && built.order.map(function(i) { return g.sources[i]; });
             container.appendChild(self._buildSortableTable(built.rows, built.cols, container,
-                self._tableLink(id, built.rows, sources)));
+                self._tableLink(id, built.rows, sources), built.look));
         });
+        this._warnColumns(id, opts.table_columns, this._plotGroups(id) || groups, fig);
         this._frameTables(container);
         container.dataset.aovRendered = '1';
     },
 
     // The sources of a plot's first dataset that holds a summary. Another layer's
     // rows come first when that layer does (observations under a ribbon), each
-    // in a dataset of its own. Without a summary, the plot's data as usual.
+    // in a dataset of its own. A source of merged rows that "Show data" leaves
+    // out, such as a reference line's, is left out here too. Without a summary,
+    // the plot's data as usual.
     _summaryGroups: function(id, opts) {
         var view = this.views[id];
         if (!view) return null;
         var self = this;
-        var hasSummary = function(g) { return self._buildPrettyRows(g.rows, opts) !== null; };
+        var hasSummary = function(g) { return self._summaryPlan(g.rows, opts) !== null; };
+        var drawn = (this._drawnDatasets(id) || []).map(function(d) { return d.name; });
+        var listed = this._plotGroups(id).map(function(g) { return g.label; });
         for (var i = 0; ; i++) {
             var rows;
             try { rows = this._selectFiltered(id, this._withoutPads(view.data('source_' + i))); } catch (e) { break; }
             var groups = this._splitBySource(rows);
-            if (groups.some(hasSummary)) return groups;
+            if (!groups.some(hasSummary)) continue;
+            groups = groups.filter(function(g) { return g.label === null || listed.indexOf(g.label) !== -1 || hasSummary(g); });
+            var place = drawn.indexOf('source_' + i) + 1;
+            groups.forEach(function(g) { g.names = g.label !== null ? [g.label] : place ? ['_s' + place] : []; });
+            return groups;
         }
         return this._plotGroups(id);
     },
 
-    // LOCKSTEP: `plot_summary_table` (src/plot_summary_table.jl) is this
-    // computation for a lowered spec; test/plot_summary_table.jl compares them.
-    _buildPrettyRows: function(rows, opts, text) {
+    // The column of the estimate, the bands and the band `opts.ci` picks of
+    // rows that hold a summary, or null. LOCKSTEP: `_summary_plan`
+    // (src/plot_summary_table.jl).
+    _summaryPlan: function(rows, opts) {
         if (!rows || !rows.length) return null;
-        text = text || this._texts(null);
         var first = rows[0];
         var pointCol = opts.point_col ||
             ('__point__' in first ? '__point__' :
@@ -11491,24 +11778,73 @@ window.AoV = window.AoV || {
         } else {
             pick = bands[bands.length - 1];
         }
+        return {pointCol: pointCol, bands: bands, pick: pick};
+    },
 
-        var sigfigs = (opts.sigfigs === undefined) ? 2 : opts.sigfigs;
-        var fmt = function(x) {
-            if (x === null || x === undefined || (typeof x === 'number' && isNaN(x))) return '';
-            if (typeof x !== 'number') return String(x);
-            return parseFloat(x.toPrecision(sigfigs)).toString();
+    // A cell of the summary's value column, `s` = {median, lo, hi}: as the
+    // tooltip and the readout write it (`_readoutText`), or with `sigfigs` each
+    // number at that many significant digits, in the same form. An estimate
+    // without both bounds stands alone, and `–` stands for none. Values that
+    // are no numbers are shown as they are.
+    // LOCKSTEP: `_summary_cell` (src/plot_summary_table.jl).
+    _summaryCell: function(fig, s, sigfigs) {
+        var none = function(v) { return v === null || v === undefined || v !== v; };
+        if (none(s.median)) return '–';
+        var banded = !none(s.lo) && !none(s.hi);
+        if ([s.median, s.lo, s.hi].some(function(v) { return !none(v) && typeof v !== 'number'; })) {
+            return String(s.median) + (banded ? ' (' + s.lo + '–' + s.hi + ')' : '');
+        }
+        if (!sigfigs) return this._readoutText(fig.view, {median: s.median, lo: banded ? s.lo : null,
+            hi: banded ? s.hi : null, banded: true, counts: s.counts}, fig.words);
+        var self = this, p = Math.min(15, sigfigs);
+        var rounded = function(v) { return parseFloat(v.toPrecision(sigfigs)); };
+        var unit = this._compactUnit((banded ? [s.median, s.lo, s.hi] : [s.median]).map(rounded), 0, fig.words);
+        var write = function(v) {
+            var x = rounded(v) / Math.pow(10, unit ? unit.power : 0), a = Math.abs(x);
+            return (a > 0 && a < 1e-4 && self._powerText(fig.fmt, x, p)) || fig.fmt(',.' + p + '~r')(x);
         };
+        var worded = function(v) { return unit ? unit.before + write(v) + unit.after : write(v); };
+        return worded(s.median) + (banded ? ' (' + write(s.lo) + (s.lo < 0 || s.hi < 0 ? ' – ' : '–') + worded(s.hi) + ')' : '');
+    },
+
+    // The key columns a summary shows: those the figure draws, and an undrawn
+    // one where rows would otherwise read as the same. Tried from the last
+    // column on, so numbers go before names.
+    // LOCKSTEP: `_summary_keys` (src/plot_summary_table.jl).
+    _summaryKeys: function(rows, keys, drawn) {
+        var count = function(cols) {
+            var seen = new Set();
+            rows.forEach(function(r) { seen.add(JSON.stringify(cols.map(function(c) { return r[c] === undefined ? null : r[c]; }))); });
+            return seen.size;
+        };
+        var shown = keys.filter(function(c) { return drawn[c]; });
+        if (shown.length === keys.length) return keys;
+        var all = count(keys);
+        if (count(shown) === all) return shown;
+        return keys.slice().reverse().reduce(function(kept, c) {
+            var less = kept.filter(function(k) { return k !== c; });
+            return drawn[c] || count(less) !== all ? kept : less;
+        }, keys);
+    },
+
+    // The summary of one dataset's rows, null when they hold none: its rows, the
+    // columns to show, how they read (_tableLook) and the caption. `fig` is
+    // `_tableFigure`'s, `choice` the columns a page lists.
+    // LOCKSTEP: `plot_summary_table` (src/plot_summary_table.jl) is this
+    // computation for a lowered spec; test/plot_summary_table.jl compares them.
+    _buildPrettyRows: function(rows, opts, text, fig, choice) {
+        var plan = this._summaryPlan(rows, opts);
+        if (!plan) return null;
+        var self = this, first = rows[0], pointCol = plan.pointCol, pick = plan.pick, facts = fig.facts;
         var label = opts.value_label || text('value');
         var pointLabel = opts.point_label || text(opts.point === 'mean' ? 'mean' : 'median');
 
         var hidden = {};
         hidden[pointCol] = 1;
-        bands.forEach(function(b) { hidden[b.lo] = 1; hidden[b.hi] = 1; });
+        plan.bands.forEach(function(b) { hidden[b.lo] = 1; hidden[b.hi] = 1; });
 
         var visibleSourceCols = Object.keys(first).filter(function(c) {
-            if (hidden[c]) return false;
-            if (c.indexOf('__') === 0) return false;
-            return true;
+            return !hidden[c] && c !== label && c.indexOf('__') !== 0;
         });
         // Categorical first (alpha), then numeric (alpha), then the value col.
         var stringCols = [], numericCols = [];
@@ -11523,8 +11859,13 @@ window.AoV = window.AoV || {
             (isNumeric ? numericCols : stringCols).push(c);
         });
         stringCols.sort(); numericCols.sort();
-        var keyCols = stringCols.concat(numericCols);
-        var orderedCols = keyCols.concat([label]);
+        var allKeys = stringCols.concat(numericCols);
+        var cols = this._chosenColumns(choice, allKeys.concat([label])) ||
+            this._summaryKeys(rows, allKeys, facts.drawn).concat([label]).map(function(n) { return {name: n, given: null}; });
+        var shown = cols.map(function(c) { return c.name; });
+        // Rows read along the columns shown, then along the others.
+        var keyCols = shown.filter(function(c) { return c !== label; });
+        keyCols = keyCols.concat(allKeys.filter(function(c) { return keyCols.indexOf(c) === -1; }));
 
         // Julia's summaries come in hash order, so read along the key columns.
         // `order[i]` is the place in `rows` of the row built into `built[i]`.
@@ -11542,15 +11883,29 @@ window.AoV = window.AoV || {
             }
             return ia - ib;
         });
+        var estimates = new Map();
         var built = order.map(function(i) {
             var r = rows[i], out = {};
             visibleSourceCols.forEach(function(c) { out[c] = r[c]; });
-            out[label] = fmt(r[pointCol]) + ' [' + fmt(r[pick.lo]) + ', ' + fmt(r[pick.hi]) + ']';
+            out[label] = self._summaryCell(fig, {median: r[pointCol], lo: r[pick.lo], hi: r[pick.hi],
+                counts: opts.counts}, opts.sigfigs);
+            estimates.set(out, r[pointCol]);
             return out;
         });
-
-        var caption = text('interval', {point: pointLabel, width: pick.label});
-        return {rows: built, cols: orderedCols, caption: caption, order: order};
+        var exact = {};
+        keyCols.forEach(function(c) {
+            var types = facts.types[c] || {};
+            if (numericCols.indexOf(c) !== -1 && !types.temporal) exact[c] =
+                self._distinctNumbers(fig.fmt, rows.map(function(r) { return r[c]; }), self._isCode(types));
+        });
+        var heads = this._distinctHeadings(cols.map(function(c) {
+            var source = c.name === label ? pointCol : c.name;
+            return {name: c.name, given: c.given, title: facts.titles[source] || (c.name === label ? facts.value : null),
+                tip: facts.tips[source], axis: facts.axes[source]};
+        }));
+        var look = this._tableLook(fig, heads, {exact: exact, estimate: label, of: function(r) { return estimates.get(r); }});
+        var caption = shown.indexOf(label) === -1 ? null : text('interval', {point: pointLabel, width: pick.label});
+        return {rows: built, cols: shown, look: look, caption: caption, order: order};
     },
 
     // Wire a signal to an HTMX GET request (`to_node(...; signals=…)`).
@@ -11603,6 +11958,7 @@ window.AoV = window.AoV || {
     // (minus its data copy) so update_spec can re-apply it to a refreshed
     // spec when no picker builder is registered for the plot.
     remapEncoding: function(id, mapping) {
+        var self = this;
         this._settleWaiting(id);
         var spec = this._remappedSpec(id, mapping);
         if (!spec) return;
@@ -11616,6 +11972,8 @@ window.AoV = window.AoV || {
         var savedOrig = this._origSpecs[id];
         this._embed(id, spec, this._embedOpts[id], true);
         this._origSpecs[id] = savedOrig;
+        // Other channels: other headings and columns in the data tables.
+        this.whenReady(id, function() { self._refreshTables(id); });
     },
 
     // The colour encoding a remap assigns to `field`. A field the layer

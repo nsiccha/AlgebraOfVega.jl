@@ -12,7 +12,7 @@ import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
                       _summary_meta, _auto_remap_parts, to_node, to_html,
                       Layer, Layers, VegaSpec, VConcat, caption_share_button, _vl_json,
                       PlotTexts, _EN_PLOT_TEXTS, _plot_text, _runtime_texts_attrs,
-                      _static_img, _MarkdownView, _ReportImage, _figure_sources,
+                      _static_img, _MarkdownView, _ReportImage, _figure_sources, _with_row_names,
                       cell_charts, CellColumn,
                       _cell_column, _wire_spec, _vl_safe, _inline_script, _runtime_js_at,
                       _bound_binding, _bound_attrs, _caption_share_button, _control_aria
@@ -97,6 +97,12 @@ their symbols, then the caption's title, so on a page of several figures the
 Export button reads "Export: Weekly cases" and not "down arrow Export". A
 caption without a title lends the figure's `alt`, or else its short summary.
 
+The data tables read like the figure: a column is headed by the label the
+figure gives it (its mapping's, a tooltip's or an axis title), else by its name,
+and numbers are written in the figure's locale ([`locale_config`](@ref)), rounded
+for reading. Sorting uses the exact values, and the CSV download holds them under
+the data's column names.
+
 The plot's own Vega-Lite title (if set) is preserved so PNG/SVG exports retain
 it; the figcaption sits above the plot, which may visually duplicate. Callers
 who don't want that should not set the VL title.
@@ -120,6 +126,15 @@ who don't want that should not set the VL title.
   layer order, a merged dataset's raw `__src` value) → human label, used in
   download filenames, the CSV entries' names and preview headings. A named
   table is found by its name or by its `_sN` place.
+- `table_columns=nothing`: the columns the "Show data" and "Show summary"
+  tables show, in order, each a column name or `name => label`:
+  `table_columns=[:year, :effect, :mean => "Mean"]`. Without it "Show summary"
+  shows the columns the figure draws or names in a tooltip (and one more where
+  rows would otherwise share their keys) and "Show data" every column. A figure
+  with several tables takes one list for all, of which each table shows the
+  columns it has, or a `Dict` of lists keyed as `layer_labels` is. In the raw
+  rows of a summary AoV computed, the value column's name stands for the
+  estimate and its bounds. The CSV download keeps every column.
 - `extra_actions`: iterable of additional action nodes for the caption row,
   beside the menu
 - `texts::PlotTexts=plot_texts()`: the words of the caption's "More" toggle,
@@ -170,6 +185,7 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
                             share_url::Union{Nothing,AbstractString}=nothing,
                             filename_base::Union{Nothing,AbstractString}=nothing,
                             layer_labels::Union{Nothing,AbstractDict}=nothing,
+                            table_columns=nothing,
                             extra_actions=(),
                             summary_table=nothing,
                             texts::PlotTexts=_EN_PLOT_TEXTS,
@@ -196,8 +212,11 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
                _report_children(plot_node, caption, static_image, alt)...]
 
     has_pretty = !isnothing(summary_table)
+    columns = _table_columns(table_columns)
     if data_preview || has_pretty
-        preview_id = plot_id * "-data-preview"
+        raw_body = h.div(; class="aov-data-raw-body", id=plot_id * "-data-preview",
+                         data_aov_plot_id=plot_id, data_aov_labels=labels_js,
+                         (isnothing(columns) ? (;) : (; data_aov_columns=_vl_json(columns)))...)()
         if has_pretty && data_preview
             details = h.details(; class="aov-data-preview", data_mode="pretty",
                                 ontoggle="if(this.open) AoV._lazyRenderDataView(this, 'pretty')")(
@@ -213,11 +232,7 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
                         onclick="AoV.toggleDataView(this, 'raw')"),
                 )),
                 h.div(; data_view="pretty")(summary_table),
-                h.div(; data_view="raw")(
-                    h.div(; class="aov-data-raw-body", id=preview_id,
-                          data_aov_plot_id=plot_id,
-                          data_aov_labels=labels_js)(),
-                ),
+                h.div(; data_view="raw")(raw_body),
             )
             push!(body, details)
         elseif has_pretty
@@ -231,9 +246,7 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
             details = h.details(; class="aov-data-preview",
                                 ontoggle="if(this.open) AoV._lazyRenderDataView(this, 'raw')")(
                 h.summary(texts.show_data; _control_aria(texts.show_data, name)...),
-                h.div(; class="aov-data-raw-body", id=preview_id,
-                      data_aov_plot_id=plot_id,
-                      data_aov_labels=labels_js)(),
+                raw_body,
             )
             push!(body, details)
         end
@@ -242,6 +255,42 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
     # preview contents and the HTML download's `lang` and title.
     h.figure(; _figure_attrs(id)..., _plot_name_attrs(caption, alt)..., _controls_name_attrs(name)...,
                _runtime_texts_attrs(texts)...)(body...)
+end
+
+# `table_columns` as the runtime reads it: `[[name, label or null], …]`, or one
+# such list per table name.
+_table_columns(::Nothing) = nothing
+_table_columns(tables::Union{AbstractDict,NamedTuple}) =
+    Dict{String,Any}(string(name) => _table_column_list(list) for (name, list) in pairs(tables))
+_table_columns(list) = _table_column_list(list)
+function _table_column_list(list::Union{AbstractVector,Tuple})
+    isempty(list) && throw(ArgumentError("with_plot_caption: `table_columns` lists no column; name the columns " *
+        "the data tables show, or leave it out to show them as they are"))
+    columns = [_table_column(c) for c in list]
+    allunique(first.(columns)) || throw(ArgumentError(
+        "with_plot_caption: `table_columns` names a column twice: $(join(repr.(first.(columns)), ", "))"))
+    columns
+end
+_table_column_list(x) = _table_columns_error(x)
+_table_column(name::Union{Symbol,AbstractString}) = Any[string(name), nothing]
+_table_column((name, label)::Pair{<:Union{Symbol,AbstractString},<:AbstractString}) = Any[string(name), String(label)]
+_table_column(x) = _table_columns_error(x)
+_table_columns_error(x) = throw(ArgumentError("with_plot_caption: `table_columns` is a list of column names and " *
+    "`name => label` pairs, such as [:year, :mean => \"Mean\"], or a Dict of such lists keyed by table; got $(repr(x))"))
+
+# A name no table of the figure has is refused where Julia holds its rows
+# (`names`, `_with_row_names`); the runtime says it in the console for others.
+_check_table_columns(::Nothing, names, value) = nothing
+_check_table_columns(columns, ::Nothing, value) = nothing
+_check_table_columns(columns::AbstractDict, names::AbstractVector, value) =
+    foreach(list -> _check_table_columns(list, names, value), values(columns))
+function _check_table_columns(columns::AbstractVector, names::AbstractVector, value)
+    unknown = [name for (name, _) in columns if !(name in names) && name != value]
+    isempty(unknown) && return
+    known = filter(n -> !startswith(n, "__"), names)
+    isnothing(value) || value in known || push!(known, value)
+    throw(ArgumentError("with_plot_caption: `table_columns` names $(join(repr.(unknown), ", ")), " *
+        "which no table of this figure has; its columns are $(join(repr.(known), ", "))"))
 end
 
 # The figure encloses the plot, so a figure with the plot's id is the element
@@ -271,9 +320,9 @@ The note is a `<p class="aov-no-data">` with the id `plot_id`, so a link to the
 plot still lands in its figure. The figure has no downloads and no "Show data"
 preview, as there is nothing to export or show; `extra_actions` and `share_url`
 stay in its caption row. The plot's other keywords (`auto_remap`,
-`summary_table`, `static_image`, `alt`, `layer_labels`, the download switches
-and the rest) are accepted and have nothing to act on, so one call draws either
-state. An unknown keyword still throws.
+`summary_table`, `static_image`, `alt`, `layer_labels`, `table_columns`, the
+download switches and the rest) are accepted and have nothing to act on, so one
+call draws either state. An unknown keyword still throws.
 
 A spec whose data has no rows is still drawn as a plot, with its axes and no
 marks: such a spec can be the typed-empty start of a figure that `append_data`
@@ -291,12 +340,14 @@ function with_plot_caption(::Nothing, caption::CaptionSpec;
                             html_download::Bool=true, download_menu::Bool=true,
                             filename_base::Union{Nothing,AbstractString}=nothing,
                             layer_labels::Union{Nothing,AbstractDict}=nothing,
+                            table_columns=nothing,
                             summary_table=nothing, auto_remap=nothing,
-                            summary_ci=:outer, summary_sigfigs::Int=2,
+                            summary_ci=:outer, summary_sigfigs::Union{Nothing,Int}=nothing,
                             static_image::Union{Nothing,Bool,AbstractString}=nothing,
                             alt::Union{Nothing,AbstractString}=nothing)
     plot_id = _sanitize_id(plot_id)
     _check_figure_id(id, plot_id)
+    _table_columns(table_columns)       # its form, as with a plot
     actions = Any[extra_actions...]
     isnothing(share_url) || push!(actions, _caption_share_button(share_url, texts, texts.share, _controls_name(caption, alt)))
     h.figure(; _figure_attrs(id)...)(
@@ -445,7 +496,7 @@ with_plot_caption(plot_node, caption::AbstractString; kwargs...) =
 """
     with_plot_caption(spec::VegaSpec, caption; plot_id,
                       auto_remap=nothing, summary_table=:auto,
-                      summary_ci=:outer, summary_sigfigs=2, kwargs...)
+                      summary_ci=:outer, summary_sigfigs=nothing, kwargs...)
 
 Spec-aware dispatch: takes the original `Layer`, `Layers`, `VegaSpec`, or
 `VConcat` (not a pre-rendered node), builds the plot internally, and can:
@@ -464,8 +515,13 @@ Spec-aware dispatch: takes the original `Layer`, `Layers`, `VegaSpec`, or
 
 `summary_ci` controls which interval is shown: `:outer` (default — widest
 band, typically 95%), `:inner` (narrowest), or a `Float64` like `0.8` (closest
-prob match — auto path only). `summary_sigfigs` rounds cells to N significant
-figures (default 2).
+prob match — auto path only). A cell is written as the figure's tooltip writes
+it, `22 (13–34)`, its digits set by the interval's width; `summary_sigfigs=N`
+rounds each number to N significant figures instead.
+
+A name in `table_columns` that no table of the figure has throws an
+`ArgumentError`. The browser console names it instead when Julia does not hold
+the rows: a table read from a URL or still empty, or a pre-rendered plot node.
 
 `id` gives the `<figure>` the id `ref` cites in a `numbered` document, as in
 the `plot_node` method; with `auto_remap` the picker stays outside that figure.
@@ -486,17 +542,27 @@ function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::
                             auto_remap=nothing,
                             summary_table=:auto,
                             summary_ci=:outer,
-                            summary_sigfigs::Int=2,
+                            summary_sigfigs::Union{Nothing,Int}=nothing,
+                            table_columns=nothing,
                             texts::PlotTexts=_EN_PLOT_TEXTS,
                             static_image::Union{Nothing,Bool,AbstractString}=nothing,
                             kwargs...)
     plot_id_s = _sanitize_id(plot_id)
 
-    controls, plot_node = if isnothing(auto_remap)
+    build() = if isnothing(auto_remap)
         nothing, to_node(spec; id=plot_id_s, mount)
     else
         remap_kw = something(_as_nt_or_nothing(auto_remap), (;))
         _auto_remap_parts(plot_id_s, spec; texts, remap_kw..., mount)
+    end
+    columns = _table_columns(table_columns)
+    controls, plot_node = if isnothing(columns)
+        build()
+    else
+        parts, names = _with_row_names(build)
+        meta = _summary_meta(spec)
+        _check_table_columns(columns, names, isnothing(meta) ? nothing : get(meta, "value_label", nothing))
+        parts
     end
 
     resolved_summary = if summary_table === :auto
@@ -504,10 +570,9 @@ function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::
         if isnothing(meta)
             nothing
         else
-            opts = merge(meta, Dict{String,Any}(
-                "ci" => _ci_str(summary_ci),
-                "sigfigs" => summary_sigfigs,
-            ))
+            opts = merge(meta, Dict{String,Any}("ci" => _ci_str(summary_ci)))
+            isnothing(summary_sigfigs) || (opts["sigfigs"] = summary_sigfigs)
+            isnothing(columns) || (opts["table_columns"] = columns)
             ll = get(kwargs, :layer_labels, nothing)
             if !isnothing(ll)
                 opts["labels"] = Dict(string(k) => string(v) for (k, v) in ll)
@@ -522,7 +587,7 @@ function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::
     end
 
     figure = with_plot_caption(plot_node, caption;
-        plot_id=plot_id_s, summary_table=resolved_summary, texts, static_image, kwargs...)
+        plot_id=plot_id_s, summary_table=resolved_summary, table_columns, texts, static_image, kwargs...)
 
     # `data-aov-fragment` marks the whole card (controls + figure) so the
     # client-side "⬇ HTML" download can clone exactly this subtree.

@@ -14,8 +14,8 @@ pass it as `texts=` to `with_plot_caption`, `to_html`, [`auto_remap_node`](@ref)
 A text in braces is a placeholder AoV fills in: `image` takes `{format}`
 (`PNG`, `SVG`); `interval` takes `{point}` (the `median` or `mean` text) and
 `{width}` (`95%`, or a `bands=` figure's bound columns when it states no
-`probs=`); `overlap` takes `{score}` (`34%`), and `overlap_auto` takes `{score}`
-and `{threshold}` (`10%`). A long data table's pager: `table_rows` takes `{from}`,
+`probs=`); `lower` and `upper` take `{width}`; `overlap` takes `{score}` (`34%`),
+and `overlap_auto` takes `{score}` and `{threshold}` (`10%`). A long data table's pager: `table_rows` takes `{from}`,
 `{to}` and `{total}`, `table_page` takes `{page}`, `table_sorts_all` takes
 `{total}`, and `table_csv` takes `{csv}` (the figure's CSV button's words).
 """
@@ -39,6 +39,8 @@ struct PlotTexts
     median::String          # the summary's point estimate
     mean::String            # the same, for a figure whose point is the mean (`point=:mean`)
     interval::String        # the summary table's caption
+    lower::String           # heading of the raw rows' lower bound of an interval AoV computed
+    upper::String           # the same, the upper bound
     value::String           # header of the summary's value column when the value has no name
     color::String           # channel picker labels
     row::String
@@ -73,6 +75,7 @@ struct PlotTexts
 end
 
 const _PLOT_TEXT_PLACEHOLDERS = (image = (:format,), interval = (:point, :width),
+    lower = (:width,), upper = (:width,),
     overlap = (:score,), overlap_auto = (:score, :threshold), table_rows = (:from, :to, :total),
     table_page = (:page,), table_sorts_all = (:total,), table_csv = (:csv,))
 
@@ -96,7 +99,9 @@ const _PLOT_TEXT_LOCALES = (
         render_error = "Plot could not be rendered",
         median = "Median",
         mean = "Mean",
-        interval = "{point} [{width} credible interval]",
+        interval = "{point} ({width} credible interval)",
+        lower = "{width} lower",
+        upper = "{width} upper",
         value = "value",
         color = "Color",
         row = "Row",
@@ -148,7 +153,9 @@ const _PLOT_TEXT_LOCALES = (
         render_error = "Grafik konnte nicht gezeichnet werden",
         median = "Median",
         mean = "Mittelwert",
-        interval = "{point} [{width}-Kredibilitätsintervall]",
+        interval = "{point} ({width}-Kredibilitätsintervall)",
+        lower = "{width} untere Grenze",
+        upper = "{width} obere Grenze",
         value = "Wert",
         color = "Farbe",
         row = "Zeile",
@@ -222,7 +229,7 @@ _plot_text(texts::PlotTexts, name::Symbol; values...) =
 # The texts the browser runtime writes itself (preview contents, a long table's
 # pager, the frame player, the ribbon switch, a scroll frame's name, a readout's key hint, a map's reset button, a selection follower's hint, the no-server line under a `signals=`-wired plot, the HTML export). LOCKSTEP: `_TEXTS_EN` in `vendor/aov-runtime.js` holds their
 # English values; `test/plot_texts.jl` pins the two together.
-const _RUNTIME_TEXT_NAMES = (:no_data, :no_summary, :render_error, :median, :mean, :interval, :value, :untitled, :lang, :play, :pause,
+const _RUNTIME_TEXT_NAMES = (:no_data, :no_summary, :render_error, :median, :mean, :interval, :lower, :upper, :value, :untitled, :lang, :play, :pause,
     :ribbons, :intervals, :ribbon_view, :overlap, :overlap_auto, :show_intervals, :scrollable, :scrollable_table, :reset_zoom,
     :select_hint, :no_server, :table_rows, :table_pages, :previous_page, :next_page, :table_page, :table_sorts_all, :table_csv, :readout_keys)
 

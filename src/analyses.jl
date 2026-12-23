@@ -139,7 +139,7 @@ the central point. With `bands`, read precomputed lower/upper column pairs,
 widest first; the first positional mapping is the center column. Beside
 `bands`, `probs` states each band's central mass (`[0.95, 0.5]`, one per band,
 in the same order) and `point` what the center column holds, so the summary
-caption and tooltip read "Mean [95% credible interval]" as for raw draws.
+caption and tooltip read "Mean (95% credible interval)" as for raw draws.
 Unstated, the caption names the bound columns and the median.
 
 The default horizontal orientation maps values to x and categories through
