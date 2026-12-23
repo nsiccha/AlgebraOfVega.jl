@@ -1,0 +1,217 @@
+# computed_columns.jl — a function in a mapping, as a column of the table
+#
+# AlgebraOfGraphics draws `mapping(:x => f)` from `f` of each row's `x`, and
+# `mapping((:a, :b) => f)` from `f(a, b)`. Vega-Lite reads columns, so the values
+# are computed here, before anything reads a selector, and join the layer's table
+# as a column of their own (`x_computed`). The selector then names that column
+# and keeps its label; without one it takes AoG's, the source column's name (none
+# for several columns). Everything after this step sees an ordinary column:
+# analyses, panels, the picker, tables and CSV.
+#
+# A page cannot run a Julia function on rows it brings itself, so a table read
+# from an address or named for `AoV.updateData` is refused (`_refuse_by_url`), and
+# so is one the browser computes, when `to_node` draws it. On any other figure
+# `AoV.updateData` refuses rows that lack a computed column which places a mark
+# (`_refuseRawRows`, vendor/aov-runtime.js).
+
+struct ComputedColumns{C} <: AnnotatedColumns
+    columns::C
+    names::Vector{Symbol}
+    values::Vector{AbstractVector}
+    # The source and function of each computed column: a second use shares it.
+    recipes::Vector{Any}
+end
+ComputedColumns(columns) = ComputedColumns(columns, Symbol[], AbstractVector[], Any[])
+
+_computed_names(c::ComputedColumns) = getfield(c, :names)
+_computed_values(c::ComputedColumns) = getfield(c, :values)
+_computed_at(c::ComputedColumns, name::Symbol) = findfirst(==(name), _computed_names(c))
+
+Tables.columnnames(c::ComputedColumns) = Symbol[Tables.columnnames(_inner_columns(c))..., _computed_names(c)...]
+function Tables.getcolumn(c::ComputedColumns, name::Symbol)
+    i = _computed_at(c, name)
+    isnothing(i) ? Tables.getcolumn(_inner_columns(c), name) : _computed_values(c)[i]
+end
+Tables.getcolumn(c::ComputedColumns, i::Int) = Tables.getcolumn(c, Tables.columnnames(c)[i])
+Tables.getcolumn(c::ComputedColumns, ::Type{T}, i::Int, name::Symbol) where {T} = Tables.getcolumn(c, name)
+Tables.schema(c::ComputedColumns) = (names = Tables.columnnames(c);
+    Tables.Schema(names, [eltype(Tables.getcolumn(c, n)) for n in names]))
+Base.show(io::IO, c::ComputedColumns) = print(io, "ComputedColumns(", join(_computed_names(c), ", "), "; ", _inner_columns(c), ")")
+
+# AoG titles a column by its table's `label` metadata (a DataFrame's), so `sdraw`
+# reads it through this table too.
+const _DataAPI = Tables.DataAPI
+_DataAPI.colmetadatasupport(::Type{<:ComputedColumns{C}}) where {C} =
+    (read=_DataAPI.colmetadatasupport(C).read, write=false)
+_DataAPI.colmetadatakeys(c::ComputedColumns, name::Union{Symbol,AbstractString}) =
+    isnothing(_computed_at(c, Symbol(name))) ? _DataAPI.colmetadatakeys(_inner_columns(c), name) : ()
+_DataAPI.colmetadata(c::ComputedColumns, name::Union{Symbol,AbstractString}, key::AbstractString; kwargs...) =
+    _DataAPI.colmetadata(_inner_columns(c), name, key; kwargs...)
+_metadata_label(table, name) = _DataAPI.colmetadatasupport(typeof(table)).read &&
+    "label" in _DataAPI.colmetadatakeys(table, name) ? string(_DataAPI.colmetadata(table, name, "label")) : string(name)
+
+# The browser's columns lack the computed ones, so these rows are not recorded as
+# bound, and `to_node` refuses the figure (`_bound_dataset`).
+_bound_binding(c::ComputedColumns) = _bound_binding(_inner_columns(c))
+_note_bound_rows!(::AbstractVector, ::ComputedColumns) = nothing
+_table_name(c::ComputedColumns) = _table_name(_inner_columns(c))
+
+# --- Which part of a selector is a function ---
+
+# A selector's source and what follows it, in order:
+# `:x => f => "Label"` is `(:x, [f, "Label"])`.
+_selector_parts(sel) = (sel, Any[])
+function _selector_parts(sel::Pair)
+    source, mods = _selector_parts(first(sel))
+    (source, Any[mods; _modifier_list(last(sel))])
+end
+_modifier_list(m) = Any[m]
+_modifier_list(m::Pair) = Any[_modifier_list(first(m)); _modifier_list(last(m))]
+_selector_from(source, mods) = isempty(mods) ? source : source => foldr(Pair, mods)
+
+# As in AoG, what follows a column and is neither a label nor a scale id is a
+# function. AoV gives `nonnumeric`, `presorted`, `sorter` and `renamer` a
+# meaning of their own on the column as it is, and `verbatim` changes nothing.
+_is_label(_) = false
+_is_label(::AbstractString) = true
+_is_computation(f) = !_is_label(f) && !isempty(methods(f))
+_is_computation(::Union{Function,Type}) = true
+_is_computation(::Union{AbstractString,Symbol,Number,Renamer,ScaleID}) = false
+_is_computation(::Union{typeof(nonnumeric),typeof(presorted),typeof(verbatim),typeof(identity)}) = false
+
+_has_computation(sel) = _is_computed_source(sel)
+_has_computation(sel::Pair) = ((source, mods) = _selector_parts(sel);
+    _is_computed_source(source) || any(_is_computation, mods))
+# Several columns (AoG's default for them is `tuple`) and a vector of values that
+# is no column of the table become a column with or without a function.
+_is_computed_source(_) = false
+_is_computed_source(::Tuple) = true
+_is_computed_source(::DirectData{<:AbstractVector}) = true
+_default_computation(_) = identity
+_default_computation(::Tuple) = tuple
+_has_computation(layer::Layer) = !isnothing(layer.data) && !is_pregrouped(layer) &&
+    (any(_has_computation, layer.positional) || any(_has_computation, values(layer.named)))
+
+# --- Computing ---
+
+_source_text(s) = string(s)
+_source_text(s::DirectData) = "direct(…)"
+_source_text(s::Tuple) = join(map(_source_text, s), "_")
+
+_source_column(cols, name::Union{Symbol,AbstractString}) = Symbol(name) in Tables.columnnames(cols) ?
+    Tables.getcolumn(cols, Symbol(name)) : throw(ArgumentError(
+        "mapping: a function is mapped over the column `$name`, which the table does not have. " *
+        "Its columns are $(join(("`$n`" for n in Tables.columnnames(cols)), ", "))."))
+_source_column(_, d::DirectData{<:AbstractVector}) = d.data
+_source_column(cols, d::DirectData) = fill(d.data, Tables.rowcount(cols))
+_source_column(_, s) = throw(ArgumentError(
+    "mapping: a function takes a column, several columns `(:a, :b) => f` or `direct(values)`; got $(repr(s))."))
+_source_columns(cols, s) = (_source_column(cols, s),)
+_source_columns(cols, s::Tuple) = map(n -> _source_column(cols, n), s)
+
+# The values as a column holds them, with the modifier that says what they are.
+# `f` can end in one of AoV's own (`nonnumeric ∘ f`), whose values are wrappers.
+_computed_column(v::AbstractVector) = _computed_column(nonmissingtype(eltype(v)), v)
+_computed_column(::Type, v) = (v, nothing)
+_computed_column(::Type{Union{}}, v) = (v, nothing)
+_computed_column(::Type{<:Tuple}, v) = (map(_or_missing(string), v), nothing)
+_computed_column(::Type{<:Verbatim}, v) = (map(_or_missing(x -> x.x), v), verbatim)
+_computed_column(::Type{<:NonNumeric}, v) = (map(_or_missing(x -> x.x), v), nonnumeric)
+_computed_column(::Type{<:Presorted}, v) = (map(_or_missing(x -> x.x), v), presorted)
+_computed_column(::Type{<:Sorted}, v) =
+    (map(_or_missing(x -> x.value), v), sorter([s.value for s in sort!(unique(skipmissing(v)))]))
+_or_missing(f) = x -> ismissing(x) ? missing : f(x)
+
+# The name of the column that holds `f` of `source` in `cols`, computed once.
+function _computed_name!(cols::ComputedColumns, source, f)
+    recipe = (source, f)
+    recipes = getfield(cols, :recipes)
+    known = findfirst(r -> isequal(first(r[1]), source) && last(r[1]) === f, recipes)
+    isnothing(known) || return _computed_names(cols)[known], last(recipes[known])
+    values, modifier = _computed_column(collect(map(f, _source_columns(cols, source)...)))
+    base = _source_text(source)
+    base = (source isa DirectData ? "direct" : base) * "_computed"
+    name, i = Symbol(base), 1
+    while name in Tables.columnnames(cols)
+        name = Symbol(base, "_", i += 1)
+    end
+    push!(_computed_names(cols), name)
+    push!(_computed_values(cols), values)
+    push!(recipes, (recipe, modifier))
+    name, modifier
+end
+
+_computed_selector!(cols::ComputedColumns, sel; page::Bool) = _has_computation(sel) ? _compute_selector!(cols, sel; page) : sel
+function _compute_selector!(cols::ComputedColumns, sel; page::Bool)
+    source, mods = _selector_parts(sel)
+    at = findall(_is_computation, mods)
+    (length(at) > 1 || at == [1] || isempty(at)) || throw(ArgumentError(
+        "mapping: a function comes right after its column, `:x => f => \"Label\"`; in $(repr(sel)) it follows " *
+        "$(repr(mods[first(at) - 1])). Compose the two, for example `:x => (g ∘ f)`."))
+    length(at) > 1 && throw(ArgumentError(
+        "mapping: a column takes one function, `:x => f => \"Label\"`; `$(_source_text(source))` has $(length(at)). " *
+        "Compose them, `:x => (g ∘ f)`."))
+    f, rest = isempty(at) ? (_default_computation(source), mods) : (mods[1], mods[2:end])
+    # A single value repeated for every row stays one.
+    source isa DirectData && !(source.data isa AbstractVector) && return _selector_from(DirectData(f(source.data)), rest)
+    name, modifier = _computed_name!(cols, source, f)
+    # The title each renderer gives the column itself. AoG's order: a scale id
+    # follows the label.
+    any(_is_label, rest) || insert!(rest, something(findfirst(m -> m isa ScaleID, rest), length(rest) + 1),
+        !(source isa Union{Symbol,AbstractString}) ? "" : page ? string(source) : _metadata_label(_inner_columns(cols), source))
+    _selector_from(name, isnothing(modifier) ? rest : Any[modifier; rest])
+end
+
+# A `bands=` summary draws its bands from columns of their own, which a function
+# on the centre would not reach: the line would leave its bands.
+_check_computed_bands(layer::Layer) = _check_computed_bands(extract_transformation(layer, TidybayesAnalysis), layer)
+_check_computed_bands(_, layer) = nothing
+_check_computed_bands(a::PrecomputedRibbonAnalysis, layer) = _check_computed_bands(a.bands, layer, 2)
+_check_computed_bands(a::PrecomputedIntervalAnalysis, layer) =
+    _check_computed_bands(a.bands, layer, a.orientation === :vertical ? 2 : 1)
+function _check_computed_bands(bands::AbstractVector, layer, i::Int)
+    length(layer.positional) >= i && _has_computation(layer.positional[i]) || return
+    throw(ArgumentError("mapping: the function on `$(_source_text(first(_selector_parts(layer.positional[i]))))` " *
+        "would change the centre of a `bands=` summary and leave its bands, which are the columns " *
+        "$(join(("`$lo`–`$hi`" for (lo, hi) in bands), ", ")), as they are. Transform all of them in the table."))
+end
+
+"""
+    _compute_selectors(layers; page=true)
+
+`layers` with every function in a mapping replaced by the column it computes, in a
+table that adds these columns to the layer's own. Layers that draw one table go on
+drawing one. With `page`, a table whose rows a page brings is refused.
+"""
+function _compute_selectors(layers::Vector{Layer}; page::Bool=true)
+    any(_has_computation, layers) || return layers
+    tables = Tuple{Any,ComputedColumns}[]
+    function computed(table)
+        i = findfirst(t -> first(t) === table, tables)
+        isnothing(i) || return last(tables[i])
+        push!(tables, (table, ComputedColumns(table)))
+        last(last(tables))
+    end
+    # Compute every layer's columns first, so that layers sharing a table share the
+    # finished one, also a layer that maps no function itself.
+    selectors = map(layers) do layer
+        _has_computation(layer) || return nothing
+        table = extract_data(layer)
+        page && _refuse_by_url(table, "This mapping computes a column in Julia (a function `:x => f`, " *
+            "several columns `(:a, :b)` or `direct(values)`)";
+            fix="Compute the column in the table, or pass this layer its table without `by_url`.")
+        _check_computed_bands(layer)
+        cols = computed(table)
+        (Any[_computed_selector!(cols, s; page) for s in layer.positional],
+            NamedArguments(collect(keys(layer.named)), Any[_computed_selector!(cols, s; page) for s in values(layer.named)]))
+    end
+    map(layers, selectors) do layer, selector
+        i = isnothing(layer.data) || is_pregrouped(layer) ? nothing :
+            findfirst(t -> first(t) === extract_data(layer), tables)
+        isnothing(i) && return layer
+        positional, named = something(selector, (layer.positional, layer.named))
+        Layer(layer.transformation, Columns(last(tables[i])), positional, named)
+    end
+end
+_compute_selectors(l::Layer; kw...) = only(_compute_selectors(Layer[l]; kw...))
+_compute_selectors(l::Layers; kw...) = any(_has_computation, l.layers) ? Layers(_compute_selectors(l.layers; kw...)) : l

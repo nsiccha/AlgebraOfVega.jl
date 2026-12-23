@@ -3779,6 +3779,7 @@ _select_field_list(v) = v
 
 function to_vegalite(v::VegaSpec; interactive::Bool=true,
                      auto_remap::Union{Nothing,NamedTuple}=nothing)
+    v = _resolved_figure(v)
     _finish_vegalite!(_lower_vegalite(v; interactive, auto_remap), v)
 end
 
@@ -3970,6 +3971,7 @@ function to_vegalite(v, sc::Scales; interactive::Bool=true,
     # panels share AoG's single axis title in this form too (`_apply_single_axis_titles!`
     # reads a `VegaSpec`; before, a `Layer` skipped it here).
     v isa Union{Layer,Layers} && (v = vlspec(v))
+    v = _resolved_figure(v)
     spec = _lower_vegalite(v; interactive, auto_remap)
     # Both drawings of a ribbon with an interval view take the scales, before
     # its overlap score reads the y scale.

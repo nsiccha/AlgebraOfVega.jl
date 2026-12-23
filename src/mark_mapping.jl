@@ -255,8 +255,14 @@ function _field_label(sel::Pair)
     isnothing(lbl) ? _field_name(sel) : lbl
 end
 _selector_label(x::AbstractString) = x
-_selector_label(x::Pair) = _selector_label(last(x))
+# `:x => f => "Label" => scale(:id)` too: the label is anywhere after the column.
+function _selector_label(x::Pair)
+    label = _modifier_label(last(x))
+    isnothing(label) && first(x) isa Pair ? _selector_label(first(x)) : label
+end
 _selector_label(_) = nothing
+_modifier_label(x) = _selector_label(x)
+_modifier_label(x::Pair) = something(_modifier_label(last(x)), Some(_modifier_label(first(x))))
 
 # The explicit categorical order from a selector's `sorter`/`renamer` modifier
 # anywhere in its `:x => mod => ...` chain, as a VL `sort` array (or `nothing`).

@@ -19,6 +19,7 @@ AlgebraOfVega.histogram(T::Type{<:Makie.Plot}; options...) = AlgebraOfVega.histo
 # In a `mapping` or `scales(...)`, Makie's `automatic` and `pseudolog10` are
 # AoV's `automatic` and `symlog` (see `AlgebraOfVega._selector`).
 AlgebraOfVega._selector(::Makie.Automatic) = AlgebraOfVega.automatic
+AlgebraOfVega._is_label(::Makie.RichText) = true
 AlgebraOfVega._selector(f::Makie.ReversibleScale) = f === Makie.pseudolog10 ? AlgebraOfVega.symlog : f
 
 # Makie's axis aspects in `config(axis=(; aspect=…))`: `AxisAspect(r)` is the

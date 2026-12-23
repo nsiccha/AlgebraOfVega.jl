@@ -39,6 +39,7 @@ _columns_pregrouped(_) = false
 _has_column_index(_) = false
 _has_column_index(::Integer) = true
 _has_column_index(sel::Pair) = _has_column_index(first(sel))
+_has_column_index(sel::Tuple) = any(_has_column_index, sel)
 _has_column_index(layer::Layer) =
     !isnothing(layer.data) && !is_pregrouped(layer) &&
     (any(_has_column_index, layer.positional) || any(_has_column_index, values(layer.named)))
@@ -46,8 +47,9 @@ _has_column_index(layer::Layer) =
 _resolve_column_selector(sel, names) = sel
 _resolve_column_selector(sel::Integer, names) = Symbol(names[sel])
 _resolve_column_selector(sel::Pair, names) = _resolve_column_selector(first(sel), names) => last(sel)
+_resolve_column_selector(sel::Tuple, names) = map(s -> _resolve_column_selector(s, names), sel)
 
-function _resolve_column_selectors(layer::Layer)
+function _resolve_column_indices(layer::Layer)
     _has_column_index(layer) || return layer
     names = Tables.columnnames(extract_data(layer))
     Layer(layer.transformation, layer.data,
@@ -56,8 +58,24 @@ function _resolve_column_selectors(layer::Layer)
             Any[_resolve_column_selector(sel, names) for sel in values(layer.named)]))
 end
 
-_resolve_column_selectors(layers::Layers) = any(_has_column_index, layers.layers) ?
-    Layers(map(_resolve_column_selectors, layers.layers)) : layers
+_resolve_column_indices(layers::Layers) = any(_has_column_index, layers.layers) ?
+    Layers(map(_resolve_column_indices, layers.layers)) : layers
+
+# Every selector as readers take it: a column of the layer's table by its name.
+# A function becomes the column it computes (src/computed_columns.jl). `page`
+# refuses a table whose rows a page brings; `sdraw` has every table's rows.
+_resolve_column_selectors(x::Union{Layer,Layers}; page::Bool=true) = _compute_selectors(_resolve_column_indices(x); page)
+
+# `spec` with its selectors resolved, so that a function runs once per figure
+# however many passes read the layers.
+_resolved_figure(x; page::Bool=true) = x
+_resolved_figure(x::Union{Layer,Layers}; page::Bool=true) = _resolve_column_selectors(x; page)
+function _resolved_figure(v::VegaSpec; page::Bool=true)
+    v.drawable isa Union{Layer,Layers} || return v
+    drawable = _resolve_column_selectors(v.drawable; page)
+    drawable === v.drawable ? v :
+        VegaSpec(drawable, v.config, v.layer_encodings, v.layer_transforms, v.layer_options)
+end
 
 """
     pregrouped_to_vl(layer; is_sublayer=false)

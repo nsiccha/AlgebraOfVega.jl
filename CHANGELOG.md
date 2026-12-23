@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.201
+
+- **`vdraw` applies a function in a mapping.** `mapping(:dose => log10 => "log10 dose")`
+  drew the dose itself under the label "log10 dose"; it now draws the logarithm, as
+  AlgebraOfGraphics and `sdraw` do. This holds for every channel (`x`, `y`, `color`,
+  `text`, `col`, `row`, `layout`, …), for the analyses, the channel picker and
+  `vsave`. `(:a, :b) => f` maps several columns, `(:a, :b)` alone draws them as
+  categories, and `direct(values)` with one value per row draws those values. The
+  plot's rows hold the result as a column, `dose_computed`; without a label the title
+  stays the column's name.
+- **Breaking:** a function that cannot reach the drawn rows is an `ArgumentError`,
+  where the plain column was drawn: over a `by_url` or named table and, at render, a
+  `bound(…)` one, whose rows the page brings, and on the value of a `bands=` summary,
+  whose bands are columns of their own. Compute the column in the table instead. So is
+  a second function in one selector, `:x => f => g`: compose them, `:x => (g ∘ f)`.
+
 ## 0.2.200
 
 - **A figure of one labelled reference layer keeps its panels.**
