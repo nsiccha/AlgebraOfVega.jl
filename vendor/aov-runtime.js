@@ -401,10 +401,15 @@ window.AoV = window.AoV || {
             kind = 'encfacet'; nCols = spec._aov.nFacetCols;
             computed = Math.max(minCell, Math.floor((containerWidth - padding) / nCols) - padding);
         } else if (fit) {
-            // Row-only faceted (width lives on the inner spec), layered or
-            // single-view specs: one panel spans the container.
+            // Row-only faceted, layered or single-view specs: one panel spans
+            // the container. The width lives on the inner spec of a facet
+            // operator, else at the top level; a one-layer spec's rows are an
+            // encoding there, and its view holds the width in `child_width`,
+            // as every encoding facet's does (_widthSignalNames; snag
+            // single-layer-row-c1ef2036).
             computed = Math.max(minCell, containerWidth - padding);
-            kind = spec.spec ? 'inner' : 'top';
+            var enc = !spec.layer && spec.encoding;
+            kind = spec.spec ? 'inner' : enc && (enc.row || enc.column || enc.facet) ? 'encfacet' : 'top';
         } else {
             return unsized();
         }
