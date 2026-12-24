@@ -120,15 +120,15 @@ function _share_button_action_js(url::AbstractString, label::AbstractString, tex
 end
 
 """
-    caption_share_button(url; texts=plot_texts(), label=texts.share) -> Node
+    caption_share_button(url; texts, label=texts.share) -> Node
 
 A first-class caption-row Share button: copies the absolute card URL (see
 [`clean_share_url`](@ref)) to the clipboard and flashes `texts.copied`
 ("Copied!"). For use directly in a caption `actions` row (e.g.
 `with_plot_caption(...; share_url=...)`, which wires this for you). `texts` is
-a [`PlotTexts`](@ref) (`plot_texts(:de)` for German).
+a [`PlotTexts`](@ref); left out, it speaks the page's language, as every caption does.
 """
-caption_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEXTS,
+caption_share_button(url::AbstractString; texts::PlotTexts=_page_texts(),
                      label::AbstractString=texts.share) =
     _caption_share_button(url, texts, label, nothing)
 
@@ -152,14 +152,14 @@ function _caption_share_button(url::AbstractString, texts::PlotTexts, label::Abs
 end
 
 """
-    with_caption_share(rv, url; texts=plot_texts(), label=texts.share) -> Node
+    with_caption_share(rv, url; texts, label=texts.share) -> Node
 
 Wrap the already-rendered `rv` so a Share button is injected into its
 caption-actions row (via [`caption_action_inject`](@ref)). Same clipboard
 semantics as [`caption_share_button`](@ref); use this form when the figure
 was rendered elsewhere and only needs the button added afterwards.
 """
-with_caption_share(rv, url::AbstractString; texts::PlotTexts=_EN_PLOT_TEXTS,
+with_caption_share(rv, url::AbstractString; texts::PlotTexts=_page_texts(),
                    label::AbstractString=texts.share) =
     caption_action_inject(rv, _share_button_action_js(url, label, texts))
 
@@ -184,7 +184,7 @@ function with_caption_download(rv, url::AbstractString, label::AbstractString, f
 end
 
 """
-    summary_share_button(url; texts=plot_texts()) -> Node
+    summary_share_button(url; texts) -> Node
 
 A `🔗` share button for a `<summary>` line (e.g. a lazy `<details>` summary):
 copies the absolute URL (see [`clean_share_url`](@ref)) and flashes `✓`.
@@ -193,7 +193,7 @@ Unlike [`with_caption_share`](@ref) this needs no `figure.captioned` — it is
 the summary-shaped sibling for bare summaries. Its tooltip and accessible
 name are `texts.copy_link_hint` and `texts.copy_link`.
 """
-function summary_share_button(url::AbstractString; texts::PlotTexts=_EN_PLOT_TEXTS)
+function summary_share_button(url::AbstractString; texts::PlotTexts=_page_texts())
     h.span(; class="lazy-share")(
         " ",
         h.button("🔗"; type="button", class="btn-tiny secondary outline",

@@ -61,6 +61,8 @@ vega_controls
 vega_cdn_urls
 vega_sri_hashes
 vega_vendor_dir
+vegafiles
+vega_base
 write_vitepress_head
 ```
 

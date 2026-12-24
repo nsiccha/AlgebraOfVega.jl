@@ -251,15 +251,15 @@ _html_escape(s::AbstractString) =
     replace(s, "&" => "&amp;", "<" => "&lt;", ">" => "&gt;", "\"" => "&quot;")
 
 """
-    to_html(node::HTMX.Node; texts=plot_texts(), title=texts.untitled, head_extra="", source, base, runtime) -> String
+    to_html(node::HTMX.Node; texts, title=texts.untitled, head_extra="", source, base, runtime) -> String
 
 Serialize an HTML node as a standalone document with AoV's runtime and
 host-theme support. `title` names the document, `head_extra` adds head content,
-and `texts` supplies localized labels. Library delivery uses the `source`,
+and `texts` supplies its labels (left out, in the page's language). Library delivery uses the `source`,
 `base`, and `runtime` options of [`vega_head`](@ref). Save the returned string
 to a file.
 """
-function to_html(node::HTMX.Node; texts::PlotTexts=_EN_PLOT_TEXTS,
+function to_html(node::HTMX.Node; texts::PlotTexts=_page_texts(),
         title::AbstractString=texts.untitled, head_extra::AbstractString="",
         source::Symbol=:cdn, base::AbstractString="/vendor", runtime::Symbol=:inline)
     head_io = IOBuffer()

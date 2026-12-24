@@ -8,7 +8,7 @@ assignments and available channels. Prefer `auto_remap_node` when the controls
 and plot should be rendered together.
 """
 function mapping_controls(id, dimensions::AbstractVector; table=nothing, spec=nothing,
-                          texts::PlotTexts=_EN_PLOT_TEXTS, kwargs...)
+                          texts::PlotTexts=_page_texts(), kwargs...)
     resolved = resolve_channels(dimensions; kwargs...)
     mapping_controls(id, resolved; table, spec, texts)
 end
@@ -291,11 +291,11 @@ end
 
 # Patch the `detail_fields` of any TidybayesAnalysis in a transformation
 # chain to `new_detail`. Walks through `ComposedFunction` recursively.
-_with_detail(t::PointIntervalAnalysis, d) = PointIntervalAnalysis(t.probs, t.point, d, t.orientation)
+_with_detail(t::PointIntervalAnalysis, d) = PointIntervalAnalysis(t.probs, t.point, d, t.orientation, t.look)
 _with_detail(t::GradientIntervalAnalysis, d) = GradientIntervalAnalysis(t.probs, t.point, d, t.orientation)
 _with_detail(t::LineRibbonAnalysis, d) = LineRibbonAnalysis(t.probs, t.show_line, d, t.single_x_glyph, t.intervals)
 _with_detail(t::PrecomputedRibbonAnalysis, d) = PrecomputedRibbonAnalysis(t.bands, t.show_line, d, t.single_x_glyph, t.intervals, t.probs, t.point)
-_with_detail(t::PrecomputedIntervalAnalysis, d) = PrecomputedIntervalAnalysis(t.bands, d, t.orientation, t.probs, t.point)
+_with_detail(t::PrecomputedIntervalAnalysis, d) = PrecomputedIntervalAnalysis(t.bands, d, t.orientation, t.probs, t.point, t.look)
 # The only grouping is the bin, already fixed by the recipe.
 _with_detail(t::PredictiveHistogramAnalysis, d) = t
 _with_detail(t::DotIntervalAnalysis, d) = DotIntervalAnalysis(t.probs, t.n_dots, t.point, d, t.orientation)
@@ -451,7 +451,7 @@ function _preserve_selector_modifiers(extra::NamedTuple, orig_named, keep_color_
 end
 
 """
-    auto_remap_node(plot_id, spec; dims, fixed=Dict(), pinned=:row, axes=false, texts=plot_texts())
+    auto_remap_node(plot_id, spec; dims, fixed=Dict(), pinned=:row, axes=false, texts)
 
 Render a figure with controls that assign dimensions to color, row, column,
 and detail channels. `dims` is a vector of `field => label` pairs. A field given
@@ -462,20 +462,21 @@ name made readable. The controls, legends and facet titles share that label.
 `pinned` selects the channel that retains dimensions otherwise unassigned.
 `axes` enables axis remapping for marks whose axes are not bound to computed
 analysis columns. `texts` controls UI labels and the help line above
-the controls (`plot_texts(; picker_hint="…")`; an empty one leaves it out).
+the controls (`plot_texts(; picker_hint="…")`; an empty one leaves it out); left out,
+they are in the page's language.
 
 Use a stable `plot_id`. When updating or exporting the figure, pass the same
 remapping options as `auto_remap` to `update_spec`, `to_vegalite`, or `to_json`.
 The browser retains the reader's assignment during a supported data refresh.
 """
-function auto_remap_node(plot_id, spec; texts::PlotTexts=_EN_PLOT_TEXTS, kwargs...)
+function auto_remap_node(plot_id, spec; texts::PlotTexts=_page_texts(), kwargs...)
     controls, plot = _auto_remap_parts(plot_id, spec; texts, kwargs...)
     h.div(; _runtime_texts_attrs(texts)...)(controls, plot)
 end
 
 # Same idea as `_remap_node_parts`: expose the (controls, plot_node) pair for
 # composition with `with_plot_caption` et al.
-function _auto_remap_parts(plot_id, spec; texts::PlotTexts=_EN_PLOT_TEXTS, mount=:eager, kwargs...)
+function _auto_remap_parts(plot_id, spec; texts::PlotTexts=_page_texts(), mount=:eager, kwargs...)
     (; resolved, new_spec, vl) = _auto_remap_lowering(spec; kwargs...)
     controls = isempty(resolved.dims) ? "" : mapping_controls(plot_id, resolved; spec=new_spec, texts)
     # A report draws what `vsave(spec, path; auto_remap)` writes: the picker's
@@ -687,7 +688,7 @@ function _tag_keep_color_layers!(vl::Dict, keep_color_fields::Set{String})
 end
 
 function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
-                          texts::PlotTexts=_EN_PLOT_TEXTS)
+                          texts::PlotTexts=_page_texts())
     id = _sanitize_id(id)
     dims = resolved.dims
     defaults = resolved.defaults

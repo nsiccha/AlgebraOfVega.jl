@@ -67,9 +67,10 @@ _frame_unsupported(layer) = _frame_unsupported(_layer_handler(layer), layer)
 _frame_unsupported(::Any, layer) = nothing
 _frame_unsupported(::TidybayesAnalysis, layer) = "an interval/ribbon summary computed from raw draws"
 _frame_unsupported(::Union{PrecomputedRibbonAnalysis,PrecomputedIntervalAnalysis}, layer) = nothing
-_frame_unsupported(::DensityAnalysis, layer) =
+_frame_unsupported(a::DensityAnalysis, layer) =
     haskey(layer.named, :y) || !isempty(first(_extract_facet_info(layer))) ?
-        "a faceted or ridgeline density() (computed in Julia)" : nothing
+        "a faceted or ridgeline density() (computed in Julia)" :
+    a.datalimits isa Function ? "a density() with a function as `datalimits` (computed in Julia)" : nothing
 
 _frame_value_missing(v) = ismissing(v) || isnothing(v)
 _frame_value_missing(v::Number) = !isfinite(v)

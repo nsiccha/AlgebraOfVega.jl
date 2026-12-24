@@ -197,10 +197,9 @@ end
     # `nice` rounds a log domain out to powers of ten, and the list follows.
     rounded = to_vegalite(exposure_figure(y=(; scale=ALL_LOG, domain=CUT, clamp=CLAMP, nice=Dict(PANELS[3] => true))))
     @test only(ytickvalues(panels(rounded)[3])) == [0.1, 1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6]
-    # Fewer than two listed values inside: no list, so Vega's own ticks
-    # (which stay inside the domain) label it.
+    # No 1-2-5 value inside: even steps.
     tight = to_vegalite(exposure_figure(y=(; scale=ALL_LOG, domain=Dict(PANELS[3] => (6.0, 9.0)), clamp=CLAMP)))
-    @test only(ytickvalues(panels(tight)[3])) === nothing
+    @test only(ytickvalues(panels(tight)[3])) == [6.0, 7.0, 8.0, 9.0]
     # The same holds for one shared clamped domain without panels, and on x.
     lines(sc) = to_vegalite(data(exposure) * mapping(:dose, :q50; color=:panel) * visual(Lines) * config(scales=sc))
     shared = lines(scales(Y=(; scale=log10, domain=(1.0, 1e5), clamp=true)))

@@ -252,3 +252,27 @@ end
         end
     end
 end
+
+# A file had only the look written into the figure, so a report that draws a
+# page's figures called the converter itself to pass the page's theme.
+@testitem "vsave draws a figure in the look given as config" tags=[:vsave, :theme] begin
+    if isnothing(Sys.which("vl-convert")) && !haskey(ENV, "AOV_VL_CONVERT")
+        @test_skip "vl-convert is not installed"
+    else
+        figure = data((; x=[1, 2], y=[2, 1])) * mapping(:x, :y) * visual(Scatter) * config(width=200, height=100)
+        look = Dict("background" => "#102030", "axis" => Dict("labelColor" => "#aabbcc", "gridColor" => "#334455"))
+        mktempdir() do dir
+            svg(spec; kw...) = read(vsave(spec, joinpath(dir, "f.svg"); kw...), String)
+            plain, themed = svg(figure), svg(figure; config=look)
+            for color in ("#102030", "#aabbcc", "#334455")
+                @test occursin(color, themed) && !occursin(color, plain)
+            end
+            # What the figure sets itself wins, as on a page.
+            own = svg(figure * config(config=Dict("axis" => Dict("labelColor" => "#ddeeff"))); config=look)
+            @test occursin("#ddeeff", own) && !occursin("#aabbcc", own) && occursin("#334455", own)
+            # A named tuple, a lowered spec, and a PNG.
+            @test svg(to_vegalite(figure; interactive=false); config=(; background="#102030", axis=look["axis"])) == themed
+            @test filesize(vsave(figure, joinpath(dir, "f.png"); config=look)) > 0
+        end
+    end
+end

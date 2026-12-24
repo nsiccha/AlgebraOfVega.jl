@@ -8,10 +8,10 @@ using HTMXObjects: CaptionSpec, render_caption, render_table,
 using HTMX: h
 import Tables
 import Statistics
-import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
+import AlgebraOfVega: with_plot_caption, draws_summary_table, vegafiles, _sanitize_id,
                       _summary_meta, _auto_remap_parts, to_node, to_html,
                       Layer, Layers, VegaSpec, VConcat, caption_share_button, _vl_json,
-                      PlotTexts, _EN_PLOT_TEXTS, _plot_text, _runtime_texts_attrs,
+                      PlotTexts, _EN_PLOT_TEXTS, _page_texts, _plot_text, _runtime_texts_attrs,
                       _static_img, _MarkdownView, _ReportImage, _figure_sources, _with_row_names,
                       cell_charts, CellColumn,
                       _cell_column, _wire_spec, _vl_safe, _inline_script, _runtime_js_at,
@@ -21,6 +21,13 @@ import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
 # HTML parser decodes them back before JS/`dataset` ever sees them — so JSON
 # payloads are passed through VERBATIM here. Escaping them again would emit
 # `&amp;quot;` and break `JSON.parse` on the other side.
+
+# Words left out speak the language of the page being answered. An HTMXObjects
+# without `page_lang` leaves them English.
+__init__() = isdefined(HTMXObjects, :page_lang) && (AlgebraOfVega._PAGE_LANG[] = HTMXObjects.page_lang)
+
+vegafiles(mountdir::AbstractString="assets/aov"; headers::Vector=["Cache-Control" => "public, max-age=31536000, immutable"]) =
+    HTMXObjects.staticfiles(vega_vendor_dir(), mountdir; headers)
 
 # A layer drawn from `bound(p; columns)`: the rows a `semantic_app` page
 # computes in the browser (src/bound_columns.jl). The plot's area is the
@@ -43,7 +50,7 @@ _ci_str(s) = s
                       filename_base=nothing,
                       layer_labels=nothing,
                       extra_actions=(),
-                      texts=plot_texts(),
+                      texts,
                       static_image=nothing, alt=nothing, id=nothing,
                       kind=:figure)
 
@@ -137,9 +144,10 @@ who don't want that should not set the VL title.
   estimate and its bounds. The CSV download keeps every column.
 - `extra_actions`: iterable of additional action nodes for the caption row,
   beside the menu
-- `texts::PlotTexts=plot_texts()`: the words of the caption's "More" toggle,
-  the buttons and the menu, the data preview and its summary, and of a standalone HTML
-  download — `plot_texts(:de)` for a German page, with per-text overrides (see
+- `texts::PlotTexts`: the words of the caption's "More" toggle, the buttons and the
+  menu, the data preview and its summary, and of a standalone HTML download. Left out,
+  they are in the language the page declares (HTMXObjects' `__lang__`; German or English),
+  and English outside a page. `plot_texts(:de; …)` words single ones (see
   [`plot_texts`](@ref)). The caption's own title, summary and long text are
   `caption`'s. A non-English "More" needs HTMXObjects' `caption_texts`
   (HTMXObjects `d344dfd` or later).
@@ -188,7 +196,7 @@ function with_plot_caption(plot_node, caption::CaptionSpec;
                             table_columns=nothing,
                             extra_actions=(),
                             summary_table=nothing,
-                            texts::PlotTexts=_EN_PLOT_TEXTS,
+                            texts::PlotTexts=_page_texts(),
                             static_image::Union{Nothing,Bool,AbstractString}=nothing,
                             alt::Union{Nothing,AbstractString}=nothing,
                             id::Union{Nothing,AbstractString}=nothing,
@@ -304,7 +312,7 @@ _check_figure_id(id, plot_id) = id == plot_id && throw(ArgumentError(
 _figure_attrs(id) = isnothing(id) ? (; class="captioned") : (; class="captioned", id)
 
 """
-    with_plot_caption(nothing, caption; plot_id, texts=plot_texts(), id=nothing,
+    with_plot_caption(nothing, caption; plot_id, texts, id=nothing,
                       kind=:figure, extra_actions=(), share_url=nothing, kwargs...)
 
 The figure of a plot with nothing to draw, so a spec builder that returns
@@ -330,7 +338,7 @@ or `update_data` fills, or draw rows the page computes in the browser.
 """
 function with_plot_caption(::Nothing, caption::CaptionSpec;
                             plot_id::AbstractString,
-                            texts::PlotTexts=_EN_PLOT_TEXTS,
+                            texts::PlotTexts=_page_texts(),
                             id::Union{Nothing,AbstractString}=nothing,
                             kind::Union{Nothing,Symbol}=:figure,
                             extra_actions=(),
@@ -544,7 +552,7 @@ function with_plot_caption(spec::Union{Layer,Layers,VegaSpec,VConcat}, caption::
                             summary_ci=:outer,
                             summary_sigfigs::Union{Nothing,Int}=nothing,
                             table_columns=nothing,
-                            texts::PlotTexts=_EN_PLOT_TEXTS,
+                            texts::PlotTexts=_page_texts(),
                             static_image::Union{Nothing,Bool,AbstractString}=nothing,
                             kwargs...)
     plot_id_s = _sanitize_id(plot_id)
@@ -650,7 +658,7 @@ function to_html(spec::VegaSpec, caption::CaptionSpec;
                  source::Symbol=:cdn,
                  base::AbstractString="/vendor",
                  runtime::Symbol=:inline,
-                 texts::PlotTexts=_EN_PLOT_TEXTS,
+                 texts::PlotTexts=_page_texts(),
                  kwargs...)
     frag = with_plot_caption(spec, caption;
         plot_id=plot_id, auto_remap=auto_remap, summary_table=summary_table, texts, kwargs...)
@@ -668,7 +676,7 @@ function to_html(plot_node, caption::CaptionSpec;
                  source::Symbol=:cdn,
                  base::AbstractString="/vendor",
                  runtime::Symbol=:inline,
-                 texts::PlotTexts=_EN_PLOT_TEXTS,
+                 texts::PlotTexts=_page_texts(),
                  kwargs...)
     figure = with_plot_caption(plot_node, caption; plot_id=plot_id, texts, kwargs...)
     to_html(figure; title=something(title, caption.title), texts,

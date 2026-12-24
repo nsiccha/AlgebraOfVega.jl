@@ -138,7 +138,7 @@ Open the generated HTML in a browser. Drag around the middle point to
 highlight it and double-click to clear the selection. This works offline
 because `source=:inline` includes the scripts in the file.
 
-`source=:cdn` uses the package's pinned CDN scripts. For a site that serves its own assets, use `source=:vendor`, mount `vega_vendor_dir()`, and set `base` to that mount's browser URL. `runtime=:linked` then loads the package runtime as a separate cacheable file.
+`source=:cdn` uses the package's pinned CDN scripts. For a site that serves its own assets, use `source=:vendor`, mount `vega_vendor_dir()`, and set `base` to that mount's browser URL. In an HTMXObjects app, `vegafiles()` mounts it and `vega_base(assets)` gives that URL. `runtime=:linked` then loads the package runtime as a separate cacheable file.
 
 The node form above uses the AoV runtime. The bare `to_html(plot)` form uses Vega-Embed directly and retains Vega's default appearance. Use the node form when the figure should follow its host page's theme.
 

@@ -40,9 +40,43 @@ const _AOV_STYLE_FILE = "aov.css"
 
 Return the directory containing the vendored Vega, Vega-Lite, and Vega-Embed
 libraries together with AoV's browser runtime and stylesheet. Serve the whole
-directory from `base` when using `vega_head(source=:vendor)`.
+directory from `base` when using `vega_head(source=:vendor)`; an HTMXObjects app
+does so with [`vegafiles`](@ref).
 """
 vega_vendor_dir() = normpath(joinpath(pkgdir(AlgebraOfVega), "vendor"))
+
+"""
+    vegafiles(mountdir="assets/aov"; headers=["Cache-Control" => "public, max-age=31536000, immutable"])
+
+Serve AoV's browser files ([`vega_vendor_dir`](@ref)) from an HTMXObjects app at
+`/<mountdir>/<file>`, beside HTMXObjects' own `vendorfiles`. A page links them with
+`vega_head`, whose addresses carry each file's content hash, so a browser may keep
+them for a year. [`vega_base`](@ref) gives the address beside the page's `assets`:
+
+```julia
+vendorfiles("assets/vendor"); vegafiles()
+
+vega_head(; source=:vendor, base=vega_base(assets), runtime=:linked)   # assets = "assets/vendor"
+```
+
+Provided by the HTMXObjects extension.
+"""
+function vegafiles end
+
+"""
+    vega_base(assets) -> String
+
+The address of AoV's browser files, for `vega_head(; source=:vendor, base)`, on a
+page whose HTMXObjects files have the address `assets`: `aov` in place of its last
+part, `vendor`. `vega_base("../assets/vendor")` is `"../assets/aov"`, where
+[`vegafiles`](@ref) serves them.
+"""
+function vega_base(assets::AbstractString)
+    base = replace(rstrip(assets, '/'), r"(^|/)vendor$" => s"\1aov")
+    endswith(base, r"(^|/)aov") || throw(ArgumentError("vega_base: an `assets` address ends in `vendor`, " *
+        "as in \"assets/vendor\"; got $(repr(assets)). For another one, pass `base` to `vega_head`."))
+    String(base)
+end
 
 # Bare to_html pages need individual functions, without the runtime or a
 # second asset request. The delimiters surround complete, self-contained

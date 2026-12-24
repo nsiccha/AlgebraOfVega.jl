@@ -199,8 +199,8 @@ const _PLOT_TEXT_LOCALES = (
     plot_texts(locale::Symbol=:en; texts...) -> PlotTexts
 
 The [`PlotTexts`](@ref) for `locale` (`:en` or `:de`), with any of its texts
-replaced by keyword.
-
+replaced by keyword. A figure needs them only to reword a text, or to speak another
+language than its page: with no `texts`, HTMXObjects' `__lang__` decides.
 
 An unknown locale or text name, or a placeholder the text does not take
 (`"{fromat}"`), throws an `ArgumentError`.
@@ -229,6 +229,17 @@ function _check_placeholders(what, text, allowed)
 end
 
 const _EN_PLOT_TEXTS = plot_texts(:en)
+
+# The words written where none are given: in the language of the page being
+# answered, which the HTMXObjects extension reads (`nothing` outside a page).
+# English for a language without words here.
+const _PAGE_LANG = Ref{Any}(Returns(nothing))
+_page_texts() = _page_texts(_PAGE_LANG[]())
+_page_texts(::Nothing) = _EN_PLOT_TEXTS
+function _page_texts(lang::AbstractString)
+    locale = Symbol(lowercase(first(split(lang, '-'))))
+    haskey(_PLOT_TEXT_LOCALES, locale) ? plot_texts(locale) : _EN_PLOT_TEXTS
+end
 
 # A text with its placeholders filled in. The runtime's `AoV._text` fills the
 # same templates the same way.

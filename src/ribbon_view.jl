@@ -131,8 +131,8 @@ function _ribbon_intervals_spec(v, src)
     VegaSpec(drawable, _summand_config(v), encs, _spec_layer_transforms(v), _spec_layer_options(v))
 end
 
-_interval_view_analysis(a::LineRibbonAnalysis) = PointIntervalAnalysis(a.probs, :median, a.detail_fields, :vertical)
-_interval_view_analysis(a::PrecomputedRibbonAnalysis) = PrecomputedIntervalAnalysis(a.bands, a.detail_fields, :vertical, a.probs, a.point)
+_interval_view_analysis(a::LineRibbonAnalysis) = PointIntervalAnalysis(a.probs, :median, a.detail_fields, :vertical, IntervalLook())
+_interval_view_analysis(a::PrecomputedRibbonAnalysis) = PrecomputedIntervalAnalysis(a.bands, a.detail_fields, :vertical, a.probs, a.point, IntervalLook())
 
 # `_lower_vegaspec(v)` with, for a figure that has a ribbon interval view, the
 # interval lowering pending in `_aov.ribbonView` (see the top of this file).
@@ -220,7 +220,6 @@ end
 const _AOV_MARK_COLOR = "aov-mark-color"
 const _VL_MARK_COLOR = "#4c78a8"  # Vega-Lite's default `config.mark.color`
 function _one_colour_intervals!(alt::Dict, src)
-    styled = Ref(false)
     _each_encoded(alt) do d, _
         enc = d["encoding"]
         (_is_interval_x(get(enc, "x", nothing), src) && haskey(enc, "xOffset")) || return
@@ -230,14 +229,8 @@ function _one_colour_intervals!(alt::Dict, src)
         (isnothing(m) || get(m, "type", nothing) != "rule" || haskey(m, "color") ||
             (haskey(m, "style") && _AOV_INK in _style_list(m["style"]))) && return
         d["mark"] = _mark_with_style(m, _AOV_MARK_COLOR)
-        styled[] = true
     end
-    if styled[]
-        cfg = get!(Dict{String,Any}, alt, "config")
-        mark = _as_dict(get(cfg, "mark", nothing))
-        color = isnothing(mark) ? _VL_MARK_COLOR : get(mark, "color", _VL_MARK_COLOR)
-        get!(Dict{String,Any}, get!(Dict{String,Any}, cfg, "style"), _AOV_MARK_COLOR)["color"] = color
-    end
+    _apply_mark_color_default!(alt)
     alt
 end
 

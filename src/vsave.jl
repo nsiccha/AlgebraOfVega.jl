@@ -18,7 +18,7 @@ const _VSAVE_SUBCOMMANDS = Dict(".pdf" => "vg2pdf", ".svg" => "vg2svg", ".png" =
 const _VSAVE_URL_FORMATS = Dict(".csv" => "csv", ".tsv" => "tsv", ".topojson" => "topojson")
 
 """
-    vsave(spec, path; locale=nothing, scale=nothing, ppi=nothing, auto_remap=nothing) -> path
+    vsave(spec, path; locale=nothing, scale=nothing, ppi=nothing, config=nothing, auto_remap=nothing) -> path
     vsave(spec, scales(...), path; kwargs...) -> path
 
 Save the Vega-rendered figure to PDF, SVG, or PNG and return `path`.
@@ -30,6 +30,12 @@ Supports AoV geographic and interval analyses.
 `scale` and `ppi` control PNG resolution; PDF and SVG accept neither. Pass `locale`
 for number/date formatting, and the original `auto_remap` options when exporting
 a channel-picker figure. This function does not require a Makie backend.
+
+`config` is the look around the figure, such as a page's theme: a Vega-Lite
+[config](https://vega.github.io/vega-lite/docs/config.html) as a `Dict` or named
+tuple, `config=(; background="#181c25", axis=(; labelColor="white"))`. What the figure
+sets itself wins, also the sizes AoV writes into it. To override those,
+use `spec * config(config=…)`.
 """
 function vsave(spec, path::AbstractString; auto_remap::Union{Nothing,NamedTuple}=nothing, kwargs...)
     cmd = _vsave_command(path; kwargs...)
@@ -44,7 +50,8 @@ end
 
 # The vl-convert invocations for `path`, checked before the figure is lowered:
 # `compile` writes the Vega spec, `render` draws the patched one into the file.
-function _vsave_command(path::AbstractString; locale=nothing, scale=nothing, ppi=nothing)
+function _vsave_command(path::AbstractString; locale=nothing, scale=nothing, ppi=nothing,
+                        config::Union{Nothing,AbstractDict,NamedTuple}=nothing)
     ext = lowercase(last(splitext(path)))
     sub = get(_VSAVE_SUBCOMMANDS, ext, nothing)
     isnothing(sub) && throw(ArgumentError(
@@ -64,7 +71,7 @@ function _vsave_command(path::AbstractString; locale=nothing, scale=nothing, ppi
         name = _vsave_locale(locale)
         push!(opts, "--format-locale", name, "--time-format-locale", name)
     end
-    (; compile, render=`$exe $sub $opts`)
+    (; compile, render=`$exe $sub $opts`, config)
 end
 
 _vsave_locale(l::AbstractString) = String(l)
@@ -102,7 +109,13 @@ function _vsave_render(vl, path::AbstractString, cmd::NamedTuple)
         run_step(c, from, to) = (err = IOBuffer();
             success(pipeline(`$c --input $from --output $to`; stdout=devnull, stderr=err)) ||
                 error("vsave: vl-convert could not write \"$path\":\n" * String(take!(err))))
-        run_step(cmd.compile, input, vega)
+        compile = cmd.compile
+        if !isnothing(cmd.config)
+            look = joinpath(dir, "config.json")
+            write(look, _vl_json(cmd.config))
+            compile = `$compile --config $look`
+        end
+        run_step(compile, input, vega)
         # A fresh parse, so the patch writes only into rows of its own. The
         # runtime's order (`_withLiveRows`, vendor/aov-runtime.js).
         vg = _tick_rule_patch!(_singular_domain_patch!(JSON.parse(read(vega, String)), _y_air(vl)))

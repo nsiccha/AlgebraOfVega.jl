@@ -566,6 +566,15 @@ end
     density(; datalimits, npoints=200, kernel, bandwidth, direction)
 
 Kernel density estimate of the mapped variable (AlgebraOfGraphics' `density`).
+
+- `bandwidth`: the width of the kernel, a number. Left out, each renderer chooses its own.
+- `npoints`: how many points draw the curve.
+- `datalimits`: where the curve starts and ends, `(lowest, highest)`, or a function such as
+  `extrema` that is applied to each group's values. `vdraw` computes the latter in Julia,
+  so such a curve takes new rows through `update_spec` only.
+- `direction=:y` draws the curve over the y axis.
+- `kernel`: `sdraw` takes any that KernelDensity.jl does; `vdraw` draws the normal kernel and
+  refuses another.
 """
 density(; options...) = transformation(DensityAnalysis(; options...))
 

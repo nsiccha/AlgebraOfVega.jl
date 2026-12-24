@@ -15,6 +15,34 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.207
+
+- **Captions, menus and channel pickers speak the page's language.** On a page that declares
+  German (HTMXObjects' `__lang__ = "de"`), their words are German without `texts=plot_texts(:de)`.
+  Any other language, and a figure drawn outside a page, gets the English words. `texts=` still wins.
+- **`density()` takes its options in `vdraw`.** `bandwidth`, `npoints`, `datalimits` and
+  `direction` were ignored without a message, while `sdraw` used them. A curve with a function
+  as `datalimits` is computed in Julia and takes new rows through `update_spec` only. `vdraw`
+  refuses a `kernel` other than the normal one.
+- A `density()` in panels leaves out missing, `NaN` and infinite values. It stopped with an error.
+- **Short log axes have labels.** Where fewer than three of the values 1, 2 and 5 times a power of
+  ten lie on a log axis, it is labelled in even steps: 0.8, 1, 1.2 over 0.8–1.3 (it had the label 1
+  alone) and 2.5, 3, … 4.5 over 2.1–4.9 (it had none). Listed tick values stay as they are.
+- **The tooltip of a plot in an open dialog shows.** It lay behind a dialog opened with `showModal()`,
+  a popover or a full-screen element. A dialog closed from the keyboard takes its tooltip along.
+  A page that moved or raised `#vg-tooltip-element` itself can stop doing so.
+- **`vegafiles()` and `vega_base(assets)`.** An HTMXObjects app serves AoV's browser files at
+  `assets/aov`, cached for a year, with `vegafiles()`. `vega_base(assets)` gives their address
+  beside HTMXObjects' own files, for `vega_head(; source=:vendor, base, runtime=:linked)`.
+- **`pointinterval(continuous=true)`** draws each interval at its own number or date, on an axis
+  that takes a log scale, zooms, and is shared with a line or points over the same column. Without
+  it, categories stay evenly spaced, numbers and dates too. Colours at one position lie over each
+  other there; `dodge_x` and `dodge_y` are refused.
+- **`pointinterval(linewidth=(1.5, 4))`** sets the width of the interval lines in px, widest
+  interval first; one number sets all.
+- **`vsave(…; config=…)`** draws the file in a given look, a Vega-Lite config such as a page's
+  theme. What the figure sets itself wins.
+
 ## 0.2.206
 
 - **The band of `smooth()` lies around its line in `vdraw`.** The band was an estimate of its

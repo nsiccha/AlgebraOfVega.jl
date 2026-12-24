@@ -21,7 +21,7 @@ end
 
 # What an interval analysis reads from its layer: the table, the mapped
 # selectors (`_mapped`) and the axes its orientation puts them on.
-function _extract_interval_fields(layer, orientation::Symbol=:horizontal; default_value="value")
+function _extract_interval_fields(layer, orientation::Symbol=:horizontal; default_value="value", continuous::Bool=false)
     table = extract_data(layer)
     if orientation === :horizontal
         value, group = _mapped(layer, 1, default_value), _mapped(layer, :y)
@@ -35,8 +35,33 @@ function _extract_interval_fields(layer, orientation::Symbol=:horizontal; defaul
     end
     _check_interval_value_column(table, value.field, orientation)
     facet, facet_fields = _extract_facet_info(layer)
-    (; table, value, group, color=_mapped(layer, :color), marker=_mapped(layer, :marker),
-       dodge=_mapped(layer, orientation === :vertical ? :dodge_x : :dodge_y), facet, facet_fields, axes)
+    dodge = orientation === :vertical ? :dodge_x : :dodge_y
+    group_type = continuous ? _continuous_interval_type(table, orientation === :vertical ? first(layer.positional) :
+        get(layer.named, :y, nothing), haskey(layer.named, dodge) ? dodge : nothing) : "nominal"
+    (; table, value, group, group_type, color=_mapped(layer, :color), marker=_mapped(layer, :marker),
+       dodge=_mapped(layer, dodge), facet, facet_fields, axes)
+end
+
+# The type of the axis `pointinterval(continuous=true)` draws at the values of
+# `sel`, as a plain mark types it. Vega-Lite offsets marks on a category axis
+# only, so a dodge would be dropped.
+function _continuous_interval_type(table, sel, dodge)
+    wrong(what) = throw(ArgumentError("pointinterval(continuous=true) $what"))
+    isnothing(sel) && wrong("draws at the numbers or dates of `y=`, which this mapping lacks; with " *
+        "`orientation=:vertical` they are the first positional mapping.")
+    isnothing(dodge) || wrong("has no categories to dodge within: leave out `$dodge`, or `continuous`.")
+    field = selector_to_field(sel)
+    _infer_enc_type!(field, table)
+    type = get(field, "type", "nominal")
+    type in ("quantitative", "temporal") || wrong("needs numbers or dates on that axis; `$(_field_name(sel))` holds categories.")
+    type
+end
+
+# The axis an interval stands on: its category, or its number or date.
+_interval_group_enc(f) = f.group_type == "nominal" ? _nominal_enc(f.group) : begin
+    enc = Dict{String,Any}("field" => f.group.field, "type" => f.group_type)
+    f.group.label == f.group.field || (enc["title"] = f.group.label)
+    enc
 end
 
 # Keep generated offsets identifiable until scales and raw overrides have been
@@ -54,8 +79,9 @@ end
 # mark, since an encoding would beat a mark property.
 function _add_group_color_encoding!(enc, f, offset; show_axis_title=true, group_color::Bool=true)
     if !isnothing(f.group.field)
-        g_enc = _nominal_enc(f.group)
-        show_axis_title || (g_enc["axis"] = Dict{String,Any}("title" => nothing))
+        g_enc = _interval_group_enc(f)
+        # Category names say what the axis holds; numbers and dates need its title.
+        show_axis_title || f.group_type != "nominal" || (g_enc["axis"] = Dict{String,Any}("title" => nothing))
         enc[f.axes.group] = g_enc
     end
     if !isnothing(f.color.field)
@@ -83,8 +109,8 @@ function _interval_point_layer(f, offset; point_field::String, mark_opts...)
         f.axes.value => Dict{String,Any}("field" => point_field, "type" => "quantitative"),
     )
     if !isnothing(f.group.field)
-        pt_enc[f.axes.group] = _set_sort!(
-            Dict{String,Any}("field" => f.group.field, "type" => "nominal"), f.group.sort)
+        group = _interval_group_enc(f)
+        pt_enc[f.axes.group] = f.group_type == "nominal" ? delete!(group, "title") : group
     end
     _add_interval_offset!(pt_enc, f, offset)
     if !isnothing(f.marker.field)
@@ -161,7 +187,7 @@ function _interval_offset(rows, f)
     centred = _mapped(nothing)
     isnothing(f.group.field) && return centred
     isnothing(f.dodge.field) || return f.dodge
-    isnothing(f.color.field) && return centred
+    (isnothing(f.color.field) || f.group_type != "nominal") && return centred
 
     position_fields = [f.group.field, f.facet_fields...]
     colors_by_position = Dict{Tuple,Set{Any}}()
@@ -378,7 +404,7 @@ _apply_estimate_units!(spec) = spec
 # (`_estimate_tooltip`; `_push_estimate!` writes the text).
 function _interval_tooltips(f, point, width)
     tt = Dict{String,Any}[]
-    !isnothing(f.group.field) && push!(tt, _tooltip_entry(f.group.field, "nominal", f.group.label))
+    !isnothing(f.group.field) && push!(tt, _tooltip_entry(f.group.field, f.group_type, f.group.label))
     !isnothing(f.color.field) && f.color.field != f.group.field &&
         push!(tt, _tooltip_entry(f.color.field, "nominal", f.color.label))
     push!(tt, _estimate_tooltip(f.value.label, point, width))
@@ -386,15 +412,18 @@ end
 
 # --- Analysis → Vega-Lite spec ---
 
+_is_continuous(a::Union{PointIntervalAnalysis,PrecomputedIntervalAnalysis}) = a.look.continuous
+_is_continuous(::GradientIntervalAnalysis) = false
+
 function analysis_to_vl(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis}, layer::Layer; is_sublayer=false)
-    f = _extract_interval_fields(layer, a.orientation)
+    f = _extract_interval_fields(layer, a.orientation; continuous=_is_continuous(a))
     rows, _ = _interval_summary(a, f)
     _intervals_to_vl(a, layer, f, rows, Dict{String,Any}("values" => rows), _prob_bands(a.probs);
         estimate=(a.point, _estimate_width(a.probs)), is_sublayer)
 end
 
 function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublayer=false)
-    f = _extract_interval_fields(layer, a.orientation)
+    f = _extract_interval_fields(layer, a.orientation; continuous=_is_continuous(a))
     bands = _band_columns(a.bands)
     _check_band_columns(f.table, "pointinterval", bands, "point" => f.value.field)
     # The dataset is the table's own rows, written as a plain layer's
@@ -413,6 +442,9 @@ _interval_point_area(::Union{GradientIntervalAnalysis,DotIntervalAnalysis}) = 50
 function _intervals_to_vl(a, layer, f, rows, data, bands; estimate, is_sublayer, point_field="__point__")
     name = _tidybayes_name(a)
     fixed_mark = _interval_fixed_mark(layer, name, f.color.field; point_size=true)
+    # Positions on a continuous axis are no categories to tell apart by colour.
+    f.group_type == "nominal" || !isnothing(f.color.field) || !isempty(fixed_mark) ||
+        (fixed_mark = Dict{String,Any}("style" => _AOV_MARK_COLOR))
     layers = _interval_layers(f, _interval_offset(rows, f), bands, _interval_styles(a, length(bands)), fixed_mark;
         point_field, _interval_point_size(layer, name, _interval_point_area(a))...)
     _add_analysis_tooltips!(layers, _interval_tooltips(f, estimate...); estimate=(point_field, first(bands)...))
@@ -895,16 +927,39 @@ makes it correct everywhere else.
 """
 _unstack_area!(encoding::Dict{String,Any}) = (encoding["y"]["stack"] = nothing; encoding)
 
-_refuse_ridgeline_by_url(layer) =
+function _check_ridgeline(layer)
     _refuse_by_url(extract_data(layer), "density() with `y=` computes its curves in Julia")
+    _layer_handler(layer).direction === :y && throw(ArgumentError("vdraw: density(direction=:y) with `y=` " *
+        "is not supported: the browser stacks its curves over x. Leave `direction` out, or draw the figure with `sdraw`."))
+end
+
+# The options of a `density()` for the browser, checked: `bandwidth` and `limits`
+# are `nothing` when left out. `limits` is `(lo, hi)`, or a function that gives it
+# from one group's values.
+function _density_options(a::DensityAnalysis)
+    wrong(what) = throw(ArgumentError("vdraw: density() takes $what"))
+    a.kernel isa Automatic || a.kernel === GLM.Normal || throw(ArgumentError("vdraw: density(kernel=$(a.kernel)) " *
+        "is not supported: the browser draws a normal kernel. Leave `kernel` out, or draw the figure with `sdraw`."))
+    a.direction isa Automatic || a.direction in (:x, :y) || wrong("`direction=:x` or `:y`; got $(repr(a.direction)).")
+    a.npoints >= 2 || wrong("`npoints` ≥ 2; got $(a.npoints).")
+    bandwidth = a.bandwidth isa Automatic ? nothing : a.bandwidth
+    isnothing(bandwidth) || bandwidth isa Real && isfinite(bandwidth) && bandwidth > 0 ||
+        wrong("a positive number as `bandwidth`; got $(repr(bandwidth)).")
+    limits = a.datalimits isa Automatic ? nothing : a.datalimits isa Tuple{Tuple} ? only(a.datalimits) : a.datalimits
+    isnothing(limits) || limits isa Function || limits isa Tuple{Real,Real} && limits[1] < limits[2] ||
+        wrong("`datalimits=(lowest, highest)` or a function such as `extrema`; got $(repr(a.datalimits)).")
+    (; a.npoints, bandwidth, limits)
+end
 
 function density_to_vl(layer::Layer; is_sublayer=false)
     level = _ridgeline_level(layer)
     if !isnothing(level)
-        _refuse_ridgeline_by_url(layer)
+        _check_ridgeline(layer)
         return _ridgeline_panels!(density_to_vl(_ridgeline_layer(layer, level, :layout); is_sublayer), 60)
     end
     table = extract_data(layer)
+    analysis = _layer_handler(layer)
+    options = _density_options(analysis)
     x, color = _mapped(layer, 1, "value"), _mapped(layer, :color)
 
     # `col=`/`row=`/`layout=` — the same facet operator every other analysis uses.
@@ -937,9 +992,11 @@ function density_to_vl(layer::Layer; is_sublayer=false)
     )
     isnothing(color.field) || (encoding["color"] = _nominal_enc(color))
     _unstack_area!(encoding)
+    upright = analysis.direction === :y
+    upright && ((encoding["x"], encoding["y"]) = (encoding["y"], encoding["x"]))
 
     spec = Dict{String,Any}(
-        "mark" => Dict{String,Any}("type" => "area", "orient" => "vertical", "opacity" => opacity),
+        "mark" => Dict{String,Any}("type" => "area", "orient" => upright ? "horizontal" : "vertical", "opacity" => opacity),
         "encoding" => encoding,
     )
     # FACETED → preaggregate in Julia; UNFACETED → keep the VL transform.
@@ -953,14 +1010,21 @@ function density_to_vl(layer::Layer; is_sublayer=false)
     #
     # Unfaceted stays on the transform deliberately: one shared axis wants one
     # shared extent, and the curve keeps recomputing live under a brush
-    # selection or `update_data`, which precomputed rows cannot do.
-    if !isempty(facet) && !isnothing(table)
-        _refuse_by_url(table, "A faceted density() computes its curves in Julia")
-        spec["data"] = Dict{String,Any}("values" =>
-            compute_density_summary(table, x.field; group_fields=groupby))
+    # selection or `update_data`, which precomputed rows cannot do. A function
+    # as `datalimits` gives each group its own extent, so it takes rows too.
+    per_group = options.limits isa Function
+    if (!isempty(facet) || per_group) && !isnothing(table)
+        _refuse_by_url(table, per_group ? "density() with a function as `datalimits` computes its curves in Julia" :
+            "A faceted density() computes its curves in Julia")
+        spec["data"] = Dict{String,Any}("values" => compute_density_summary(table, x.field; group_fields=groupby,
+            options.npoints, options.bandwidth, limits=something(options.limits, extrema)))
     else
         density_transform = Dict{String,Any}("density" => x.field, "as" => ["val", "dens"])
         !isempty(groupby) && (density_transform["groupby"] = groupby)
+        isnothing(options.bandwidth) || (density_transform["bandwidth"] = options.bandwidth)
+        isnothing(options.limits) || (density_transform["extent"] = collect(options.limits))
+        # The default is Vega's own `maxsteps`; it draws one point more than `steps`.
+        options.npoints == 200 || (density_transform["steps"] = options.npoints - 1)
         spec["transform"] = [density_transform]
         !isnothing(table) && (spec["data"] = data_to_vl(table))
     end
@@ -1008,8 +1072,7 @@ are `nothing` for a fit without residual degrees of freedom, whose band is undef
 function compute_smooth_fit(xs::AbstractVector, ys::AbstractVector;
                             npoints=200, span=0.75, degree=2, interval=:confidence, level=0.95)
     npoints >= 2 || throw(ArgumentError("smooth() requires npoints ≥ 2"))
-    known(v) = !ismissing(v) && isfinite(v)
-    keep = [known(x) && known(y) for (x, y) in zip(xs, ys)]
+    keep = [_is_known(x) && _is_known(y) for (x, y) in zip(xs, ys)]
     x, y = Float64.(xs[keep]), Float64.(ys[keep])
     isempty(x) && return _Row[]
     model = Loess.loess(x, y; span, degree)
