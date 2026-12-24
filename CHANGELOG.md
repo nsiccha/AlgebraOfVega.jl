@@ -31,6 +31,9 @@ failing at run time with a `MethodError`.
 - **The tooltip of a plot in an open dialog shows.** It lay behind a dialog opened with `showModal()`,
   a popover or a full-screen element. A dialog closed from the keyboard takes its tooltip along.
   A page that moved or raised `#vg-tooltip-element` itself can stop doing so.
+- **`vegafiles()` and `vega_base(assets)`.** An HTMXObjects app serves AoV's browser files at
+  `assets/aov`, cached for a year, with `vegafiles()`. `vega_base(assets)` gives their address
+  beside HTMXObjects' own files, for `vega_head(; source=:vendor, base, runtime=:linked)`.
 
 ## 0.2.206
 

@@ -8,7 +8,7 @@ using HTMXObjects: CaptionSpec, render_caption, render_table,
 using HTMX: h
 import Tables
 import Statistics
-import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
+import AlgebraOfVega: with_plot_caption, draws_summary_table, vegafiles, _sanitize_id,
                       _summary_meta, _auto_remap_parts, to_node, to_html,
                       Layer, Layers, VegaSpec, VConcat, caption_share_button, _vl_json,
                       PlotTexts, _EN_PLOT_TEXTS, _page_texts, _plot_text, _runtime_texts_attrs,
@@ -25,6 +25,9 @@ import AlgebraOfVega: with_plot_caption, draws_summary_table, _sanitize_id,
 # Words left out speak the language of the page being answered. An HTMXObjects
 # without `page_lang` leaves them English.
 __init__() = isdefined(HTMXObjects, :page_lang) && (AlgebraOfVega._PAGE_LANG[] = HTMXObjects.page_lang)
+
+vegafiles(mountdir::AbstractString="assets/aov"; headers::Vector=["Cache-Control" => "public, max-age=31536000, immutable"]) =
+    HTMXObjects.staticfiles(vega_vendor_dir(), mountdir; headers)
 
 # A layer drawn from `bound(p; columns)`: the rows a `semantic_app` page
 # computes in the browser (src/bound_columns.jl). The plot's area is the
