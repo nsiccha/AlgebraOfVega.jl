@@ -158,8 +158,12 @@ _norm_string_list(v) = [string(v)]
 _to_string_vec(v::AbstractVector) = string.(v)
 _to_string_vec(v) = [string(v)]
 
-_dim_pair(d::Pair) = string(first(d)) => string(last(d))
-_dim_pair(d) = string(d) => string(d)
+# A picker dimension as `field => label`. One given by its name alone takes the
+# label `labels` has for it (the figure's mapping, `_mapping_labels`), else its
+# name made readable: `dose_group` reads "Dose Group".
+_dim_pair(d::Pair, labels) = string(first(d)) => string(last(d))
+_dim_pair(d, labels) = string(d) => _dim_label(labels, string(d))
+_dim_label(labels, f) = get(() -> join(uppercasefirst.(split(f, "_")), " "), labels, f)
 
 _dim_first(d::Pair) = string(first(d))
 _dim_first(d) = string(d)
@@ -1224,9 +1228,12 @@ function update_spec(id, spec; auto_remap::Union{Nothing,NamedTuple}=nothing,
 end
 
 """
-    resolve_channels(dimensions; color_default, row_default, column_default, detail_default, pinned, fixed, channels)
+    resolve_channels(dimensions; color_default, row_default, column_default, detail_default, pinned, fixed, channels, labels)
 
 Resolve named dimensions into color, row, column, and detail assignments.
+A dimension is a `field => label` pair or a field name alone. A name alone, and
+a `fixed` field not among the dimensions, takes its label from `labels` (field
+name to label), else reads as its name does: `dose_group` as "Dose Group".
 Defaults suggest assignments; `fixed` pins selected channels; `pinned` collects
 unassigned dimensions. `channels` selects the available channels. Returns the
 resolved assignment used by remapping controls.
@@ -1238,7 +1245,8 @@ function resolve_channels(dimensions;
     channels=[:color, :row, :column, :detail],
     pinned::Symbol=:color,
     fixed=Dict{Symbol,Any}(),
-    extra_assigned::AbstractVector=String[])
+    extra_assigned::AbstractVector=String[],
+    labels=Dict{String,String}())
 
     color_default = _norm_string_list(color_default)
     row_default = _norm_string_list(row_default)
@@ -1259,7 +1267,7 @@ function resolve_channels(dimensions;
                      "x" => x_default, "y" => y_default)
     extra_assigned_norm = String[string(f) for f in extra_assigned]
 
-    dims = [_dim_pair(d) for d in dimensions]
+    dims = [_dim_pair(d, labels) for d in dimensions]
 
     # Normalize fixed
     fixed_norm = Dict{String,Vector{String}}()
@@ -1272,7 +1280,7 @@ function resolve_channels(dimensions;
     for fs in values(fixed_norm)
         for f in fs
             if !(f in dim_fields)
-                push!(dims, f => join(uppercasefirst.(split(f, "_")), " "))
+                push!(dims, _dim_pair(f, labels))
                 push!(dim_fields, f)
             end
         end
@@ -1283,7 +1291,7 @@ function resolve_channels(dimensions;
 
     # Label lookup
     dim_label_map = Dict(first(d) => last(d) for d in dims)
-    _pretty(f) = get(dim_label_map, f, join(uppercasefirst.(split(f, "_")), " "))
+    _pretty(f) = get(() -> _dim_label(labels, f), dim_label_map, f)
 
     # Pinned channel absorbs all unassigned dims
     pinned_str = string(pinned)

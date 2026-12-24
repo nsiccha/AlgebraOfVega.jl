@@ -3,7 +3,7 @@
 
 The words AoV's own plot chrome shows: the caption's "More" toggle, the
 caption row's download menu and buttons and its Share button, the "Show data" preview and its
-summary table, the channel picker's labels, a frame player's play/pause button
+summary table, the channel picker's labels and help line, a frame player's play/pause button
 (`config(frame=…)`), a coloured ribbon's "Ribbons | Intervals" switch
 (`lineribbon(...; intervals=…)`), the accessible name of a plot or data table
 that scrolls in its frame, the pager of a data table longer than 1,000 rows, a zoomed map's reset button, the line under a `signals=`-wired plot on a page with no server, and standalone HTML exports. Build one with [`plot_texts`](@ref) and
@@ -18,6 +18,7 @@ A text in braces is a placeholder AoV fills in: `image` takes `{format}`
 and `overlap_auto` takes `{score}` and `{threshold}` (`10%`). A long data table's pager: `table_rows` takes `{from}`,
 `{to}` and `{total}`, `table_page` takes `{page}`, `table_sorts_all` takes
 `{total}`, and `table_csv` takes `{csv}` (the figure's CSV button's words).
+`picker_hint` takes `{ungrouped}` and `{pooled}`, the names of those two lists.
 """
 struct PlotTexts
     more::String            # the caption's toggle that opens its long text
@@ -47,6 +48,7 @@ struct PlotTexts
     column::String
     ungrouped::String
     pooled::String
+    picker_hint::String     # the help line above the channel picker; empty for none
     x::String
     y::String
     play::String            # frame player (`config(frame=…)`): the play button's name
@@ -77,7 +79,8 @@ end
 const _PLOT_TEXT_PLACEHOLDERS = (image = (:format,), interval = (:point, :width),
     lower = (:width,), upper = (:width,),
     overlap = (:score,), overlap_auto = (:score, :threshold), table_rows = (:from, :to, :total),
-    table_page = (:page,), table_sorts_all = (:total,), table_csv = (:csv,))
+    table_page = (:page,), table_sorts_all = (:total,), table_csv = (:csv,),
+    picker_hint = (:ungrouped, :pooled))
 
 const _PLOT_TEXT_LOCALES = (
     en = (
@@ -108,6 +111,7 @@ const _PLOT_TEXT_LOCALES = (
         column = "Column",
         ungrouped = "Ungrouped",
         pooled = "Pooled",
+        picker_hint = "Choose what the colors, rows and columns stand for. Ctrl- or ⌘-click picks several entries in one list, which are then combined. An entry picked in no list goes to the list with the filled circle. “{ungrouped}” keeps an entry's groups apart without coloring them; “{pooled}” draws them together as one.",
         x = "X",
         y = "Y",
         play = "Play",
@@ -162,6 +166,7 @@ const _PLOT_TEXT_LOCALES = (
         column = "Spalte",
         ungrouped = "Ungruppiert",
         pooled = "Zusammengefasst",
+        picker_hint = "Auswählen, wofür Farben, Zeilen und Spalten stehen. Strg- oder ⌘-Klick wählt mehrere Einträge einer Liste; sie werden dann kombiniert. Ein Eintrag, der in keiner Liste gewählt ist, kommt in die Liste mit dem gefüllten Kreis. „{ungrouped}“ hält die Gruppen eines Eintrags getrennt, ohne sie einzufärben; „{pooled}“ zeichnet sie gemeinsam als eine.",
         x = "X",
         y = "Y",
         play = "Abspielen",
