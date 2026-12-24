@@ -3195,8 +3195,15 @@ window.AoV = window.AoV || {
     // Update the actual link, including for copy and open-in-new-tab. Match
     // the resolved local page, retaining the author's relative path, other
     // query fields and fragment. Disposal removes this plot's keys only.
+    // A link to a place in the open page (#x, or A.html#x on A.html) keeps the
+    // address the page has: with any other query, a click would load it again.
     _writeSharedLinks: function(share, values) {
         var self = this, pages = new Set();
+        function ownQuery(search) {
+            return new URLSearchParams(Array.from(new URLSearchParams(search)).filter(function(field) {
+                return !field[0].startsWith('aov.');
+            })).toString();
+        }
         share.links.forEach(function(path) {
             var page = new URL(path, document.baseURI);
             if (page.protocol === location.protocol && page.host === location.host &&
@@ -3205,14 +3212,18 @@ window.AoV = window.AoV || {
         if (!pages.size) return;
         document.querySelectorAll('a[href]:not([download])').forEach(function(a) {
             if (a.protocol !== location.protocol || a.host !== location.host || !pages.has(a.pathname)) return;
-            var url = new URL(a.href);
-            share.names.forEach(function(name) {
+            var url = new URL(a.href), href = a.getAttribute('href'), at = href.indexOf('#');
+            // url.hash is empty for "#", the link to the top of the page.
+            var fragment = at < 0 ? '' : href.slice(at);
+            if (fragment && a.pathname === location.pathname && ownQuery(url.search) === ownQuery(location.search)) {
+                if (url.search === location.search) return;
+                url.search = location.search;
+            } else share.names.forEach(function(name) {
                 var key = self._sharedKey(share, name);
                 if (values) url.searchParams.set(key, JSON.stringify(values[name]));
                 else url.searchParams.delete(key);
             });
-            var path = a.getAttribute('href').split(/[?#]/)[0];
-            a.setAttribute('href', path + url.search + url.hash);
+            a.setAttribute('href', href.split(/[?#]/)[0] + url.search + fragment);
         });
     },
     _shareBoundInputs: function(id, cur) {
