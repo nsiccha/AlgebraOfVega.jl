@@ -82,6 +82,8 @@ requires AlgebraOfVega 0.2.204 or later.
 
 An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A scale's `label` titles it instead: `scales(Y=(label="Draws",))` names the count axis of a `histogram()` or `frequency()`, which no mapping labels, and replaces the mapping's label on a mapped axis. The axis attributes `config(axis=(ylabel="Draws",))` and `xlabel=` do the same and win over a scale's `label`, as in AlgebraOfGraphics. An empty label hides the title. A generated tooltip names the column by the same title. This requires AlgebraOfVega 0.2.159 or later.
 
+An axis without any label shows the name of its column. The category axis of `pointinterval()`, `gradient_interval()` and `dotinterval()` is the exception: without a label it has no title, since category names usually say what they are. Give it a label when they do not, for example when the categories are numbers: `mapping(:dose => "Dose (mg)", :response)`. Before AlgebraOfVega 0.2.209 that axis had no title even with a label.
+
 ## Legend titles
 
 For a plot with `color=:group`, use `scales(Color=(label="Cohort",))` to title

@@ -58,7 +58,7 @@ function _ribbon_view_source(v)
                         color=get(row, color_field, nothing), x=Float64(x),
                         lo=Float64(min(l, h)), hi=Float64(max(l, h))))
     end
-    (; index, analysis=a, x_field, x_title=_field_label(layer.positional[1]), color_field, lo, hi, cells,
+    (; index, analysis=a, x_field, color_field, lo, hi, cells,
        facet_fields=Tuple(facet_fields), slots)
 end
 
@@ -355,6 +355,7 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
     span = _RIBBON_DODGE_SPAN * gap
     expr = _ribbon_dodge_expr(src.x_field, by, domain, span, kind)
     xscale = _dodged_x_scale(scale, alt, src, kind, span)
+    title = _interval_x_title(alt, src)
     _each_encoded(alt) do d, _
         enc = d["encoding"]
         e = _as_dict(get(enc, "x", nothing))
@@ -362,13 +363,9 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
         dodged = haskey(enc, "xOffset")
         delete!(enc, "xOffset")
         x = Dict{String,Any}("field" => dodged ? _RIBBON_DODGE_FIELD : _vl_field(src.x_field),
-            "type" => "quantitative", "title" => src.x_title)
+            "type" => "quantitative", "title" => title)
         ax = _as_dict(get(e, "axis", nothing))
-        if !isnothing(ax)
-            ax = copy(ax)
-            haskey(ax, "title") && isnothing(ax["title"]) && delete!(ax, "title")
-            isempty(ax) || (x["axis"] = ax)
-        end
+        isnothing(ax) || (x["axis"] = copy(ax))
         x["scale"] = deepcopy(xscale)
         enc["x"] = x
         dodged || return
@@ -427,6 +424,19 @@ end
 # x field, nominal (the lowering makes every layer on that field share it).
 _is_interval_x(e, src) = (e = _as_dict(e); !isnothing(e) &&
     get(e, "field", nothing) == _vl_field(src.x_field) && get(e, "type", nothing) == "nominal")
+
+# The title the figure gives the x of the interval layers (the mapping's label, a
+# scale's, `config(axis=(; xlabel))`, …); without one the ribbon's x shows its
+# column's name, which the interval lowering leaves out on its category axis.
+function _interval_x_title(alt::Dict, src)
+    title = Ref{Any}(nothing)
+    _each_encoded(alt) do d, _
+        e = get(d["encoding"], "x", nothing)
+        isnothing(title[]) && haskey(d["encoding"], "xOffset") && _is_interval_x(e, src) || return
+        title[] = get(e, "title", nothing)
+    end
+    something(title[], src.x_field)
+end
 
 # The ribbon drawing's x scale (`scales(X=…)`, a raw `config(encoding=…)`, the
 # no-zero default): the first `scale` on an x encoding of the ribbon's x field.
@@ -489,9 +499,8 @@ end
 
 # Put every x of the interval view on the ribbon's slots: nominal, the slots as
 # its domain in ascending order (a log or other continuous scale, from
-# `scales(X=…)` or a raw `config(encoding=…)`, does not apply to slots), and the
-# ribbon's x title, which the interval lowering hides on its category axis, and
-# level labels. A
+# `scales(X=…)` or a raw `config(encoding=…)`, does not apply to slots), the
+# ribbon's x title (`_interval_x_title`) and level labels. A
 # zoom bound to the x scale is dropped: a nominal axis does not zoom. Returns
 # false, changing nothing, when some x value is not a slot.
 function _slot_x_axis!(alt::Dict, src)
@@ -501,6 +510,7 @@ function _slot_x_axis!(alt::Dict, src)
         ok[] &= _x_on_slots(d, chain, slotset)
     end
     ok[] || return false
+    title = _interval_x_title(alt, src)
     _each_encoded(alt) do d, _
         e = _as_dict(get(d["encoding"], "x", nothing))
         (isnothing(e) || isnothing(get(e, "field", nothing))) && return
@@ -513,9 +523,8 @@ function _slot_x_axis!(alt::Dict, src)
             # figure gives its x axes (`config(axis=(; xticklabelrotation))`,
             # or `axisX`/`axis` in `config(config=…)`) reaches them instead.
             ax = get!(Dict{String,Any}, e, "axis")
-            haskey(ax, "title") && isnothing(ax["title"]) && delete!(ax, "title")
             haskey(ax, "labelAngle") || _x_label_angle_configured(alt) || (ax["labelAngle"] = 0)
-            src.x_title == src.x_field ? delete!(e, "title") : (e["title"] = src.x_title)
+            e["title"] = title
         end
     end
     _drop_x_scale_binding!(alt)

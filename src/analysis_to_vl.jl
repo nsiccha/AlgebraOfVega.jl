@@ -57,10 +57,21 @@ function _continuous_interval_type(table, sel, dodge)
     type
 end
 
-# The axis an interval stands on: its category, or its number or date.
-_interval_group_enc(f) = f.group_type == "nominal" ? _nominal_enc(f.group) : begin
-    enc = Dict{String,Any}("field" => f.group.field, "type" => f.group_type)
-    f.group.label == f.group.field || (enc["title"] = f.group.label)
+# The axis an interval stands on: its category, or its number or date, titled by
+# the mapping's label. Without one, numbers and dates show their column's name,
+# as on a plain mark, and category names say themselves what the axis holds. That
+# default is the encoding's own `title: null`, which every title a figure sets
+# later replaces (`_apply_axis_title!`, a raw `config(encoding=…)`); Vega-Lite
+# puts an `axis.title: null` before them all. All interval layers take this
+# encoding, since Vega-Lite joins the differing titles of one axis.
+function _interval_group_enc(f)
+    enc = _nominal_enc(f.group)
+    if f.group_type == "nominal"
+        get!(enc, "title", nothing)
+    else
+        enc["type"] = f.group_type
+        delete!(enc, "sort")   # numbers and dates stand in their own order
+    end
     enc
 end
 
@@ -77,13 +88,8 @@ end
 # Without a colour mapping each group is coloured by its group field (legend
 # hidden); `group_color=false` (a fixed analysis colour) leaves the colour to the
 # mark, since an encoding would beat a mark property.
-function _add_group_color_encoding!(enc, f, offset; show_axis_title=true, group_color::Bool=true)
-    if !isnothing(f.group.field)
-        g_enc = _interval_group_enc(f)
-        # Category names say what the axis holds; numbers and dates need its title.
-        show_axis_title || f.group_type != "nominal" || (g_enc["axis"] = Dict{String,Any}("title" => nothing))
-        enc[f.axes.group] = g_enc
-    end
+function _add_group_color_encoding!(enc, f, offset; group_color::Bool=true)
+    isnothing(f.group.field) || (enc[f.axes.group] = _interval_group_enc(f))
     if !isnothing(f.color.field)
         enc["color"] = _nominal_enc(f.color)
     elseif group_color && !isnothing(f.group.field)
@@ -108,10 +114,7 @@ function _interval_point_layer(f, offset; point_field::String, mark_opts...)
     pt_enc = Dict{String,Any}(
         f.axes.value => Dict{String,Any}("field" => point_field, "type" => "quantitative"),
     )
-    if !isnothing(f.group.field)
-        group = _interval_group_enc(f)
-        pt_enc[f.axes.group] = f.group_type == "nominal" ? delete!(group, "title") : group
-    end
+    isnothing(f.group.field) || (pt_enc[f.axes.group] = _interval_group_enc(f))
     _add_interval_offset!(pt_enc, f, offset)
     if !isnothing(f.marker.field)
         pt_enc["shape"] = _set_sort!(Dict{String,Any}(
@@ -142,7 +145,7 @@ function _interval_layers(f, offset, bands, styles, fixed_mark; titled::Bool=tru
         titled && (value["title"] = f.value.label)
         enc = Dict{String,Any}(f.axes.value => value, f.axes.value2 => Dict{String,Any}("field" => hi))
         _apply_opacity!(enc, style.opacity)
-        _add_group_color_encoding!(enc, f, offset; show_axis_title=!titled, group_color=isempty(fixed_mark))
+        _add_group_color_encoding!(enc, f, offset; group_color=isempty(fixed_mark))
         push!(layers, Dict{String,Any}(
             "mark" => merge(Dict{String,Any}("type" => "rule", "strokeWidth" => style.stroke_width), rule_mark),
             "encoding" => enc, _AOV_INTERVAL => true,
@@ -864,7 +867,7 @@ function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)
                                          "bin" => Dict{String,Any}("maxbins" => 40)),
         "size" => Dict{String,Any}("aggregate" => "count", "legend" => nothing),
     )
-    _add_group_color_encoding!(dot_enc, f, offset; show_axis_title=false, group_color=isempty(fixed_mark))
+    _add_group_color_encoding!(dot_enc, f, offset; group_color=isempty(fixed_mark))
 
     bands = _prob_bands(a.probs)
     interval_layers = _interval_layers(f, offset, bands, _interval_styles(a, length(bands)), fixed_mark;

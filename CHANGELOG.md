@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.209
+
+- **The category axis of an interval chart takes its title.** `pointinterval`, `gradient_interval`
+  and `dotinterval` drew that axis without a title, whatever the figure said. Now it shows the
+  mapping's label (`mapping(:dose => "Dose (mg)", :v)`), a scale's `label`,
+  `config(axis=(; xlabel, ylabel))`, `config(facet=(; xlabels, ylabels))` or a raw
+  `config(encoding=…)` title, as on every other plot. **A figure whose mapping labels its
+  categories gets an axis title it did not have**; `y=:parameter => ""` hides it. Categories
+  without a label stay untitled, until a reader picks another column for that axis.
+- The point-interval drawing of `ribbon` and `lineribbon` titles its x axis as the ribbon does. It
+  took the mapping's label and dropped a title from `scales`, `config(axis=…)` or
+  `config(encoding=…)`.
+
 ## 0.2.208
 
 - **The band of `linear()` follows its line in the channel picker.** A pick that groups the points
