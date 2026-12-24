@@ -25,6 +25,8 @@ failing at run time with a `MethodError`.
   without any known value has no curve and no legend entry.
 - **Picking another X column for an ECDF draws that column's curve.** The channel picker kept the
   order and the shares of the column before.
+- **The y axis of an ECDF in panels spans the curves again.** From 0.2.216 on it was fitted to the
+  figure's other layers alone: beside points of one height all curves were flat.
 
 ## 0.2.216
 

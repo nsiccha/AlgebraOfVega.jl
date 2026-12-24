@@ -27,10 +27,12 @@ using TestItemRunner
                 (9.0, "c", "solid", 1), (9.0, "c", "solid", 1),
             ])]
             # Values that are not known: some of a group's, and all of one's.
+            # The points of the scatter drawn from them have one height, so in
+            # panels the y axis spans the curves only if its domain reads them.
             unknown = [(; id=i, x=x, c=c, s=s, d=d) for (i, (x, c, s, d)) in enumerate([
                 (missing, "a", "solid", 1), (1.0, "a", "solid", 1), (2.0, "a", "solid", 1),
-                (3.0, "b", "dashed", 2), (NaN, "b", "dashed", 2), (Inf, "b", "dashed", 2),
-                (-Inf, "b", "dashed", 2), (4.0, "b", "dashed", 2), (4.0, "b", "dashed", 2),
+                (3.0, "b", "dashed", 1), (NaN, "b", "dashed", 1), (Inf, "b", "dashed", 1),
+                (-Inf, "b", "dashed", 1), (4.0, "b", "dashed", 1), (4.0, "b", "dashed", 1),
                 (missing, "c", "solid", 2), (NaN, "c", "solid", 2),
             ])]
             for input in (rows, reverse(rows), unknown, reverse(unknown))
