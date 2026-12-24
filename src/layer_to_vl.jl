@@ -1165,7 +1165,7 @@ end
 
 function _ridgeline_to_vl(layers::Layers, level; layer_encodings::AbstractVector,
         layer_transforms::AbstractVector, layer_options::AbstractVector)
-    foreach(l -> isnothing(_ridgeline_level(l)) || _refuse_ridgeline_by_url(l), layers.layers)
+    foreach(l -> isnothing(_ridgeline_level(l)) || _check_ridgeline(l), layers.layers)
     panels = Layer[_ridgeline_layer(l, level, :layout) for l in layers.layers]
     rain = any(l -> !is_pregrouped(l) && isnothing(_layer_handler(l)), panels)
     if rain

@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.207
+
+- **`density()` takes its options in `vdraw`.** `bandwidth`, `npoints`, `datalimits` and
+  `direction` were ignored without a message, while `sdraw` used them. A curve with a function
+  as `datalimits` is computed in Julia and takes new rows through `update_spec` only. `vdraw`
+  refuses a `kernel` other than the normal one.
+- A `density()` in panels leaves out missing, `NaN` and infinite values. It stopped with an error.
+
 ## 0.2.206
 
 - **The band of `smooth()` lies around its line in `vdraw`.** The band was an estimate of its

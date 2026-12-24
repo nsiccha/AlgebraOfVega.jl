@@ -717,8 +717,11 @@ function _kde_bandwidth(sorted::AbstractVector{<:Real})
     1.06 * min(std(sorted), iqr / 1.34) * n^(-0.2)
 end
 
+# A value a fit can use.
+_is_known(v) = !ismissing(v) && isfinite(v)
+
 """
-    compute_density_summary(table, x_field; group_fields=String[], npoints=200)
+    compute_density_summary(table, x_field; group_fields=String[], npoints=200, bandwidth=nothing, limits=extrema)
 
 Per-group Gaussian KDE evaluated on a **per-group** grid, emitted as plain rows
 `{<each group field>, "val", "dens"}`, in that order — the `compute_ribbon_summary` pattern
@@ -736,14 +739,17 @@ group its own `[min, max]` and a full `npoints` grid inside it.
 AlgebraOfGraphics' `DensityAnalysis` default and Vega's `maxsteps`. The extent is
 the group's observed `[min, max]` — again the same convention as the transform's
 default, just applied per group, so a KDE's tails stay truncated at the data
-limits exactly as before.
+limits exactly as before. `limits` sets another one: `(lo, hi)`, or a function of a
+group's sorted values that returns it. `bandwidth=nothing` is `_kde_bandwidth`. A
+`missing`, `NaN` or infinite value is left out, as Vega does.
 
 A degenerate group (a single row, or every value identical) has no bandwidth and
 contributes no rows; its panel renders empty and a warning names how many groups
 were dropped. Cost is `O(npoints × nrows)` exponentials in total — the Gaussian
 sum is not truncated, so the curve matches vega-statistics to floating point.
 """
-function compute_density_summary(table, x_field::String; group_fields::Vector{String}=String[], npoints::Int=200)
+function compute_density_summary(table, x_field::String; group_fields::Vector{String}=String[], npoints::Int=200,
+                                 bandwidth=nothing, limits=extrema)
     npoints >= 2 || throw(ArgumentError("compute_density_summary: npoints must be >= 2, got $npoints"))
     vals = Tables.getcolumn(table, Symbol(x_field))
     idx_groups = _group_indices(_key_columns(table; fields=group_fields), length(vals))
@@ -753,15 +759,15 @@ function compute_density_summary(table, x_field::String; group_fields::Vector{St
     buf = Float64[]
     degenerate = Any[]
     for (key, idxs) in idx_groups
-        n = length(idxs)
-        n == 0 && continue
-        resize!(buf, n)
-        @inbounds for k in 1:n
-            buf[k] = float(vals[idxs[k]])
+        empty!(buf)
+        for i in idxs
+            _is_known(vals[i]) && push!(buf, vals[i])
         end
+        n = length(buf)
+        n == 0 && continue
         sort!(buf)
-        lo, hi = first(buf), last(buf)
-        h = _kde_bandwidth(buf)
+        lo, hi = limits isa Tuple ? limits : limits(buf)
+        h = something(bandwidth, _kde_bandwidth(buf))
         if !isfinite(h) || h <= 0 || !(hi > lo)
             push!(degenerate, key)
             continue
