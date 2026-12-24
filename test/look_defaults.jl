@@ -48,9 +48,11 @@ using TestItemRunner
     rib = data((; n=repeat([25.0, 50, 100], 2), g=repeat(["a", "b"], inner=3), m=[1.0, 2, 3, 1.5, 2.5, 3.5])) *
         mapping(:n, :m; color=:g) * lineribbon(bands=[:m => :m]) * config(scales=scales(X=(; scale=log10)))
     rvl = to_vegalite(rib)
-    for drawing in (rvl, rvl["_aov"]["ribbonView"]["alt"])
+    # The ribbon's axis is rounded out to 10–100, the interval drawing's is not:
+    # over 25–100 it holds two 1-2-5 values, so it takes even steps.
+    for (drawing, lo, labels) in ((rvl, 10, [10.0, 20, 50, 100]), (rvl["_aov"]["ribbonView"]["alt"], 25, [40.0, 60, 80, 100]))
         xs = [l["encoding"]["x"] for l in drawing["layer"] if haskey(get(l, "encoding", Dict()), "x")]
-        @test !isempty(xs) && all(x -> in_range(get(get(x, "axis", Dict()), "values", Float64[]), 10, 100) == [10.0, 20, 50, 100], xs)
+        @test !isempty(xs) && all(x -> in_range(get(get(x, "axis", Dict()), "values", Float64[]), lo, 100) == labels, xs)
     end
     # Authored tick values or counts stay.
     mine = plot * config(scales=scales(X=(; scale=log10)), encoding=Dict("x" => Dict("axis" => Dict("values" => [25, 400]))))

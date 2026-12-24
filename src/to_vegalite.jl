@@ -593,6 +593,8 @@ end
 # A log axis is labelled at 1, 2 and 5 times each power of ten when its data
 # span at most two decades, else at the powers of ten. Vega labels every
 # multiple (25, 30, 40, … 90, 100 on 25–400) and draws a grid line at each.
+# Where fewer than three of those values lie on the axis (none on 2.1–4.9), it
+# is labelled in even steps of 1, 2 or 5 times a power of ten, at least three.
 # The span of a y axis is its scale's fixed domain when it has one
 # (`scales(Y=(; domain))`, axis `limits`, or a panel's own domain), since that
 # is what the axis shows; otherwise (and on x) the span of the rows the plot
@@ -626,7 +628,7 @@ function _apply_log_ticks!(spec::Dict)
         fixed = ch == "y" ? _fixed_log_domain(group) : nothing
         cut = _clamped_log_domain(group)
         if !isnothing(fixed)
-            values = _log_tick_values(fixed...)
+            values = _log_tick_values(fixed..., _drawn_log_span(group, fixed...))
             isnothing(cut) ? _set_log_tick_values!(group, values) : _set_clamped_log_ticks!(group, values, cut)
             continue
         end
@@ -641,34 +643,51 @@ function _apply_log_ticks!(spec::Dict)
             end
         end
         if !isnothing(cut)
-            _set_clamped_log_ticks!(group, _log_tick_values((isfinite(lo) ? (lo, hi) : cut)...), cut)
+            _set_clamped_log_ticks!(group, _log_tick_values((isfinite(lo) ? (lo, hi) : cut)..., cut), cut)
             continue
         end
         isfinite(lo) || continue
-        _set_log_tick_values!(group, _log_tick_values(lo, hi))
+        _set_log_tick_values!(group, _log_tick_values(lo, hi, _drawn_log_span(group, lo, hi)))
     end
     spec
 end
 
-# The values of `values` a clamped scale's domain `(lo, hi)` holds (a relative
-# 1e-9 either way, so a domain end computed in floating point keeps its own
-# value), or none when fewer than two do.
-function _set_clamped_log_ticks!(group, values, (lo, hi))
-    inside = filter(v -> lo * (1 - 1e-9) <= v <= hi * (1 + 1e-9), values)
+# Whether the axis `(lo, hi)` holds the value `v`, with a relative 1e-9 either
+# way, so a domain end computed in floating point keeps its own value.
+_on_log_axis(v, (lo, hi)) = lo * (1 - 1e-9) <= v <= hi * (1 + 1e-9)
+
+# The values of `values` a clamped scale's domain holds, or none when fewer
+# than two do.
+function _set_clamped_log_ticks!(group, values, cut)
+    inside = filter(v -> _on_log_axis(v, cut), values)
     length(inside) >= 2 && _set_log_tick_values!(group, inside)
 end
 
 # The `(lo, hi)` a clamped log scale group draws, or `nothing` when it does not
-# clamp or has no fixed two-number positive domain: that domain, out to whole
-# powers of ten when the scale is `nice` (a log scale's nice rounds to them).
+# clamp or has no fixed two-number positive domain.
 function _clamped_log_domain(group)
     any(((enc, _, _),) -> (s = get(enc, "scale", nothing); s isa AbstractDict && get(s, "clamp", false) === true), group) || return nothing
     fixed = _fixed_log_domain(group)
-    isnothing(fixed) && return nothing
-    nice = any(((enc, _, _),) -> (s = get(enc, "scale", nothing); s isa AbstractDict &&
-        (n = get(s, "nice", false); n === true || (n isa Real && !(n isa Bool) && n > 0))), group)
-    lo, hi = fixed
-    nice ? (exp10(floor(log10(lo))), exp10(ceil(log10(hi)))) : (lo, hi)
+    isnothing(fixed) ? nothing : _drawn_log_span(group, fixed...)
+end
+
+# The span a log scale group draws: its fixed domain, else its rows' span
+# `(lo, hi)`. A `nice` scale rounds it out to whole powers of its base; it is
+# nice when it says so, and by Vega-Lite's default when it has no domain.
+function _drawn_log_span(group, lo, hi)
+    fixed = _fixed_log_domain(group)
+    setting(key) = for (enc, _, _) in group
+        s = get(enc, "scale", nothing)
+        s isa AbstractDict && !isnothing(get(s, key, nothing)) && return s[key]
+    end
+    nice = something(setting("nice"), isnothing(fixed))
+    lo, hi = something(fixed, (lo, hi))
+    nice === true || (nice isa Real && !(nice isa Bool) && nice > 0) || return (lo, hi)
+    base = setting("base")
+    base = base isa Real && base > 1 ? Float64(base) : 10.0
+    # A power computed in floating point counts as the whole number it is.
+    out(round_out, v) = (e = log(v) / log(base); base^(abs(e - round(e)) < 1e-9 ? round(e) : round_out(e)))
+    (out(floor, lo), out(ceil, hi))
 end
 
 function _set_log_tick_values!(group, values)
@@ -1373,7 +1392,28 @@ _field_of(d::Dict) = get(d, "field", nothing)
 _field_of(_) = nothing
 const _LOG_TICKS_125 = Float64[parse(Float64, string(f, "e", e)) for e in -15:15 for f in (1, 2, 5)]
 const _LOG_TICKS_10 = Float64[parse(Float64, string("1e", e)) for e in -15:15]
-_log_tick_values(lo, hi) = log10(hi) - log10(lo) <= 2 ? _LOG_TICKS_125 : _LOG_TICKS_10
+# The values an axis lists for data over `(lo, hi)`, drawn over `axis`.
+function _log_tick_values(lo, hi, axis)
+    axis[1] < axis[2] && count(v -> _on_log_axis(v, axis), _LOG_TICKS_125) < 3 && return _even_log_ticks(axis)
+    log10(hi) - log10(lo) <= 2 ? _LOG_TICKS_125 : _LOG_TICKS_10
+end
+
+# The multiples of the largest step (1, 2 or 5 times a power of ten) that has
+# three or more on `axis`; beyond the axis the 1-2-5 values, for a zoom out.
+function _even_log_ticks(axis)
+    lo, hi = axis
+    e = ceil(Int, log10(hi - lo))
+    while true
+        for f in (5, 2, 1)
+            # Dividing by a whole power of ten gives the decimal itself (0.3).
+            value(k) = e < 0 ? k * f / exp10(-e) : k * f * exp10(e)
+            step = value(1)
+            ticks = Float64[value(k) for k in ceil(Int, lo / step - 1e-9):floor(Int, hi / step + 1e-9)]
+            length(ticks) >= 3 && return sort!(append!(ticks, filter(v -> !_on_log_axis(v, axis), _LOG_TICKS_125)))
+        end
+        e -= 1
+    end
+end
 
 # The `ch` encodings of a spec tree with their unit and the rows that unit
 # reads (its own inline `data.values`, else the nearest ancestor's; `nothing`

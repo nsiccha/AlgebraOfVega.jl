@@ -25,6 +25,9 @@ failing at run time with a `MethodError`.
   as `datalimits` is computed in Julia and takes new rows through `update_spec` only. `vdraw`
   refuses a `kernel` other than the normal one.
 - A `density()` in panels leaves out missing, `NaN` and infinite values. It stopped with an error.
+- **Short log axes have labels.** Where fewer than three of the values 1, 2 and 5 times a power of
+  ten lie on a log axis, it is labelled in even steps: 0.8, 1, 1.2 over 0.8–1.3 (it had the label 1
+  alone) and 2.5, 3, … 4.5 over 2.1–4.9 (it had none). Listed tick values stay as they are.
 
 ## 0.2.206
 
