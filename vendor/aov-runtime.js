@@ -422,6 +422,9 @@ window.AoV = window.AoV || {
         // fresh regime and recomputes from the container.
         var corr = (self._corrections || {})[id];
         var width = (corr && corr.regime === regime) ? corr.width : computed;
+        // The most a drawing that comes out short may widen to: the whole
+        // frame, or a panel's share of it (_fitCorrection).
+        var limit = nCols > 0 ? Math.floor(containerWidth / nCols) : containerWidth;
         // An aspect gives the plot its height from its width; an authored
         // height caps that, and narrows the plot instead (_withAspect).
         if (ratio) {
@@ -431,6 +434,7 @@ window.AoV = window.AoV || {
             var cap = first && typeof first.height === 'number' ? Math.floor(first.height * ratio) : Infinity;
             computed = Math.min(computed, cap);
             width = Math.min(width, cap);
+            limit = Math.min(limit, cap);
         }
         // Category labels broken onto two lines may need taller bands
         // (_fitBrokenLabels); an aspect keeps the plot's height.
@@ -465,7 +469,7 @@ window.AoV = window.AoV || {
         self._computedWidths = self._computedWidths || {};
         self._computedWidths[id] = {kind: kind, width: width, computed: computed, nCols: nCols,
             budget: containerWidth, regime: regime, wrapRegime: wrap ? wrapRegime : null, movable: movable,
-            floor: minCell};
+            floor: minCell, limit: limit};
         return spec;
     },
 
@@ -631,10 +635,14 @@ window.AoV = window.AoV || {
     // the cells as they shrink, so the first correction need not fit.
     // Every overflow correction reduces the cell width (or wrap count),
     // bounded below by the readable minimum (or one column). If shrinking
-    // stops reducing the drawing, try that minimum directly. After a
-    // correction, never grow within the same column count: chrome thresholds
-    // could oscillate. At the minimum, an automatic wrap can take fewer columns
-    // and fit their cells afresh; authored counts keep their scrolling frame.
+    // stops reducing the drawing, try that minimum directly. A drawing that
+    // comes out short of the budget, because its chrome needs less than the
+    // padding reserved for it (hidden axes, short tick labels), widens to it
+    // once; should that overshoot, it goes back towards the width that fitted
+    // (`fits`). After a correction, never grow within the same column count:
+    // chrome thresholds could oscillate. At the minimum, an automatic wrap
+    // can take fewer columns and fit their cells afresh; authored counts keep
+    // their scrolling frame.
     // Re-embeds reuse the measured budget rather than measuring
     // again: in a container that grows with its content the overshooting
     // paint has already widened it, so a fresh measurement opened a new
@@ -705,25 +713,26 @@ window.AoV = window.AoV || {
         var minCell = self._readableMin(id);
         var perCell = (info.kind === 'facet' || info.kind === 'encfacet' || info.kind === 'hconcat' ||
             info.kind === 'concat') && info.nCols > 0;
-        // A relayout can also need less room than the correction made: a mark
-        // at the domain's edge drawn past the frame for some rows, then not.
-        // The plot widens back by what it falls short of its column, never
-        // past the width computed for that column, so the correction follows
-        // the chrome both ways instead of keeping the narrowest it ever had.
+        // A drawing can also need less room than it was given: the padding
+        // _applyResponsiveWidth reserves for each panel and for the row is a
+        // guess, too much for hidden axes or short tick labels (snag
+        // on-algebraofvega-02179d03: a row of two maps left 56px of its frame
+        // empty), and a relayout can free room, as when a mark at the
+        // domain's edge was drawn past the frame for some rows, then not.
+        // The plot widens by what it falls short of its frame, never past its
+        // share of it (`limit`), so the width follows the chrome both ways.
         // An empty plot does not widen: the room its missing tick labels free
         // comes back with its first rows, so widening it would only replace
         // the view twice (keyed removal of the last group, then its return).
         if (over < -2) {
-            if (corrected) return;
-            var corr = self._corrections[id];
-            if (info.kind === 'wrap' || !corr || corr.regime !== info.regime || !(info.computed > info.width)) return;
+            if (corrected || info.kind === 'wrap' || !(info.limit > info.width)) return;
             if (!self._drawsMarks(self.views[id])) return;
             var grow = perCell ? Math.floor(-over / info.nCols) : Math.floor(-over);
-            var wider = Math.min(info.computed, info.width + grow);
+            var wider = Math.min(info.limit, info.width + grow);
             if (wider <= info.width) return;
             self._correctedRegime[id] = info.regime;
             self._corrections[id] = {regime: info.regime, width: wider,
-                wrapRegime: info.wrapRegime, cols: info.nCols};
+                wrapRegime: info.wrapRegime, cols: info.nCols, fits: info.width};
             reembed(info.budget);
             return;
         }
@@ -735,6 +744,15 @@ window.AoV = window.AoV || {
         // fitted-figure-2p-068e80f3); the next pass takes the rest.
         if (over <= 0) return;
         var previous = self._corrections[id];
+        // A drawing just widened to its frame can overshoot it: a wider plot
+        // may take longer tick labels. It goes back by the overshoot, at most
+        // to the width that fitted, and no other layout is tried for it.
+        if (corrected && previous && previous.fits < info.width) {
+            self._corrections[id] = Object.assign({}, previous, {width: Math.max(previous.fits,
+                info.width - Math.ceil(perCell ? over / info.nCols : over))});
+            reembed(info.budget);
+            return;
+        }
         // A shrink that gained nothing gave the plot its width back: what
         // overflows is not the plot, and the frame scrolls by it. Only a
         // relayout whose chrome overflows further corrects again.

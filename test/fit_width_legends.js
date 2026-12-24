@@ -46,7 +46,7 @@
         check(document.documentElement.scrollWidth <= window.innerWidth, label + ': chart widens the page');
         const rows = new Set(texts.map(t => t.y)).size;
         const first = Math.min(...texts.map(t => t.y));
-        return {rows, cols: texts.filter(t => t.y === first).length, width: view.width(), budget};
+        return {rows, cols: texts.filter(t => t.y === first).length, width: view.width(), budget, drawn: drawing.clientWidth};
     }
     async function draw(name, renderer, width) {
         embeds = 0;
@@ -64,6 +64,8 @@
         await ready();
     }
     const fits = () => Object.values(AoV._legendFits.legends || {});
+    // The map has no axes, so its plot takes the whole column but its padding.
+    const fills = (m, column) => m.budget === column && m.drawn >= column - 2 && m.width >= column - 30;
     try {
         for (const renderer of ['canvas', 'svg']) {
             const tag = s => s + '/' + renderer;
@@ -71,7 +73,7 @@
             // entries wrap, and one correction re-embed does it.
             await draw('map', renderer, 405);
             let m = measure(tag('map 405'), fixture.groups);
-            check(m.width === m.budget - 30, tag('map 405') + ': plot width ' + m.width + ', not ' + (m.budget - 30));
+            check(fills(m, 405), tag('map 405') + ': plot does not fill the column ' + JSON.stringify(m));
             check(m.rows >= 2 && m.cols < 7, tag('map 405') + ': legend not wrapped ' + JSON.stringify(m));
             check(fits().length === 1 && fits()[0].refits === 1, tag('map 405') + ': legend re-embeds ' + JSON.stringify(fits()));
             check(embeds === 2, tag('map 405') + ': ' + embeds + ' embeds');
@@ -83,13 +85,13 @@
             await resize(780);
             m = measure(tag('map 780'), fixture.groups);
             check(m.rows === 1 && m.cols === 7, tag('map 780') + ': legend still wrapped ' + JSON.stringify(m));
-            check(m.width === 750, tag('map 780') + ': plot width ' + m.width);
+            check(fills(m, 780), tag('map 780') + ': plot does not fill the column ' + JSON.stringify(m));
             check(fits()[0].refits === 1, tag('map 780') + ': the resize re-embedded for the legend');
             // Narrower: more rows.
             await resize(300);
             m = measure(tag('map 300'), fixture.groups);
             check(m.rows >= 3, tag('map 300') + ': ' + m.rows + ' legend rows');
-            check(m.width === 270, tag('map 300') + ': plot width ' + m.width);
+            check(fills(m, 300), tag('map 300') + ': plot does not fill the column ' + JSON.stringify(m));
             check(fits()[0].refits === 1, tag('map 300') + ': the resize re-embedded for the legend');
 
             // A bottom legend on a scatter does the same.
