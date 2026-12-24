@@ -1643,6 +1643,12 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
         !isempty(rt) && (rule_enc["tooltip"] = rt)
         rule_mark = Dict{String,Any}("type" => "rule")
         !isnothing(vis) && merge!(rule_mark, visual_attrs_to_mark_props(vis))
+        # Vega-Lite draws a rule black (its `config.rule`), so this one takes
+        # the default mark colour of the curves. The style stands first: in
+        # Vega-Lite the last style wins, so the caller's own `style` and
+        # `color=:ink` keep their colour, as a mapped colour does.
+        haskey(rule_mark, "color") ||
+            (rule_mark["style"] = [_AOV_MARK_COLOR; _style_list(get(rule_mark, "style", String[]))])
         rule_layer = Dict{String,Any}(
             "mark"     => rule_mark,
             "encoding" => rule_enc,
