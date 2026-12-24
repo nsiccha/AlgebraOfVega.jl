@@ -4,7 +4,9 @@
 // the interval marks, without a re-embed, and the axes refit to the marks
 // still drawn (an authored domain stays); the choice survives a re-embed, an
 // in-place update_spec, the Ribbons | Intervals switch and a picker remap; a
-// figure without interval marks has no button; a standalone to_html page has it.
+// figure without interval marks has no button, nor does one with
+// `config(intervals=false)`, whose intervals stay; a standalone to_html page has
+// it; print leaves the figures' buttons out.
 (async function () {
     const failures = [];
     let checks = 0;
@@ -145,6 +147,53 @@
         // --- No interval marks, no switch.
         check(!button('iv-none') && !document.querySelector('#iv-none ~ .aov-intervals'), 'iv-none: a switch was added');
         check(window.AOV_WARNINGS.length === 0, 'interval switches warned: ' + JSON.stringify(window.AOV_WARNINGS));
+
+        // --- `config(intervals=false)`: the intervals without the switch, in a
+        // bare plot and in a captioned ribbon that keeps its other switch.
+        for (id of ['iv-off', 'iv-off-caption']) {
+            view = await ready(id);
+            check(!button(id), id + ': a turned-off switch was added');
+            check(AoV.setIntervals(id, false) === false, id + ': setIntervals claims a switch');
+            await settle(view);
+            check(counts(view).rule > 0, id + ': the intervals are not drawn ' + JSON.stringify(counts(view)));
+        }
+        check(document.querySelectorAll('[data-aov-ribbon-view-for="iv-off-caption"]').length === 2,
+            'iv-off-caption: the Ribbons | Intervals switch is gone');
+        AoV.setRibbonView('iv-off-caption', 'ribbons');
+        view = await ready('iv-off-caption', view);
+        await settle(view);
+        check(counts(view).area > 0 && !button('iv-off-caption'), 'iv-off-caption ribbons drawing: ' + JSON.stringify(counts(view)));
+        // In a stack the switch hides only the other panel's intervals.
+        id = 'iv-stack'; view = await ready(id);
+        const both = counts(view);
+        await toggle(id);
+        now = counts(view);
+        check(both.rule > 0 && now.rule === both.rule / 2 && now.symbol === both.symbol,
+            id + ': ' + JSON.stringify(both) + ' → ' + JSON.stringify(now));
+        // An update that turns the switch off brings hidden intervals back.
+        id = 'iv-range'; view = AoV.views[id];
+        await toggle(id);
+        check(counts(view).rule === 0, id + ': not hidden before the update');
+        const without = JSON.parse(JSON.stringify(AoV._origSpecs[id]), (k, v) => k === '_aovInterval' ? false : v);
+        without._aov.intervals = false;
+        AoV.updateSpec(id, without);
+        view = await ready(id, view);
+        await settle(view);
+        check(!button(id) && counts(view).rule === shown.rule, id + ' turned off by an update: ' + JSON.stringify(counts(view)));
+
+        // --- Print: the figure's buttons are left out. The page is on screen
+        // here, so its print rules are applied as screen ones.
+        const visible = sel => Array.from(document.querySelectorAll(sel)).filter(e => e.getClientRects().length).length;
+        const buttons = '[data-aov-intervals-for], [data-aov-ribbon-view-for], figure.captioned .caption-actions > button';
+        check(visible(buttons) > 5, 'print: too few buttons on screen: ' + visible(buttons));
+        const paper = document.createElement('style');
+        paper.textContent = Array.from(document.styleSheets).flatMap(s => Array.from(s.cssRules))
+            .filter(r => r.media && r.media.mediaText === 'print')
+            .flatMap(r => Array.from(r.cssRules)).map(r => r.cssText).join('\n');
+        document.head.append(paper);
+        check(visible(buttons) === 0, 'print: buttons left ' + visible(buttons));
+        check(visible('figure.captioned .caption-header') > 0 && visible('canvas, svg') > 5, 'print: the figures are gone');
+        paper.remove();
 
         // Hidden invalid intervals are empty, but showing them must still warn.
         id = 'iv-caption'; view = AoV.views[id];

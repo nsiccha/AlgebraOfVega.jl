@@ -20,7 +20,18 @@
 # each tagged unit to the copy it embeds, so the button only sets a signal:
 # zoom, legend selection and the rest of the view stay. `vsave`, `sdraw` and
 # report images draw every interval.
+#
+# `config(intervals=false)` leaves the switch out of a figure whose intervals
+# are part of its message; they stay drawn. Its lowering writes
+# `_aov.intervals = false`, and the finish pass then sets the figure's tags to
+# `false`: the runtime filters only units tagged `true`, so a `vconcat` stack,
+# which drops its panels' `_aov`, still leaves such a panel's intervals alone.
 const _AOV_INTERVAL = "_aovInterval"
+
+_intervals_option(b::Bool) = b
+_intervals_option(x) = throw(ArgumentError(
+    "config(intervals=…) is `true` (the default: a figure that draws interval marks beside other marks has a \"Show intervals\" switch) " *
+    "or `false` (no switch; the intervals stay drawn); got $(repr(x))."))
 
 _interval_plot(layer) = (vis = extract_visual(layer);
     !isnothing(vis) && vis.plottype <: Union{Errorbars, Rangebars, Band} && isnothing(_layer_handler(layer)))
@@ -37,28 +48,37 @@ end
 
 # The number of interval units and of other drawn units in a lowered spec. A
 # helper unit that never draws (a sparse facet's bounds sublayer, opacity 0)
-# is neither.
+# is neither. `fixed` counts the units a `config(intervals=false)` keeps out of
+# the switch, which are among the other drawn ones.
 function _interval_unit_counts(spec)
-    n = Ref(0); others = Ref(0)
+    n = Ref(0); others = Ref(0); fixed = Ref(0)
     _foreach_mark_unit(spec) do unit
-        if get(unit, _AOV_INTERVAL, false) === true
+        tag = get(unit, _AOV_INTERVAL, nothing)
+        if tag === true
             n[] += 1
         elseif !_never_drawn(unit)
             others[] += 1
+            tag === false && (fixed[] += 1)
         end
     end
-    (; intervals=n[], others=others[])
+    (; intervals=n[], others=others[], fixed=fixed[])
 end
 _never_drawn(unit) = (op = get(get(unit, "encoding", Dict()), "opacity", nothing);
     op isa AbstractDict && get(op, "value", nothing) == 0 &&
         (!haskey(op, "condition") || get(op["condition"], "value", nothing) == 0))
 
 function _apply_interval_switch!(spec::AbstractDict)
+    if _intervals_mark(spec) === false
+        _foreach_mark_unit(u -> haskey(u, _AOV_INTERVAL) && (u[_AOV_INTERVAL] = false), spec)
+        return spec
+    end
     c = _interval_unit_counts(spec)
     c.intervals > 0 && c.others > 0 && (get!(spec, "_aov", Dict{String,Any}())["intervals"] = true)
     spec
 end
 _apply_interval_switch!(spec) = spec
+_intervals_mark(spec) = (aov = get(spec, "_aov", nothing);
+    aov isa AbstractDict ? get(aov, "intervals", nothing) : nothing)
 
 """
     intervals_switch(spec[, scales]; auto_remap=nothing) -> (; offered, why_not)
@@ -68,15 +88,18 @@ button that hides and shows its interval marks: `Rangebars`, `Errorbars`,
 `Band`, the rules of `pointinterval`, `gradient_interval` and `dotinterval`,
 the bands of `lineribbon`/`ribbon` (in both drawings of its Ribbons | Intervals
 switch) and the `interval=` bands of `linear()`/`smooth()`. It is offered,
-shown, on every figure that draws such marks beside other marks.
+shown, on every figure that draws such marks beside other marks, unless the
+figure has `config(intervals=false)`, which keeps its intervals drawn and
+leaves the switch out.
 
 `why_not` is `nothing` when it is offered, else `:no_intervals` (no interval
-marks) or `:only_intervals` (nothing would be left to show). Pass the same
-`scales` and `auto_remap` options as to `vdraw`/`auto_remap_node`.
+marks), `:only_intervals` (nothing would be left to show) or `:turned_off`
+(`config(intervals=false)`). Pass the same `scales` and `auto_remap` options
+as to `vdraw`/`auto_remap_node`.
 """
 function intervals_switch(spec, sc...; auto_remap::Union{Nothing,NamedTuple}=nothing)
     vl = to_vegalite(spec, sc...; auto_remap)
-    get(get(vl, "_aov", Dict()), "intervals", false) === true && return (; offered=true, why_not=nothing)
+    _intervals_mark(vl) === true && return (; offered=true, why_not=nothing)
     c = _interval_unit_counts(vl)
-    (; offered=false, why_not=c.intervals == 0 ? :no_intervals : :only_intervals)
+    (; offered=false, why_not=c.fixed > 0 ? :turned_off : c.intervals == 0 ? :no_intervals : :only_intervals)
 end

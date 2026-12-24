@@ -3985,6 +3985,11 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
             elseif sk == "readout"
                 # Runtime metadata only: the readout's on/off (src/link.jl)
                 get!(spec, "_aov", Dict{String,Any}())["readout"] = val
+            elseif sk == "intervals"
+                # `false` leaves the "Show intervals" switch out
+                # (src/interval_switch.jl), in both drawings of an already
+                # lowered ribbon too. `true` is the default and writes nothing.
+                val || _each_ribbon_view!(s -> (get!(s, "_aov", Dict{String,Any}())["intervals"] = false), spec)
             elseif sk == "legend_zoom"
                 # Runtime metadata only: legend selections zoom the axes
                 # (src/link.jl). `false` is the default and writes nothing.
