@@ -2413,9 +2413,9 @@ window.AoV = window.AoV || {
         if (st.view === view) return true;
         st.view = view;
         var pristine = this._cloneSpec(st.specs[view], true);
-        // Rows sent since the first render: as `_refitSmooths` left the plot.
+        // Rows sent since the first render: as `_refitRows` left the plot.
         if ((this._liveRows[id] || {})[this._topDataset(pristine)]) {
-            this._browserSmooths(pristine, function(l) { return !l._aovSmooth.data; });
+            this._browserFits(pristine, function(l) { return !l._aovFit.data; });
         }
         this._refreshLegendSelections(pristine);
         this._broadcastCrossSource(pristine);
@@ -4427,9 +4427,12 @@ window.AoV = window.AoV || {
         // the mark on that very move. Keep explicit host rules in control.
         // The bare embed in src/to_html.jl carries the same rule.
         this._tipStyle = document.createElement('style');
-        this._tipStyle.textContent = ':where(#vg-tooltip-element.vg-tooltip){pointer-events:none}';
+        // As a popover (_raiseTip) it keeps the place and size it has without.
+        this._tipStyle.textContent = ':where(#vg-tooltip-element.vg-tooltip){pointer-events:none}' +
+            ':where(#vg-tooltip-element[popover]){margin:0;right:auto;bottom:auto;overflow:visible}';
         var head = document.head, defaults = document.getElementById('vega-tooltip-style');
         head.insertBefore(this._tipStyle, defaults ? defaults.nextSibling : head.firstChild);
+        this._watchTip();
         var self = this, frame = null;
         var check = function() {
             if (frame !== null) return;
@@ -4449,6 +4452,51 @@ window.AoV = window.AoV || {
                 if (n) mo.observe(n, {attributes: true, attributeFilter: ['class', 'data-theme', 'style']});
             });
         }
+    },
+
+    // --- The tooltip over an open dialog ---
+    // All plots share one tooltip element, which vega-tooltip appends to the
+    // page's body. A dialog opened with `showModal()`, a popover and a
+    // full-screen element are drawn in the browser's top layer, above the
+    // whole page whatever its z-index, so the tooltip of a plot inside one
+    // lay behind it. While any is open, the shown tooltip is a popover of its
+    // own: the top layer draws what entered it last on top.
+    _watchTip: function() {
+        if (typeof MutationObserver === 'undefined' || !document.body || !document.body.showPopover) return;
+        var self = this, tip = null;
+        // vega-tooltip shows and hides the tooltip by its class.
+        var shown = new MutationObserver(function() { self._raiseTip(tip); });
+        var find = function() {
+            var now = document.getElementById('vg-tooltip-element');
+            if (!now || now === tip) return;
+            shown.disconnect();
+            tip = now;
+            shown.observe(tip, {attributes: true, attributeFilter: ['class']});
+            self._raiseTip(tip);
+        };
+        new MutationObserver(find).observe(document.body, {childList: true});
+        find();
+        // A dialog closed from the keyboard takes the tooltip of its plot along.
+        document.addEventListener('close', function(event) {
+            if (!tip || !tip._aovOver || tip._aovOver.indexOf(event.target) === -1) return;
+            Array.from(tip.classList).forEach(function(c) { if (c === 'visible' || /-theme$/.test(c)) tip.classList.remove(c); });
+        }, true);
+    },
+    // `_aovOver` holds the elements the tooltip was raised over; one opened
+    // since then lies above it, so it is raised again. A hidden tooltip is no
+    // popover: a closed one has no size, by which vega-tooltip places it. One
+    // the page made a popover is the page's.
+    _raiseTip: function(tip) {
+        var was = tip._aovOver;
+        if (!was && tip.hasAttribute('popover')) return;
+        var over = !tip.isConnected || !tip.classList.contains('visible') ? [] :
+            Array.from(document.querySelectorAll(':modal, :popover-open, :fullscreen')).filter(function(e) { return e !== tip; });
+        if (was && over.length && over.every(function(e) { return was.indexOf(e) !== -1; })) return;
+        if (was) tip.removeAttribute('popover');
+        tip._aovOver = over.length ? over : null;
+        if (!over.length) return;
+        tip.setAttribute('popover', 'manual');
+        tip.showPopover();
     },
 
     // Vega-Lite compiles inside vegaEmbed with no per-embed logger, so its
@@ -4786,22 +4834,22 @@ window.AoV = window.AoV || {
         this._pending[id].push(fn);
     },
 
-    // --- smooth() (`analysis_to_vl(::SmoothAnalysis)`, src/analysis_to_vl.jl) ---
-    // Its line and band are drawn from rows Loess.jl computed in Julia. Each
-    // carries the browser's own fit as `_aovSmooth`: the `transform`, which
+    // --- smooth(), and linear() with a band (`_computed_fit_to_vl`, src/analysis_to_vl.jl) ---
+    // Line and band are drawn from rows computed in Julia. Each
+    // carries the browser's own fit as `_aovFit`: the `transform`, which
     // writes the columns the line draws, and its source `data` (absent when
     // that is the figure's top-level table). Draw that fit in `node`, a spec or a view of
     // one, for every layer `stale` holds of, and drop the layer's band, which
     // the browser cannot compute. Returns whether it changed `node`.
-    _browserSmooths: function(node, stale) {
+    _browserFits: function(node, stale) {
         var self = this, changed = false;
         if (!node || typeof node !== 'object') return false;
         ['layer', 'hconcat', 'vconcat', 'concat'].forEach(function(k) {
             if (!Array.isArray(node[k])) return;
             var params = [];
             node[k] = node[k].filter(function(l) {
-                var fit = l && l._aovSmooth;
-                if (!fit) { changed = self._browserSmooths(l, stale) || changed; return true; }
+                var fit = l && l._aovFit;
+                if (!fit) { changed = self._browserFits(l, stale) || changed; return true; }
                 if (!stale(l)) return true;
                 changed = true;
                 // A band stands right before its line, which takes its
@@ -4809,7 +4857,7 @@ window.AoV = window.AoV || {
                 if (fit.band) { params = l.params || []; return false; }
                 if (params.length) l.params = params.concat(l.params || []);
                 params = [];
-                delete l._aovSmooth;
+                delete l._aovFit;
                 if (fit.data) l.data = fit.data; else delete l.data;
                 // The layer's other transforms read the drawn columns, except
                 // the filter that finds the computed rows in a merged table.
@@ -4819,7 +4867,7 @@ window.AoV = window.AoV || {
                 return true;
             });
         });
-        changed = self._browserSmooths(node.spec, stale) || changed;
+        changed = self._browserFits(node.spec, stale) || changed;
         // Without its last interval, a figure has no switch for them.
         if (changed && self._intervalsOffered(node) &&
             !self._units(node).some(function(l) { return l._aovInterval; })) delete node._aov.intervals;
@@ -4833,41 +4881,41 @@ window.AoV = window.AoV || {
             [].concat(node.layer || [], node.hconcat || [], node.vconcat || [], node.concat || [], node.spec || [])
                 .map(function(kid) { return self._units(kid); }));
     },
-    // The units that draw a `smooth()`'s line from Julia's rows.
-    _smoothLines: function(spec) {
-        return this._units(spec).filter(function(l) { return l._aovSmooth && !l._aovSmooth.band; });
+    // The units that draw a fit's line from Julia's rows.
+    _fitLines: function(spec) {
+        return this._units(spec).filter(function(l) { return l._aovFit && !l._aovFit.band; });
     },
     // Vega-Lite drops a table no mark reads. The source rows of such a line
     // stay in the compiled `vg`, before the line's own: they are the figure's
     // data in its CSV and data tables (`_drawnDatasets`).
-    _keepSmoothSources: function(vg, spec) {
+    _keepFitSources: function(vg, spec) {
         var self = this;
-        this._smoothLines(spec).forEach(function(l) {
-            var source = l._aovSmooth.data || spec.data, name = l._aovSmooth.data ? source.name : self._topDataset(spec);
+        this._fitLines(spec).forEach(function(l) {
+            var source = l._aovFit.data || spec.data, name = l._aovFit.data ? source.name : self._topDataset(spec);
             var data = vg.data || [], at = data.findIndex(function(d) { return l.data && d.name === l.data.name; });
             if (!source || at === -1 || data.some(function(d) { return d.name === name; })) return;
             data.splice(at, 0, Object.assign({}, source, {name: name}));
         });
         return vg;
     },
-    // A `smooth()` drawn from rows Julia computed does not follow new rows of
+    // A fit drawn from rows Julia computed does not follow new rows of
     // dataset `name`, its source: embed plot `id` with the browser's fit of
     // them, under the zoom and the selections the reader set. Returns whether
     // it did.
-    _refitSmooths: function(id, name) {
+    _refitRows: function(id, name) {
         var cur = this._cur[id];
         if (!cur) return false;
         var top = this._topDataset(cur.spec);
         var over = function(l) {
-            var d = l._aovSmooth.data;
+            var d = l._aovFit.data;
             return d ? d.name === name : name === top;
         };
         var spec = this._cloneSpec(cur.spec, false);
-        if (!this._browserSmooths(spec, over)) return false;
+        if (!this._browserFits(spec, over)) return false;
         // A re-facet's re-embed keeps the true original (remapEncoding).
         var orig = this._mappings[id] && this._cloneSpec(this._origSpecs[id], false);
         this._embed(id, spec, this._embedOpts[id], true, null, this._viewportState(this._results[id]));
-        if (orig) { this._browserSmooths(orig, over); this._origSpecs[id] = orig; }
+        if (orig) { this._browserFits(orig, over); this._origSpecs[id] = orig; }
         return true;
     },
 
@@ -5157,15 +5205,15 @@ window.AoV = window.AoV || {
     // Record `rows` as the dataset's rows — re-embeds compile with them —
     // and apply `changeset`, the same change, to the live view. A coloured
     // ribbon whose rows bring a new colour group re-embeds instead, with
-    // that group's layers (_regroupRibbons), and so does a `smooth()` over
-    // the dataset (_refitSmooths).
+    // that group's layers (_regroupRibbons), and so does a computed fit over
+    // the dataset (_refitRows).
     // `rows` are the dataset's rows after `changeset`; a null changeset
     // replaces the dataset's rows with `rows` (`_replacement`).
     _applyRows: function(id, view, name, rows, changeset) {
         if (!changeset) rows = this._freshRows(rows);
         var live = this._liveRows[id] = this._liveRows[id] || {};
         live[name] = rows;
-        var refit = this._refitSmooths(id, name);
+        var refit = this._refitRows(id, name);
         if (!this._regroupRibbons(id, name) && !refit) {
             var cur = this._cur[id];
             this._runRelayout(view.change(name,
@@ -6053,7 +6101,7 @@ window.AoV = window.AoV || {
                 vg = vegaLite.compile(self._keptNice(self._listedTicks(self._withIntervals(id, self._cloneSpec(spec, false)))),
                     {logger: vega.logger(vega.None)}).spec;
                 if (typeof opts.patch === 'function') vg = opts.patch(vg);
-                self._keepSmoothSources(vg, spec);
+                self._keepFitSources(vg, spec);
             } catch (e) { return false; }
             if (self._emptyLegends(vg).length) return false;
             var swappedTicks = self._swappedTicks(id, view, vg), domains = self._swappedDomains(id, view, vg);
@@ -6939,7 +6987,7 @@ window.AoV = window.AoV || {
         var self = this, patch = opts.patch;
         return Object.assign({}, opts, {patch: function(vg) {
             if (typeof patch === 'function') vg = patch(vg);
-            if (!image) self._keepSmoothSources(vg, spec);
+            if (!image) self._keepFitSources(vg, spec);
             self._passiveMarks(vg);
             self._paintTiePatch(vg);
             self._singularDomainPatch(vg, self._yAir(spec, opts));
@@ -10463,7 +10511,7 @@ window.AoV = window.AoV || {
     // `untagged` is for marks that read all of it. A dataset no mark reads is
     // not there, such as the geometry a layer looks up by key. Vega scopes its
     // dataset names by group, so a facet's cells can reuse an outer `data_0`:
-    // each name resolves to its root where it is defined. A `smooth()` drawn
+    // each name resolves to its root where it is defined. A fit drawn
     // from Julia's rows draws its source rows too, which its marks do not read.
     _drawnDatasets: function(id) {
         var result = this._results[id], vg = result && result.vgSpec;
@@ -10507,8 +10555,8 @@ window.AoV = window.AoV || {
             });
         })(vg, {});
         var spec = (this._cur[id] || {}).spec;
-        this._smoothLines(spec).forEach(function(l) {
-            var fit = l._aovSmooth, name = fit.data ? fit.data.name : self._topDataset(spec), tag;
+        this._fitLines(spec).forEach(function(l) {
+            var fit = l._aovFit, name = fit.data ? fit.data.name : self._topDataset(spec), tag;
             fit.transform.forEach(function(t) {
                 var m = self._LAYER_FILTER.exec(t.filter || '');
                 if (m) tag = m[1];
@@ -12553,7 +12601,7 @@ window.AoV = window.AoV || {
             return fields;
         }
         function _markTransforms(l) {
-            var ts = l && (l._aovSmooth || l).transform;
+            var ts = l && (l._aovFit || l).transform;
             return (Array.isArray(ts) ? ts : []).filter(function(t) {
                 return t && (t.density || t.regression || t.loess ||
                     [].concat(t.window || [], t.joinaggregate || [], t.aggregate || []).some(function(o) {
@@ -12580,35 +12628,39 @@ window.AoV = window.AoV || {
                 if (!t.groupby.length) delete t.groupby;
             });
         }
-        // The rows of a `smooth()` computed in Julia hold as long as the pick
+        // The rows of a fit computed in Julia hold as long as the pick
         // splits it into the same groups and panels over the same axes. Else
-        // the browser fits its line (`_browserSmooths`). `_splits` lists what
+        // the browser fits its line (`_browserFits`). `_splits` lists what
         // each fit is split by; `_refit` compares that list to the one from
-        // before the pick.
+        // before the pick. A `facet` splits the figure's own table only: rows
+        // a layer holds itself, as in a figure drawn without panels, would
+        // all be drawn in every panel.
         function _splits(layers) {
-            return layers.filter(function(l) { return l && l._aovSmooth; }).map(function(l) {
+            return layers.filter(function(l) { return l && l._aovFit; }).map(function(l) {
                 var by = {};
-                l._aovSmooth.transform.forEach(function(t) {
+                l._aovFit.transform.forEach(function(t) {
                     (t.groupby || []).forEach(function(f) { by[self._fieldName(f)] = true; });
                 });
                 return [l, JSON.stringify(Object.keys(by).sort())];
             });
         }
-        function _refit(before, layers) {
+        function _refit(before, layers, facet) {
             var now = _splits(layers);
-            return self._browserSmooths(spec, function(l) {
+            return self._browserFits(spec, function(l) {
                 var split = function(list) { return (list.find(function(e) { return e[0] === l; }) || [])[1]; };
-                var fit = l._aovSmooth.transform.find(function(t) { return t.loess; });
-                return split(before) !== split(now) || [['x', fit.on], ['y', fit.loess]].some(function(axis) {
+                var fit = l._aovFit.transform.find(_fitted);
+                return split(before) !== split(now) || l.data && _panelFields(l, facet).length || [['x', fit.on], ['y', fit[_fitted(fit)]]].some(function(axis) {
                     return mapping[axis[0]] && self._fieldName(mapping[axis[0]]) !== self._fieldName(axis[1]);
                 });
             });
         }
+        // The key under which a fit's transform names the column it fits, if `t` is one.
+        function _fitted(t) { return t && (t.loess ? 'loess' : t.regression ? 'regression' : ''); }
         // Each axis swap rewrites the encoding's field, re-infers its type from
         // a sample value, and refreshes the axis title and any tooltip entry
         // naming the old field. An empty field keeps the axis. Layers tagged
         // `_no_axis_remap` (value axes bound to computed columns) are skipped,
-        // and so is a `smooth()` still drawn from Julia's rows, whose axes the
+        // and so is a fit still drawn from Julia's rows, whose axes the
         // pick left alone.
         function _remapAxis(axis, layers) {
             var newField = mapping[axis];
@@ -12619,14 +12671,15 @@ window.AoV = window.AoV || {
             var row = vals.find(function(r) { return r && r[name] !== undefined && r[name] !== null; });
             var newType = row ? _inferType(row[name]) : null;
             layers.forEach(function(l) {
-                if (!l || l._no_axis_remap || l._aovSmooth) return;
+                if (!l || l._no_axis_remap || l._aovFit) return;
                 var enc = l.encoding && l.encoding[axis];
                 if (!enc || typeof enc !== 'object' || enc.field === undefined) return;
-                // A `smooth()` the browser fits draws the fit's columns: the
-                // axis is what it fits over.
-                var fit = (l.transform || []).find(function(t) { return t && t.loess; });
-                if (fit) {
-                    fit[axis === 'x' ? 'on' : 'loess'] = newField;
+                // The axis is what a fit is computed over. It draws the fit's
+                // own columns, which are named after the axes unless `as` says
+                // otherwise.
+                var fit = (l.transform || []).find(_fitted);
+                if (fit) fit[axis === 'x' ? 'on' : _fitted(fit)] = newField;
+                if (fit && fit.as) {
                     self._clearRemappedAxisDomain(enc, newField);
                     enc.title = _fieldTitle(newField);
                     return;
@@ -13049,7 +13102,7 @@ window.AoV = window.AoV || {
 
         _remapDetail(layers);
         layers.forEach(function(l) { _regroup(l, spec.facet); });
-        if (_refit(split, layers)) layers = (isFaceted ? spec.spec : spec).layer;
+        if (_refit(split, layers, spec.facet)) layers = (isFaceted ? spec.spec : spec).layer;
         _remapAxis('x', layers);
         _remapAxis('y', layers);
 
