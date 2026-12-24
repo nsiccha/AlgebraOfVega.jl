@@ -58,6 +58,7 @@ AlgebraOfGraphics = "cbdf2221-f076-402e-a563-3d30da359d67"
 FillArrays = "1a297f60-69ca-5386-bcde-b61e274b549b"
 HTMXObjects = "b12ef442-5798-4353-80f3-9562b03a0cb6"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 SelectiveTests = "18e2138f-de80-4938-8692-73036667e34d"
 Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
@@ -85,7 +86,7 @@ url = "https://github.com/nsiccha/Treebars.jl"
 rev = "main"
 
 [targets]
-test = ["Test", "TestItemRunner", "SelectiveTests", "FillArrays", "SHA", "Sockets", "AlgebraOfGraphics", "Makie", "PrecompileTools"]
+test = ["Test", "TestItemRunner", "SelectiveTests", "FillArrays", "Random", "SHA", "Sockets", "AlgebraOfGraphics", "Makie", "PrecompileTools"]
 
 [sources.SelectiveTests]
 url = "https://github.com/nsiccha/SelectiveTests.jl.git"
