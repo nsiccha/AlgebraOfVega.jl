@@ -11,7 +11,9 @@ export async function withPage(run, flags = []) {
     const browser = spawn(binary, [
         '--headless=new', '--no-sandbox', '--disable-gpu', ...flags,
         '--remote-debugging-pipe', '--window-size=1200,1600', '--user-data-dir='+profile
-    ], {env, stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe']});
+        // Chrome's helper processes outlive it for a moment and still write to the
+        // profile. They hold this output open, so its end is the end of them all.
+    ], {env, stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'pipe']});
     const exited = once(browser, 'exit');
     let serial = 0, buffer = '';
     const pending = new Map();
@@ -72,8 +74,8 @@ export async function withPage(run, flags = []) {
         await command('Log.enable');
         await command('Page.bringToFront');
         await command('Page.navigate', {url: pathToFileURL(page).href});
-        async function waitFor(expression) {
-            const deadline = Date.now() + 30000;
+        async function waitFor(expression, milliseconds = 30000) {
+            const deadline = Date.now() + milliseconds;
             while (Date.now() < deadline) {
                 if (await evaluate(expression)) return;
                 await new Promise(resolve => setTimeout(resolve, 50));

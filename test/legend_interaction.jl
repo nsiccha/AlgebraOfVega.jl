@@ -199,6 +199,9 @@ end
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
     else
+        node = Sys.which("node")
+        isnothing(node) && error("Node.js is required to drive the legend browser test")
+        browser_driver = joinpath(@__DIR__, "legend_interaction.mjs")
         mktempdir(prefix="kb-legend-test-") do dir
             profile = joinpath(dir, "profile")
             filter_specs = Dict(k => deepcopy(v) for (k, v) in specs)
@@ -221,7 +224,7 @@ end
                 ";" * driver * "</script></body>"
             path = joinpath(dir, "test.html")
             write(path, html)
-            output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu --user-data-dir=$profile --enable-logging=stderr --virtual-time-budget=15000 --dump-dom $("file://" * path)`,
+            output = chrome_output(`$node $browser_driver $chrome $path $profile`,
                 joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-legend-results\">([^<]*)</pre>", output)
             @test !isnothing(result)

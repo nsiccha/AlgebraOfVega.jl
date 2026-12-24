@@ -10,6 +10,11 @@
     // Chrome's log then shows how far a page got that never finished.
     const progress = step => console.log('legend test: ' + step + ' at ' + Math.round(performance.now()) + ' ms');
     const pause = () => new Promise(resolve => setTimeout(resolve, 10));
+    // Browser time is real here; a busy machine may need seconds for a view.
+    async function until(done) {
+        const deadline = performance.now() + 20000;
+        while (!done() && performance.now() < deadline) await pause();
+    }
     function marks(view) {
         const out = [];
         function walk(item) {
@@ -60,7 +65,7 @@
                     if (path === 'direct') view = (await vegaEmbed(container, spec, options)).view;
                     else {
                         if (path === 'runtime') await AoV.embed(container.id, spec, options);
-                        else for (let i = 0; i < 100 && !AoV.views[container.id]; i++) await pause();
+                        else await until(() => AoV.views[container.id]);
                         view = AoV.views[container.id];
                     }
                     check(!!view, container.id + ': embed failed');
@@ -112,9 +117,7 @@
                     if (path === 'runtime' && !['interval', 'ribbon'].includes(name)) {
                         const old = view;
                         AoV.remapEncoding(container.id, {color: 'other'});
-                        for (let i = 0; i < 100 && (!AoV.views[container.id] || AoV.views[container.id] === old); i++) {
-                            await pause();
-                        }
+                        await until(() => AoV.views[container.id] && AoV.views[container.id] !== old);
                         view = AoV.views[container.id];
                         check(view && view !== old, container.id + ': remap did not complete');
                         await click(container, view, 'C');
@@ -125,9 +128,7 @@
                             t.fields[0].field === 'other' && t.values[0] === 'C'), container.id + ': stale selection field');
                         AoV.remapEncoding(container.id, {color: null});
                         const previous = view;
-                        for (let i = 0; i < 100 && (!AoV.views[container.id] || AoV.views[container.id] === previous); i++) {
-                            await pause();
-                        }
+                        await until(() => AoV.views[container.id] && AoV.views[container.id] !== previous);
                         view = AoV.views[container.id];
                         check(view && view !== previous, container.id + ': removing color did not complete');
                         check(!Object.keys(view.getState().signals).some(k => k.startsWith('legend_selection')),
@@ -202,7 +203,7 @@
         const options = {renderer: 'svg', actions: false};
         if (path === 'direct') return [container, (await vegaEmbed(container, spec, options)).view];
         if (path === 'runtime') await AoV.embed(container.id, spec, options);
-        else for (let i = 0; i < 100 && !AoV.views[container.id]; i++) await pause();
+        else await until(() => AoV.views[container.id]);
         return [container, AoV.views[container.id]];
     }
     const release = (path, id, view) => path === 'direct' ? view?.finalize() : AoV.dispose(id);
