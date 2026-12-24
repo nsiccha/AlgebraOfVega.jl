@@ -37,7 +37,7 @@ function _record_summary!(vl::AbstractDict, spec)
 end
 
 """
-    plot_summary_table(vl; ci=:outer, sigfigs=nothing, texts=plot_texts(), labels=nothing)
+    plot_summary_table(vl; ci=:outer, sigfigs=nothing, texts, labels=nothing)
     plot_summary_table(spec; kwargs...)
 
 Return summary data for a figure containing interval or ribbon analyses.
@@ -60,12 +60,12 @@ every number that many significant digits instead. Numeric row keys retain their
 values.
 
 `ci` selects the outer, inner, or nearest requested probability interval.
-`texts` supplies caption words; `labels` maps source names to headings, the
+`texts` supplies caption words (left out, in the page's language); `labels` maps source names to headings, the
 `label` of a table (`nothing` for a figure's only summary without one). The
 input may be a drawable or the dictionary returned by `to_vegalite`.
 """
 function plot_summary_table(vl::AbstractDict; ci=:outer, sigfigs::Union{Nothing,Integer}=nothing,
-                            texts::PlotTexts=_EN_PLOT_TEXTS, labels=nothing)
+                            texts::PlotTexts=_page_texts(), labels=nothing)
     isnothing(sigfigs) || 1 <= sigfigs <= 100 ||
         throw(ArgumentError("plot_summary_table: `sigfigs` must be between 1 and 100, got $sigfigs"))
     ci isa Real || string(ci) in ("outer", "inner") ||

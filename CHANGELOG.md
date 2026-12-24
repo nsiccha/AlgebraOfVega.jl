@@ -17,6 +17,9 @@ failing at run time with a `MethodError`.
 
 ## 0.2.207
 
+- **Captions, menus and channel pickers speak the page's language.** On a page that declares
+  German (HTMXObjects' `__lang__ = "de"`), their words are German without `texts=plot_texts(:de)`.
+  Any other language, and a figure drawn outside a page, gets the English words. `texts=` still wins.
 - **`density()` takes its options in `vdraw`.** `bandwidth`, `npoints`, `datalimits` and
   `direction` were ignored without a message, while `sdraw` used them. A curve with a function
   as `datalimits` is computed in Julia and takes new rows through `update_spec` only. `vdraw`
