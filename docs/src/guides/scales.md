@@ -84,6 +84,8 @@ An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A sc
 
 An axis without any label shows the name of its column. The category axis of `pointinterval()`, `gradient_interval()` and `dotinterval()` is the exception: without a label it has no title, since category names usually say what they are. Give it a label when they do not, for example when the categories are numbers: `mapping(:dose => "Dose (mg)", :response)`. Before AlgebraOfVega 0.2.209 that axis had no title even with a label.
 
+In `vdraw` and `vsave`, one label is enough when several layers share an axis: a layer without a label adds nothing to the title. A point mapped with `:mid => "Difference (%)"` titles the axis on its own, and the columns of the `Rangebars` drawn behind it stay out of the title. Layers with different labels have them joined with a comma. For `Rangebars`, `Errorbars` and `BoxPlot` this requires AlgebraOfVega 0.2.215 or later.
+
 ## Legend titles
 
 For a plot with `color=:group`, use `scales(Color=(label="Cohort",))` to title

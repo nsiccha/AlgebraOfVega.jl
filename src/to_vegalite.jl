@@ -4119,6 +4119,8 @@ function _finish_vegalite!(spec, v, sc=nothing)
         isempty(labelled) || _each_ribbon_view!(s -> _separate_legend_titles!(s, labelled), spec)
     end
     _each_ribbon_view!(_apply_tooltip_titles!, spec)
+    # Last, once every pass and setting that titles an axis has run.
+    _each_ribbon_view!(_drop_composite_axis_names!, spec)
 end
 
 # Complete the histogram defaults, word the estimate rows in the figure's

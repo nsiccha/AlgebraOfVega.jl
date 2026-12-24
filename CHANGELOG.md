@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.215
+
+- **An interval's column name no longer joins a labelled axis title.** With a point
+  mapped as `:mid => "Difference (%)"` and unlabelled `Rangebars` on the same axis, the
+  title read "Difference (%), lo". It now reads "Difference (%)". This holds for
+  `Rangebars`, `Errorbars` and `BoxPlot` in `vdraw` and `vsave`, as it already did for
+  other marks: once a layer labels a shared axis, layers without a label add nothing.
+  Two different labels are still joined, and tooltips still name the columns (snag
+  `layer-a-labelled-978a5924`).
+
 ## 0.2.214
 
 - **A link to a place in the open page no longer loads the page again under `share_params`.** When
