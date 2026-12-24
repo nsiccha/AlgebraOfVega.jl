@@ -3931,7 +3931,7 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
             elseif sk == "transform"
                 # Keeps what AoV generated (a map's lookup, a `density()`), and
                 # reaches a layer with its own data too.
-                _browser_smooths!(spec)
+                _browser_fits!(spec)
                 _prepend_transform!(spec, _transform_list(val))
             elseif sk == "select" && val isa SelectGroupOptions
                 # Follows a link group's click selection: lowered last, onto
@@ -3972,7 +3972,7 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
         end
     end
     if !isnothing(select_fields)
-        _browser_smooths!(spec)   # they fit the rows a reader selects
+        _browser_fits!(spec)   # they fit the rows a reader selects
         add_select_filters!(spec, v.drawable, select_fields)
     end
     auto_legend = interactive && !_has_vl_params(spec)
@@ -4069,7 +4069,7 @@ function _finish_vegalite!(spec, v, sc=nothing)
     spec = _finish_ribbon_views!(spec)
     _each_ribbon_view!(_apply_axis_defaults!, spec)
     _each_ribbon_view!(s -> _apply_single_axis_titles!(_apply_panel_labels!(s, v), v), spec)
-    _each_ribbon_view!(_name_smooth_rows!, spec)
+    _each_ribbon_view!(_name_fit_rows!, spec)
     spec = _name_tables!(_record_summary!(spec, v))
     # These passes need the final layout and all authored tooltip rows.
     _each_ribbon_view!(_tie_paint_scales!, spec)
@@ -4546,8 +4546,8 @@ end
 # Vega-Lite drops one with "Selection not supported for errorbar yet.", so a
 # faceted figure whose first layer was a `Rangebars` had no pan or zoom (snag
 # `drew-a-faceted-f-c1afd58d`). Composite layers are passed over; their marks
-# still zoom through the scales they share with the owner. So is a `smooth()`'s
-# band, which the page may drop (`_browser_smooths!`): its line, right after it,
+# still zoom through the scales they share with the owner. So is a computed fit's
+# band, which the page may drop (`_browser_fits!`): its line, right after it,
 # stays, and with it the names of the zoom's signals. `nothing` when no other
 # layer encodes a zoomed channel.
 function _zoom_owner(layers::AbstractVector, channels)
@@ -4555,7 +4555,7 @@ function _zoom_owner(layers::AbstractVector, channels)
         enc isa AbstractDict ? filter(ch -> haskey(enc, ch), channels) : String[])
     best = nothing
     for l in layers
-        (l isa AbstractDict && !_unit_is_composite(l) && !_is_smooth_band(l)) || continue
+        (l isa AbstractDict && !_unit_is_composite(l) && !_is_fit_band(l)) || continue
         chs = encoded(l)
         length(chs) == length(channels) && return (l, chs)
         length(chs) > length(something(best, (nothing, String[]))[2]) && (best = (l, chs))

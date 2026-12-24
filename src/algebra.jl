@@ -575,6 +575,8 @@ Kernel density estimate of the mapped variable (AlgebraOfGraphics' `density`).
 - `direction=:y` draws the curve over the y axis.
 - `kernel`: `sdraw` takes any that KernelDensity.jl does; `vdraw` draws the normal kernel and
   refuses another.
+
+`vdraw` refuses `weights=`; `sdraw` weights the estimate with them.
 """
 density(; options...) = transformation(DensityAnalysis(; options...))
 
@@ -624,6 +626,12 @@ band, computed by GLM at `level` on `npoints` grid points per colour group.
 Bands require `npoints ≥ 2`, `0 < level < 1`, a full-rank intercept/slope design and
 positive residual degrees of freedom. `dropcollinear` is passed to GLM's fit;
 GLM does not support intervals for rank-deficient fits even when it is `true`.
+Rows with a `missing`, `NaN` or infinite x or y are left out.
+
+In `vdraw` GLM computes a figure with a band before the page opens. Where the browser fits
+the line itself the band goes, in the cases [`smooth`](@ref) lists.
+
+`vdraw` refuses `weights=`; `sdraw` fits with them.
 """
 linear(; options...) = transformation(LinearAnalysis(; options...))
 
@@ -646,12 +654,14 @@ Loess.jl computes the line and its confidence band, one per colour group and pan
 small to estimate its scatter has a line without a band.
 
 In `vdraw` the page cannot run Loess.jl. Once a reader regroups the points or changes an
-axis in the channel picker, or the page changes the rows (`append_data`, `update_data`), the
-browser fits the line itself, on `span` of the points, and the band goes. It does so from the
+axis in the channel picker, splits a figure drawn without panels into panels, or the page
+changes the rows (`append_data`, `update_data`), the browser fits the line itself, on `span` of the points, and the band goes. It does so from the
 start where it chooses the rows: with `config(frame=…)`, `config(select=…)` or
 `config(transform=…)`, a table the page computes, and a faceted figure of a
 [`by_url`](@ref) or named table. `degree`, `npoints`, `interval` and `level` do not reach
 that line. A faceted figure takes new rows through `update_spec` only.
+
+`vdraw` refuses `weights=`, and `sdraw` ignores them: Loess.jl fits without weights.
 """
 smooth(; options...) = transformation(SmoothAnalysis(; options...))
 

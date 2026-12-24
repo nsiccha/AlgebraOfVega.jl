@@ -15,6 +15,20 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.208
+
+- **The band of `linear()` follows its line in the channel picker.** A pick that groups the points
+  differently or changes an axis, and new rows from the page, left the band where the old rows had
+  put it. The line and the band now both come from GLM.jl, as those of `smooth()` come from
+  Loess.jl. After such a change the browser fits the line anew and the band goes.
+- **Panels picked for a coloured `smooth()` hold their own curve.** In a figure drawn without
+  panels, each new panel drew the curves and bands of all groups (since 0.2.206).
+- The line of `linear()` moves with an axis the reader picks. It stayed on the old variable.
+- `linear()` with a band leaves out missing, `NaN` and infinite values. It stopped with an error.
+- **`linear()`, `smooth()` and `density()` refuse `weights=` in `vdraw`.** They drew the
+  unweighted figure without a message. **Breaking:** a call that passes them now stops with an
+  error. Leave them out, or use `sdraw`, which weights `linear()` and `density()`.
+
 ## 0.2.207
 
 - **Captions, menus and channel pickers speak the page's language.** On a page that declares
