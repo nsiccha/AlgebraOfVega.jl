@@ -1001,7 +1001,10 @@ end
     compute_smooth_ci(xs, ys; bandwidth=0.75, npoints=100, level=0.95)
 
 Compute a local smoothing confidence band using a moving-window approach.
-At each grid point, uses a weighted local mean +/- t*SE within the bandwidth window.
+At each grid point, uses a tricube-weighted local mean ± t·SE within the bandwidth
+window. The weights leave `(Σw)² / Σw²` effective observations, which set both the
+standard error and the degrees of freedom of t. A grid point with fewer than three
+points in its window, or fewer than two effective ones, gets no row.
 """
 function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.75, npoints=100, level=0.95)
     n = length(xs)
@@ -1009,8 +1012,6 @@ function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.7
     xrange = xmax - xmin
     half_w = bandwidth * xrange / 2
     xgrid = range(xmin, xmax, length=npoints)
-    alpha = 1 - level
-    z = alpha < 0.01 ? 2.576 : alpha < 0.05 ? 1.96 : alpha < 0.10 ? 1.645 : 1.28
 
     rows = _Row[]
     for xp in xgrid
@@ -1031,9 +1032,12 @@ function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.7
         end
         tw = sum(weights)
         wmean = sum(w*v for (w,v) in zip(weights, vals)) / tw
-        wvar = sum(w*(v - wmean)^2 for (w,v) in zip(weights, vals)) / tw
-        se = sqrt(wvar / nw)
-        push!(rows, _Row("x" => xp, "y_hat" => wmean, "y_lo" => wmean - z*se, "y_hi" => wmean + z*se))
+        neff = tw^2 / sum(abs2, weights)
+        # Below one degree of freedom t's quantiles grow without bound.
+        neff >= 2 || continue
+        wvar = sum(w*(v - wmean)^2 for (w,v) in zip(weights, vals)) / (tw * (1 - 1/neff))
+        half = quantile(GLM.TDist(neff - 1), (1 + level) / 2) * sqrt(wvar / neff)
+        push!(rows, _Row("x" => xp, "y_hat" => wmean, "y_lo" => wmean - half, "y_hi" => wmean + half))
     end
     rows
 end

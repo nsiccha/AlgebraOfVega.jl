@@ -3287,11 +3287,22 @@ end
 """Translate an AoG-style `facet=(; linkxaxes, linkyaxes)` NamedTuple into a VL `resolve.scale` dict."""
 function _facet_nt_to_resolve_scale(nt)
     out = Dict{String,Any}()
-    linkx = get(nt, :linkxaxes, nothing)
-    linky = get(nt, :linkyaxes, nothing)
-    (linkx === :none || linkx === false) && (out["x"] = "independent")
-    (linky === :none || linky === false) && (out["y"] = "independent")
+    for (key, axis) in (:linkxaxes => "x", :linkyaxes => "y")
+        _links_axes(key, get(nt, key, nothing)) || (out[axis] = "independent")
+    end
     out
+end
+
+# Whether every panel shares the axis. Vega-Lite shares a scale among all panels of
+# a facet or none, so AoG's values between the two are refused, not ignored.
+_links_axes(_, ::Union{Nothing,Automatic}) = true
+function _links_axes(key, link)
+    link in (:all, true) && return true
+    link in (:none, false) && return false
+    between = key === :linkxaxes ? :colwise : :rowwise
+    throw(ArgumentError("config(facet=(; $key=$(repr(link)))): the browser plot takes `:all` (every panel shares the axis, " *
+        "the default) or `:none` (each panel has its own)." *
+        (link in (between, :minimal) ? " Vega-Lite cannot link the panels of one $(key === :linkxaxes ? "column" : "row") only; `sdraw` can." : "")))
 end
 
 """

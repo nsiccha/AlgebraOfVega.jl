@@ -42,7 +42,6 @@ sample_faceted_observations
 ```@docs
 default_explorer_datasets
 explorer_widget
-write_explorer_assets
 explorer_controls_html
 explorer_js
 explorer_data_init_js

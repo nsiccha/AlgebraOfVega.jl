@@ -2,7 +2,7 @@
 
 julia_version = "1.10.12"
 manifest_format = "2.0"
-project_hash = "ac35aff7bbac42fd2faf9278c6d27a99e1a76760"
+project_hash = "f003a9a70909c180c6393df9c3a868f2ada0c818"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -92,7 +92,7 @@ version = "0.13.2"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "OrderedCollections", "SHA", "Statistics", "StatsBase", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.192"
+version = "0.2.205"
 weakdeps = ["AlgebraOfGraphics", "Makie"]
 
     [deps.AlgebraOfVega.extensions]

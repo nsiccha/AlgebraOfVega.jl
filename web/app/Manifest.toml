@@ -92,7 +92,7 @@ version = "0.13.2"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "OrderedCollections", "SHA", "Statistics", "StatsBase", "Tables", "Treebars"]
 path = "../.."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.192"
+version = "0.2.205"
 weakdeps = ["AlgebraOfGraphics", "Makie"]
 
     [deps.AlgebraOfVega.extensions]
@@ -101,7 +101,7 @@ weakdeps = ["AlgebraOfGraphics", "Makie"]
     AlgebraOfVegaMakiePlotTypesExt = "Makie"
 
 [[deps.AlgebraOfVegaGallery]]
-deps = ["AlgebraOfGraphics", "AlgebraOfVega", "CairoMakie", "Cairo_jll", "ComputePipeline", "Dates", "DynamicObjects", "FillArrays", "FreeType", "FreeType2_jll", "GeometryBasics", "Glib_jll", "HTMX", "HTMXObjects", "HarfBuzz_jll", "ImageCore", "JSON", "JpegTurbo", "Makie", "OpenBLASConsistentFPCSR_jll", "OpenEXR_jll", "PNGFiles", "Pango_jll", "PrecompileTools", "QOI", "Random", "ShaderAbstractions", "Statistics", "Tables", "Test", "Treebars", "WebP"]
+deps = ["AlgebraOfGraphics", "AlgebraOfVega", "CairoMakie", "Cairo_jll", "ComputePipeline", "Dates", "DynamicObjects", "FillArrays", "FreeType", "FreeType2_jll", "GeometryBasics", "Glib_jll", "HTMX", "HTMXObjects", "HarfBuzz_jll", "ImageCore", "JSON", "JpegTurbo", "Makie", "OpenBLASConsistentFPCSR_jll", "OpenEXR_jll", "PNGFiles", "Pango_jll", "PrecompileTools", "QOI", "Random", "ShaderAbstractions", "Statistics", "Tables", "Test", "WebP"]
 path = ".."
 uuid = "e3a1b2c4-d5e6-4f7a-8b9c-0d1e2f3a4b5c"
 version = "0.1.0"

@@ -9,11 +9,6 @@ import HTMX
 import AlgebraOfGraphics, CairoMakie
 using JSON
 using Random, Tables, Statistics
-# Load Treebars before importing RecordingRoutes — Treebars activates
-# HTMXObjects's HTMXObjectsTreebarsExt, which injects `RecordingRoutes`
-# into the HTMXObjects namespace.
-using Treebars
-using HTMXObjects: RecordingRoutes
 
 # --- Sample datasets (from AlgebraOfVega.datasets) ---
 # Local aliases to keep existing plot code unchanged
@@ -70,15 +65,6 @@ faceted_observations(; kw...) = sample_faceted_observations(; kw...)
             save(s)
             fid in s
         end
-    end
-
-    # Recording flow (HTMXObjectsTreebarsExt's `RecordingRoutes`).
-    recording_dir  = joinpath(dirname(dirname(@__DIR__)), "docs", "src", "public", "live-aov")
-    recording_base = get(ENV, "RECORD_BASE_PREFIX", "/AlgebraOfVega.jl/dev/live-aov")
-    recording_paths = let ids = [it.id for it in gallery.items]
-        ["/";
-         ["/entries/$id/$route" for id in ids for route in ("plot", "standalone", "spec")];
-         ["/aov_runtime_js", "/explorer", "/flagged"]]
     end
 
     explorer_datasets = default_explorer_datasets()
@@ -593,18 +579,6 @@ end""")),
             h.script(src="https://cdn.jsdelivr.net/npm/htmx-ext-ws@2.0.4")),
     )
 
-    # Serve the AoV vega-embed runtime JS as a plain script so external
-    # docs (VitePress, README inserts, etc.) can pull it in alongside
-    # vega-embed without scraping it out of `htmx(…)`'s page wrapper.
-    # Strips the wrapping `<script>...</script>` and serves the body
-    # with `Content-Type: application/javascript`.
-    @get aov_runtime_js() = let
-        wrapped = sprint(show, MIME"text/html"(), vega_runtime())
-        body = replace(wrapped, r"^\s*<script[^>]*>"i => "")
-        body = replace(body, r"</script>\s*$"i => "")
-        MIMEResponse("application/javascript; charset=utf-8", body)
-    end
-
     @get compact() = h.div(; class="aov-grid-page")(
         h.h2("AlgebraOfVega Gallery"),
         h.div(; class="htmxo-grid aov-grid-dense")(
@@ -706,12 +680,6 @@ end""")),
             )
         end
     end
-
-    # `/record_gallery` is provided by the @include below. It mounts
-    # HTMXObjects's `RecordingRoutes` (from HTMXObjectsTreebarsExt) at the
-    # `/record_gallery` prefix and supplies the gallery path enumerator
-    # plus the docs-deploy `record_base` URL prefix. `?force=true`
-    # invalidates the cached run and re-records.
 
     @get flagged() = begin
         flags = __appdata__.flags.load()
@@ -815,14 +783,6 @@ end""")),
     # catalog from the package project and runs each selection in an isolated
     # Pkg.test child process.
     @include tests = TestRoutes(; project=pkgdir(AlgebraOfVega))
-
-    @include record_gallery = RecordingRoutes(;
-        app_type=AppContext,
-        paths=__appdata__.recording_paths,
-        record_dir=__appdata__.recording_dir,
-        record_base=__appdata__.recording_base,
-        label="Recording AoV gallery",
-    )
 end
 
 function __init__()
