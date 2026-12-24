@@ -20,7 +20,8 @@ using TestItemRunner
                 "<body>" * plot("dt-page") * "<dialog id='one'>" * plot("dt-one") * "</dialog><dialog id='two'>" * plot("dt-two") *
                 "</dialog><div id='pop' popover>" * plot("dt-pop") * "</div><script>" *
                 read(joinpath(@__DIR__, "dialog_tooltip.js"), String) * "</script></body>")
-            output = chrome_output(`$node $(joinpath(@__DIR__, "dialog_tooltip.mjs")) $chrome $file $(joinpath(dir, "profile"))`,
+            driver = joinpath(@__DIR__, "dialog_tooltip.mjs")
+            output = chrome_output(`$node $driver $chrome $file $(joinpath(dir, "profile"))`,
                 joinpath(dir, "chrome.log"))
             result = match(r"<pre id=\"aov-dialog-tooltip-results\">([^<]*)</pre>", output)
             @test !isnothing(result)
