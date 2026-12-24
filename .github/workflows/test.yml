@@ -70,6 +70,8 @@ jobs:
           # Current PrecompileTools with the reviewed Julia 1.10 compiler adapter.
           git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
           git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
+          # Confidence bands in linear memory, until JuliaStats has them.
+          git clone -b dogfood https://github.com/nsiccha/Loess.jl.git "$DEPS/Loess.jl"
           # Released test command line (0.1.2); Julia 1.10 ignores [sources].
           git clone https://github.com/nsiccha/SelectiveTests.jl.git "$DEPS/SelectiveTests.jl"
           git -C "$DEPS/SelectiveTests.jl" checkout --detach aee4dfba34623188dc7bb35d0e5fbac83edeaabc
@@ -93,6 +95,7 @@ jobs:
               PackageSpec(path=joinpath(deps, "HTMXObjects.jl")),
               PackageSpec(path=joinpath(deps, "Treebars.jl")),
               PackageSpec(path=joinpath(deps, "PrecompileTools.jl")),
+              PackageSpec(path=joinpath(deps, "Loess.jl")),
               PackageSpec(path=joinpath(deps, "SelectiveTests.jl")),
             ])
             Pkg.resolve()

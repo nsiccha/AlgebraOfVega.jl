@@ -632,10 +632,17 @@ end
 Local regression smoother (AlgebraOfGraphics' `smooth`). `interval=nothing` draws the
 line alone.
 
-`vdraw` lets Vega-Lite fit the line on `span` of the points. Its band is an estimate of
-its own: a weighted mean over a window of `span` of the x range, with a Student-t
-interval for `level`. It is not centred on the line, and can miss it where y changes
-steeply or the points are unevenly spread in x. `npoints` and `degree` reach `sdraw` only.
+Loess.jl computes the line and its confidence band, one per colour group and panel, at
+`npoints` places. Rows with a `missing`, `NaN` or infinite x or y are left out. A group too
+small to estimate its scatter has a line without a band.
+
+In `vdraw` the page cannot run Loess.jl. Once a reader regroups the points or changes an
+axis in the channel picker, or the page changes the rows (`append_data`, `update_data`), the
+browser fits the line itself, on `span` of the points, and the band goes. It does so from the
+start where it chooses the rows: with `config(frame=…)`, `config(select=…)` or
+`config(transform=…)`, a table the page computes, and a faceted figure of a
+[`by_url`](@ref) or named table. `degree`, `npoints`, `interval` and `level` do not reach
+that line. A faceted figure takes new rows through `update_spec` only.
 """
 smooth(; options...) = transformation(SmoothAnalysis(; options...))
 

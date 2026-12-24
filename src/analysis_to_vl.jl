@@ -998,63 +998,42 @@ function compute_linear_ci(xs::AbstractVector, ys::AbstractVector;
 end
 
 """
-    compute_smooth_ci(xs, ys; bandwidth=0.75, npoints=100, level=0.95)
+    compute_smooth_fit(xs, ys; npoints=200, span=0.75, degree=2, interval=:confidence, level=0.95)
 
-Compute a local smoothing confidence band using a moving-window approach.
-At each grid point, uses a tricube-weighted local mean ± t·SE within the bandwidth
-window. The weights leave `(Σw)² / Σw²` effective observations, which set both the
-standard error and the degrees of freedom of t. A grid point with fewer than three
-points in its window, or fewer than two effective ones, gets no row.
+Adapt Loess.jl's fit and its confidence band to Vega-Lite rows with fields x, y_hat, y_lo,
+y_hi, or x and y_hat for `interval=nothing`. Rows with a `missing` or `NaN` value are left
+out, as AlgebraOfGraphics does, and so are infinite ones, as Vega does. `y_lo` and `y_hi`
+are `nothing` for a fit without residual degrees of freedom, whose band is undefined.
 """
-function compute_smooth_ci(xs::AbstractVector, ys::AbstractVector; bandwidth=0.75, npoints=100, level=0.95)
-    n = length(xs)
-    xmin, xmax = minimum(xs), maximum(xs)
-    xrange = xmax - xmin
-    half_w = bandwidth * xrange / 2
-    xgrid = range(xmin, xmax, length=npoints)
-
-    rows = _Row[]
-    for xp in xgrid
-        # Tricube weights
-        weights = Float64[]
-        vals = Float64[]
-        for (xi, yi) in zip(xs, ys)
-            u = abs(xi - xp) / half_w
-            if u < 1
-                w = (1 - u^3)^3
-                push!(weights, w)
-                push!(vals, yi)
-            end
-        end
-        nw = length(vals)
-        if nw < 3
-            continue
-        end
-        tw = sum(weights)
-        wmean = sum(w*v for (w,v) in zip(weights, vals)) / tw
-        neff = tw^2 / sum(abs2, weights)
-        # Below one degree of freedom t's quantiles grow without bound.
-        neff >= 2 || continue
-        wvar = sum(w*(v - wmean)^2 for (w,v) in zip(weights, vals)) / (tw * (1 - 1/neff))
-        half = quantile(GLM.TDist(neff - 1), (1 + level) / 2) * sqrt(wvar / neff)
-        push!(rows, _Row("x" => xp, "y_hat" => wmean, "y_lo" => wmean - half, "y_hi" => wmean + half))
-    end
-    rows
+function compute_smooth_fit(xs::AbstractVector, ys::AbstractVector;
+                            npoints=200, span=0.75, degree=2, interval=:confidence, level=0.95)
+    npoints >= 2 || throw(ArgumentError("smooth() requires npoints ≥ 2"))
+    known(v) = !ismissing(v) && isfinite(v)
+    keep = [known(x) && known(y) for (x, y) in zip(xs, ys)]
+    x, y = Float64.(xs[keep]), Float64.(ys[keep])
+    isempty(x) && return _Row[]
+    model = Loess.loess(x, y; span, degree)
+    grid = collect(range(extrema(x)...; length=npoints))
+    isnothing(interval) && return [_Row("x" => x, "y_hat" => y) for (x, y) in zip(grid, Loess.predict(model, grid))]
+    fit = Loess.predict(model, grid; interval, level)
+    bound(v) = isfinite(v) ? v : nothing
+    [_Row("x" => x, "y_hat" => y, "y_lo" => bound(lo), "y_hi" => bound(hi))
+     for (x, y, lo, hi) in zip(grid, fit.predictions, fit.lower, fit.upper)]
 end
 
 _fit_transform(::LinearAnalysis, x, y) =
     Dict{String,Any}("regression" => y, "on" => x, "method" => "linear")
 _fit_transform(a::SmoothAnalysis, x, y) =
-    Dict{String,Any}("loess" => y, "on" => x, "bandwidth" => a.span)
+    Dict{String,Any}("loess" => y, "on" => x, "bandwidth" => a.span, "as" => ["x", "y_hat"])
 
 _fit_band(a::LinearAnalysis, xs, ys, interval) =
     compute_linear_ci(xs, ys; interval, level=a.level, npoints=a.npoints,
                       dropcollinear=a.dropcollinear)
-_fit_band(a::SmoothAnalysis, xs, ys, _) =
-    compute_smooth_ci(xs, ys; bandwidth=a.span, level=a.level)
+_fit_band(a::SmoothAnalysis, xs, ys, interval) =
+    compute_smooth_fit(xs, ys; interval, a.npoints, a.span, a.degree, a.level)
 
 # One band per group of `fields`: each colour in each panel, as Vega-Lite fits
-# the lines.
+# the lines. A `smooth()` has its line in the same rows.
 function _fit_rows(a, table, x, y, fields, interval)
     xs = Tables.getcolumn(table, Symbol(x))
     ys = Tables.getcolumn(table, Symbol(y))
@@ -1072,54 +1051,162 @@ function _fit_rows(a, table, x, y, fields, interval)
     rows
 end
 
-# The line uses the source columns and the band uses computed columns.
+# A linear fit's line uses the source columns and its band computed columns.
 # Both carry the source selector's explicit label and own their encoding dicts.
 function _fit_channel(selector, field; type="quantitative")
     label = _field_label(selector)
     vl_enc(field; type, title=label == _field_name(selector) ? nothing : label)
 end
 
-function analysis_to_vl(a::Union{LinearAnalysis,SmoothAnalysis}, layer::Layer; is_sublayer=false)
-    table = extract_data(layer)
+# The parts both fits share: the source columns, and a line over them with the
+# browser's own fit in its `transform`.
+function _fit_parts(a, layer::Layer)
     xsel, ysel = get(layer.positional, 1, :x), get(layer.positional, 2, :y)
     x, y = _field_name(xsel), _field_name(ysel)
     color = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
-
-    function encoding(xfield, yfield)
-        enc = Dict{String,Any}("x" => _fit_channel(xsel, xfield), "y" => _fit_channel(ysel, yfield))
-        if !isnothing(color)
-            enc["color"] = _fit_channel(layer.named[:color], color; type="nominal")
-        end
+    # `channel` writes one position channel from its selector and field.
+    function encoding(xfield, yfield, channel=_fit_channel)
+        enc = Dict{String,Any}("x" => channel(xsel, xfield), "y" => channel(ysel, yfield))
+        isnothing(color) || (enc["color"] = _fit_channel(layer.named[:color], color; type="nominal"))
         enc
     end
-
-    facet, facet_fields = _extract_facet_info(layer)
     transform = _fit_transform(a, x, y)
     mark = Dict{String,Any}("type" => "line")
-    if isnothing(color)
-        mark["color"] = "firebrick"
-    else
-        transform["groupby"] = [color]
-    end
+    isnothing(color) && (mark["color"] = "firebrick")
+    facet, facet_fields = _extract_facet_info(layer)
+    # Vega-Lite may run a fit before it splits the rows into panels, and the fit
+    # keeps only the columns it groups by: the panels' too.
+    groupby = unique(String[something(color, String[]); facet_fields])
+    isempty(groupby) || (transform["groupby"] = groupby)
     line = Dict{String,Any}("mark" => mark, "transform" => [transform], "encoding" => encoding(x, y))
-    isnothing(table) && return _wrap_with_facet!(line, facet)
+    (; x, y, line, encoding, facet, fields=unique(String[facet_fields; something(color, String[])]))
+end
 
-    spec = line
+function _fit_band_layer(encoding, rows)
+    encoding["y2"] = vl_enc("y_hi")
+    Dict{String,Any}("mark" => vl_mark("area"; opacity=0.2, line=false), "encoding" => encoding,
+        "data" => rows, _AOV_INTERVAL => true)
+end
+
+function analysis_to_vl(a::LinearAnalysis, layer::Layer; is_sublayer=false)
+    table = extract_data(layer)
+    fit = _fit_parts(a, layer)
+    isnothing(table) && return _wrap_with_facet!(fit.line, fit.facet)
+
+    spec = fit.line
     interval = _resolved_band_interval(a)
     if !isnothing(interval)
-        rows = _fit_rows(a, table, x, y, unique(String[facet_fields; something(color, String[])]), interval)
-        enc = encoding("x", "y_lo")
-        enc["y2"] = vl_enc("y_hi")
-        band = Dict{String,Any}(
-            "mark" => vl_mark("area"; opacity=0.2, line=false),
-            "encoding" => enc,
-            "data" => Dict{String,Any}("values" => rows),
-            _AOV_INTERVAL => true,
-        )
-        spec = Dict{String,Any}("layer" => [band, line])
+        rows = Dict{String,Any}("values" => _fit_rows(a, table, fit.x, fit.y, fit.fields, interval))
+        spec = Dict{String,Any}("layer" => [_fit_band_layer(fit.encoding("x", "y_lo"), rows), fit.line])
     end
     spec["data"] = data_to_vl(table)
-    _wrap_with_facet!(spec, facet)
+    _wrap_with_facet!(spec, fit.facet)
+end
+
+# --- smooth() ---
+#
+# Loess.jl computes the line and the band here, as one table both layers draw.
+# The page cannot run it, so each layer also carries, as `_aovSmooth`, the
+# browser's own fit of the source rows: the `transform`, which writes the
+# columns the line draws, and the source `data` (absent when that is the
+# figure's top-level table; a band's holds at most its name).
+# `_browser_smooths!` here and `_browserSmooths` in vendor/aov-runtime.js draw
+# that fit instead, and drop the layers marked `band`, when the rows of a fit
+# are chosen or changed in the browser.
+const _AOV_SMOOTH = "_aovSmooth"
+
+function analysis_to_vl(a::SmoothAnalysis, layer::Layer; is_sublayer=false)
+    table = extract_data(layer)
+    fit = _fit_parts(a, layer)
+    # The columns are computed, so the source's name or label is their title.
+    titled(selector, field) = vl_enc(field; type="quantitative", title=_field_label(selector))
+    line = fit.line
+    line["encoding"] = fit.encoding("x", "y_hat", titled)
+    isnothing(table) && return _wrap_with_facet!(line, fit.facet)
+    source = data_to_vl(table)
+    if !isnothing(_bound_binding(table))   # rows the page computes
+        line["data"] = source
+        return _wrap_with_facet!(line, fit.facet)
+    end
+
+    interval = _resolved_band_interval(a)
+    rows = Dict{String,Any}("values" => _fit_rows(a, table, fit.x, fit.y, fit.fields, interval))
+    line["data"] = rows
+    line[_AOV_SMOOTH] = Dict{String,Any}("transform" => pop!(line, "transform"), "data" => source)
+    layers = Dict{String,Any}[line]
+    if !isnothing(interval)
+        band = _fit_band_layer(fit.encoding("x", "y_lo", titled), rows)
+        band[_AOV_SMOOTH] = Dict{String,Any}("band" => true, "transform" => deepcopy(line[_AOV_SMOOTH]["transform"]),
+            "data" => Dict{String,Any}(k => v for (k, v) in source if k == "name"))
+        # A line over all rows keeps its colour in the channel picker, so its
+        # band does too.
+        haskey(line["encoding"], "color") || (band["_keep_color"] = true)
+        pushfirst!(layers, band)
+    end
+    spec = Dict{String,Any}("layer" => layers)
+    if !is_sublayer
+        spec["data"] = source
+        _inherit_smooth_source!(spec)
+    end
+    _wrap_with_facet!(spec, fit.facet)
+end
+
+# The source rows of `spec`'s fits are the figure's top-level table.
+_inherit_smooth_source!(spec) = foreach(get(get(spec, "spec", spec), "layer", ())) do l
+    haskey(l, _AOV_SMOOTH) ? delete!(l[_AOV_SMOOTH], "data") : delete!(l, "data")
+end
+
+# Name the computed rows of a finished figure, and write them once: the line
+# refers to the table its band holds. Vega-Lite calls the first unnamed table a
+# mark draws `source_0`, the name a page changes the figure's rows by, which the
+# computed rows never are. The runtime keeps a source of the fit's own under a
+# name too, for the data tables. `vconcat` numbers its panels' tables again.
+function _name_smooth_rows!(spec)
+    n, name, rows = 0, "", nothing
+    _foreach_mark_unit(spec) do unit
+        haskey(unit, _AOV_SMOOTH) && haskey(unit, "data") || return
+        given = get(unit["data"], "values", rows)
+        if given === rows
+            unit["data"] = Dict{String,Any}("name" => name)
+        else
+            n, rows = n + 1, given
+            name = unit["data"]["name"] = "aov_smooth_$n"
+        end
+        source = get(unit[_AOV_SMOOTH], "data", nothing)
+        isnothing(source) || startswith(get(source, "name", "aov_"), "aov_") && (source["name"] = name * "_source")
+    end
+    spec
+end
+
+# Draw every `smooth()` of a spec as the browser fits it, without its band.
+_browser_smooths!(_) = nothing
+_is_smooth_band(l) = l isa AbstractDict && haskey(get(l, _AOV_SMOOTH, l), "band")
+function _browser_smooths!(layers::AbstractVector)
+    # A band stands right before its line, which takes its legend selection.
+    for (band, line) in zip(layers, Iterators.drop(layers, 1))
+        _is_smooth_band(band) && haskey(band, "params") &&
+            (line["params"] = Any[band["params"]..., get(line, "params", ())...])
+    end
+    filter!(!_is_smooth_band, layers)
+    foreach(_browser_smooths!, layers)
+end
+function _browser_smooths!(node::AbstractDict)
+    fit = pop!(node, _AOV_SMOOTH, nothing)
+    if !isnothing(fit)
+        delete!(node, "data")
+        haskey(fit, "data") && (node["data"] = fit["data"])
+        # The layer's other transforms read the drawn columns, except the filter
+        # that finds the computed rows in a faceted figure's one table.
+        node["transform"] = Any[fit["transform"]...;
+            [t for t in get(node, "transform", ()) if !startswith(string(get(t, "filter", "")), "datum.__src === ")]]
+    end
+    foreach(k -> _browser_smooths!(get(node, k, nothing)), ("layer", "hconcat", "vconcat", "concat", "spec"))
+    # Without its last interval, a finished figure has no switch for them.
+    if haskey(get(node, "_aov", node), "intervals")
+        left = false
+        _foreach_mark_unit(u -> (left |= haskey(u, _AOV_INTERVAL)), node)
+        left || delete!(node["_aov"], "intervals")
+    end
 end
 
 # The attributes that place and size a `BarPlot`'s bars. A bar analysis

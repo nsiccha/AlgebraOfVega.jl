@@ -122,6 +122,7 @@ end
 # `name`: a filter first in every unit's transforms, and the parameter with its
 # initial value. The runtime sets the parameter on the live view.
 function _filter_by_param!(spec::Dict, filter::String, name::String, value)
+    _browser_smooths!(spec)   # they fit the rows the filter keeps
     _each_frame_unit(spec) do unit
         rest = something(_as_vec(get(unit, "transform", nothing)), Any[])
         unit["transform"] = Any[Dict{String,Any}("filter" => filter); rest...]

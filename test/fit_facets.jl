@@ -10,7 +10,8 @@ using TestItemRunner
     rows = [(; x, y=(p == "p1" ? 1.0 : -3.0) * x + (g == "a" ? 0.0 : 5.0) + sin(3x), g, p)
             for p in ["p1", "p2"] for g in ["a", "b"] for x in 1.0:8.0]
     xy(; kw...) = data(rows) * mapping(:x, :y; kw...)
-    bands(vl) = [r for rs in A._inline_row_sets(vl) for r in rs if haskey(r, "y_lo")]
+    # A smooth()'s line and band draw one table.
+    bands(vl) = [r for rs in unique(objectid, A._inline_row_sets(vl)) for r in rs if haskey(r, "y_lo")]
     values(rs) = [(r["x"], r["y_lo"], r["y_hi"]) for r in rs]
 
     facets = [(; col=:p) => Dict("column" => "p"), (; row=:p) => Dict("row" => "p"), (; layout=:p) => "p",

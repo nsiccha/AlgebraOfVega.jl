@@ -2413,6 +2413,10 @@ window.AoV = window.AoV || {
         if (st.view === view) return true;
         st.view = view;
         var pristine = this._cloneSpec(st.specs[view], true);
+        // Rows sent since the first render: as `_refitSmooths` left the plot.
+        if ((this._liveRows[id] || {})[this._topDataset(pristine)]) {
+            this._browserSmooths(pristine, function(l) { return !l._aovSmooth.data; });
+        }
         this._refreshLegendSelections(pristine);
         this._broadcastCrossSource(pristine);
         var shown = pristine;
@@ -3354,14 +3358,15 @@ window.AoV = window.AoV || {
         }
         el.dispatchEvent(new CustomEvent('aov:error', {bubbles: true, detail: {id: id, error: err}}));
     },
-    _embed: function(id, spec, opts, keepData, into) {
-        try { return this._prepareEmbed(id, spec, opts, keepData, into); }
+    // `state` (`_viewportState`): the zoom and selections the first drawing takes.
+    _embed: function(id, spec, opts, keepData, into, state) {
+        try { return this._prepareEmbed(id, spec, opts, keepData, into, state); }
         catch (err) {
             this._renderError(id, into || this._plotElement(id), this._embedTok[id], err);
             return Promise.resolve();
         }
     },
-    _prepareEmbed: function(id, spec, opts, keepData, into) {
+    _prepareEmbed: function(id, spec, opts, keepData, into, state) {
         opts = this._withDefaultActions(opts);
         var self = this;
         self._watchRemovals();
@@ -3435,7 +3440,7 @@ window.AoV = window.AoV || {
         // Held by reference so an in-place data swap (updateSpec) reaches
         // the resize/fit re-embeds this embed schedules.
         if (self._cur[id] && self._cur[id].unshare) self._cur[id].unshare();
-        var cur = self._cur[id] = {spec: origSpec, inputs: self._sharedInputs(origSpec)};
+        var cur = self._cur[id] = {spec: origSpec, inputs: self._sharedInputs(origSpec), state: state || null};
         // A linked plot that appears while its group shows a key (a fragment
         // swapped in under a hovered table row) shows it too.
         if (!sameEl) self._joinLinkState(id);
@@ -3531,10 +3536,11 @@ window.AoV = window.AoV || {
             var embedded;
             try { embedded = vegaEmbed('#' + id, s, self._withViewLog(id, self._withLiveRows(id, embedOpts, gen, s))); }
             catch (err) { settle(); throw err; }
-            if (slot && slot.state) {
+            var state = slot && slot.state || cur.state;
+            if (state) {
                 embedded = Promise.resolve(embedded).then(function(result) {
                     if (self._gens[id] !== gen || self._embedTok[id] !== tok) return result;
-                    var state = slot.state, view = result.view;
+                    var view = result.view;
                     // Replay before installing listeners. Restoring a legend
                     // after _legendZoomWatch would clear the reader's zoom.
                     return Promise.resolve().then(function() {
@@ -3560,6 +3566,7 @@ window.AoV = window.AoV || {
                 self._results[id] = result;
                 drawn = true;
                 delete cur.inputs;
+                cur.state = null;
                 if (slot) slot.state = null;
                 self._redraws[id] = again;
                 var notice = el && el.querySelector('.aov-render-error');
@@ -4779,6 +4786,91 @@ window.AoV = window.AoV || {
         this._pending[id].push(fn);
     },
 
+    // --- smooth() (`analysis_to_vl(::SmoothAnalysis)`, src/analysis_to_vl.jl) ---
+    // Its line and band are drawn from rows Loess.jl computed in Julia. Each
+    // carries the browser's own fit as `_aovSmooth`: the `transform`, which
+    // writes the columns the line draws, and its source `data` (absent when
+    // that is the figure's top-level table). Draw that fit in `node`, a spec or a view of
+    // one, for every layer `stale` holds of, and drop the layer's band, which
+    // the browser cannot compute. Returns whether it changed `node`.
+    _browserSmooths: function(node, stale) {
+        var self = this, changed = false;
+        if (!node || typeof node !== 'object') return false;
+        ['layer', 'hconcat', 'vconcat', 'concat'].forEach(function(k) {
+            if (!Array.isArray(node[k])) return;
+            var params = [];
+            node[k] = node[k].filter(function(l) {
+                var fit = l && l._aovSmooth;
+                if (!fit) { changed = self._browserSmooths(l, stale) || changed; return true; }
+                if (!stale(l)) return true;
+                changed = true;
+                // A band stands right before its line, which takes its
+                // legend selection.
+                if (fit.band) { params = l.params || []; return false; }
+                if (params.length) l.params = params.concat(l.params || []);
+                params = [];
+                delete l._aovSmooth;
+                if (fit.data) l.data = fit.data; else delete l.data;
+                // The layer's other transforms read the drawn columns, except
+                // the filter that finds the computed rows in a merged table.
+                l.transform = fit.transform.concat((l.transform || []).filter(function(t) {
+                    return !self._LAYER_FILTER.test(t.filter || '');
+                }));
+                return true;
+            });
+        });
+        changed = self._browserSmooths(node.spec, stale) || changed;
+        // Without its last interval, a figure has no switch for them.
+        if (changed && self._intervalsOffered(node) &&
+            !self._units(node).some(function(l) { return l._aovInterval; })) delete node._aov.intervals;
+        return changed;
+    },
+    // The units (layers with a mark) of a spec or a view of one.
+    _units: function(node) {
+        var self = this;
+        if (!node || typeof node !== 'object') return [];
+        return [].concat.apply(node.mark ? [node] : [],
+            [].concat(node.layer || [], node.hconcat || [], node.vconcat || [], node.concat || [], node.spec || [])
+                .map(function(kid) { return self._units(kid); }));
+    },
+    // The units that draw a `smooth()`'s line from Julia's rows.
+    _smoothLines: function(spec) {
+        return this._units(spec).filter(function(l) { return l._aovSmooth && !l._aovSmooth.band; });
+    },
+    // Vega-Lite drops a table no mark reads. The source rows of such a line
+    // stay in the compiled `vg`, before the line's own: they are the figure's
+    // data in its CSV and data tables (`_drawnDatasets`).
+    _keepSmoothSources: function(vg, spec) {
+        var self = this;
+        this._smoothLines(spec).forEach(function(l) {
+            var source = l._aovSmooth.data || spec.data, name = l._aovSmooth.data ? source.name : self._topDataset(spec);
+            var data = vg.data || [], at = data.findIndex(function(d) { return l.data && d.name === l.data.name; });
+            if (!source || at === -1 || data.some(function(d) { return d.name === name; })) return;
+            data.splice(at, 0, Object.assign({}, source, {name: name}));
+        });
+        return vg;
+    },
+    // A `smooth()` drawn from rows Julia computed does not follow new rows of
+    // dataset `name`, its source: embed plot `id` with the browser's fit of
+    // them, under the zoom and the selections the reader set. Returns whether
+    // it did.
+    _refitSmooths: function(id, name) {
+        var cur = this._cur[id];
+        if (!cur) return false;
+        var top = this._topDataset(cur.spec);
+        var over = function(l) {
+            var d = l._aovSmooth.data;
+            return d ? d.name === name : name === top;
+        };
+        var spec = this._cloneSpec(cur.spec, false);
+        if (!this._browserSmooths(spec, over)) return false;
+        // A re-facet's re-embed keeps the true original (remapEncoding).
+        var orig = this._mappings[id] && this._cloneSpec(this._origSpecs[id], false);
+        this._embed(id, spec, this._embedOpts[id], true, null, this._viewportState(this._results[id]));
+        if (orig) { this._browserSmooths(orig, over); this._origSpecs[id] = orig; }
+        return true;
+    },
+
     updateData: function(id, data, given) {
         data = this._rowsFromColumns(data);
         var self = this;
@@ -5065,14 +5157,16 @@ window.AoV = window.AoV || {
     // Record `rows` as the dataset's rows — re-embeds compile with them —
     // and apply `changeset`, the same change, to the live view. A coloured
     // ribbon whose rows bring a new colour group re-embeds instead, with
-    // that group's layers (_regroupRibbons).
+    // that group's layers (_regroupRibbons), and so does a `smooth()` over
+    // the dataset (_refitSmooths).
     // `rows` are the dataset's rows after `changeset`; a null changeset
     // replaces the dataset's rows with `rows` (`_replacement`).
     _applyRows: function(id, view, name, rows, changeset) {
         if (!changeset) rows = this._freshRows(rows);
         var live = this._liveRows[id] = this._liveRows[id] || {};
         live[name] = rows;
-        if (!this._regroupRibbons(id, name)) {
+        var refit = this._refitSmooths(id, name);
+        if (!this._regroupRibbons(id, name) && !refit) {
             var cur = this._cur[id];
             this._runRelayout(view.change(name,
                 changeset || this._replacement(view, name, rows, cur && cur.spec)));
@@ -5341,6 +5435,7 @@ window.AoV = window.AoV || {
                     if (key === 'facet') take(v);
                 }
                 if (inFilter) take(v);
+                if (v.loess) take([{field: v.loess}, {field: v.on}]);
                 Object.keys(v).forEach(function(k) {
                     if (k === 'values' && Array.isArray(v[k])) return;  // inline rows
                     walk(v[k], k, inFilter || k === 'filter');
@@ -5958,6 +6053,7 @@ window.AoV = window.AoV || {
                 vg = vegaLite.compile(self._keptNice(self._listedTicks(self._withIntervals(id, self._cloneSpec(spec, false)))),
                     {logger: vega.logger(vega.None)}).spec;
                 if (typeof opts.patch === 'function') vg = opts.patch(vg);
+                self._keepSmoothSources(vg, spec);
             } catch (e) { return false; }
             if (self._emptyLegends(vg).length) return false;
             var swappedTicks = self._swappedTicks(id, view, vg), domains = self._swappedDomains(id, view, vg);
@@ -6843,6 +6939,7 @@ window.AoV = window.AoV || {
         var self = this, patch = opts.patch;
         return Object.assign({}, opts, {patch: function(vg) {
             if (typeof patch === 'function') vg = patch(vg);
+            if (!image) self._keepSmoothSources(vg, spec);
             self._passiveMarks(vg);
             self._paintTiePatch(vg);
             self._singularDomainPatch(vg, self._yAir(spec, opts));
@@ -10366,7 +10463,8 @@ window.AoV = window.AoV || {
     // `untagged` is for marks that read all of it. A dataset no mark reads is
     // not there, such as the geometry a layer looks up by key. Vega scopes its
     // dataset names by group, so a facet's cells can reuse an outer `data_0`:
-    // each name resolves to its root where it is defined.
+    // each name resolves to its root where it is defined. A `smooth()` drawn
+    // from Julia's rows draws its source rows too, which its marks do not read.
     _drawnDatasets: function(id) {
         var result = this._results[id], vg = result && result.vgSpec;
         if (!vg) return null;
@@ -10408,6 +10506,18 @@ window.AoV = window.AoV || {
                 }
             });
         })(vg, {});
+        var spec = (this._cur[id] || {}).spec;
+        this._smoothLines(spec).forEach(function(l) {
+            var fit = l._aovSmooth, name = fit.data ? fit.data.name : self._topDataset(spec), tag;
+            fit.transform.forEach(function(t) {
+                var m = self._LAYER_FILTER.exec(t.filter || '');
+                if (m) tag = m[1];
+            });
+            if (self._isContextStyle(l.mark.style)) return;
+            var d = drawn[name] = drawn[name] || {name: name, tags: {}, untagged: false, shownTags: {}, shown: false};
+            if (tag === undefined) d.untagged = d.shown = true;
+            else d.tags[tag] = d.shownTags[tag] = true;
+        });
         return (vg.data || []).filter(function(d) { return !d.source && drawn[d.name]; })
             .map(function(d) { return drawn[d.name]; });
     },
@@ -12422,8 +12532,10 @@ window.AoV = window.AoV || {
         }
         // A fitted curve, a density, an ECDF and a faceted histogram's bars are
         // computed in the layer's transforms once per mark, so they group by the
-        // columns that tell its marks apart. `_ungroup` takes those out before
-        // the channels change, and `_regroup` puts in the new ones.
+        // columns that tell its marks apart, and by the panels' columns, because
+        // Vega-Lite may run them before it splits the rows into panels.
+        // `_ungroup` takes those out before the channels change, and `_regroup`
+        // puts in the new ones. `facet` is the operator around the layer.
         function _markFields(l) {
             var enc = l && l.encoding || {}, fields = [];
             ['color', 'detail', 'strokeDash', 'shape'].forEach(function(ch) {
@@ -12433,33 +12545,71 @@ window.AoV = window.AoV || {
             });
             return fields;
         }
+        function _panelFields(l, facet) {
+            var enc = l && l.encoding || {}, fields = [];
+            [facet, facet && facet.row, facet && facet.column, enc.row, enc.column, enc.facet].forEach(function(f) {
+                if (f && f.field !== undefined && fields.indexOf(f.field) === -1) fields.push(f.field);
+            });
+            return fields;
+        }
         function _markTransforms(l) {
-            // One fit over all rows in a fixed colour stays one fit.
-            if (!l || l._keep_color || self._fixedMarkColor(l)) return [];
-            return (Array.isArray(l.transform) ? l.transform : []).filter(function(t) {
+            var ts = l && (l._aovSmooth || l).transform;
+            return (Array.isArray(ts) ? ts : []).filter(function(t) {
                 return t && (t.density || t.regression || t.loess ||
                     [].concat(t.window || [], t.joinaggregate || [], t.aggregate || []).some(function(o) {
                         return o && self._MARK_COUNTS.indexOf(o.as) !== -1;
                     }));
             });
         }
-        function _ungroup(l) {
-            var fields = _markFields(l);
+        function _groupFields(l, facet) {
+            // One fit over all rows in a fixed colour stays one fit.
+            var fixed = !l || l._keep_color || self._fixedMarkColor(l);
+            return (fixed ? [] : _markFields(l)).concat(_panelFields(l, facet));
+        }
+        function _ungroup(l, facet) {
+            var fields = _groupFields(l, facet);
             _markTransforms(l).forEach(function(t) {
                 t.groupby = (t.groupby || []).filter(function(f) { return fields.indexOf(f) === -1; });
             });
         }
-        function _regroup(l) {
-            var fields = _markFields(l);
+        function _regroup(l, facet) {
+            var fields = _groupFields(l, facet);
             _markTransforms(l).forEach(function(t) {
-                t.groupby = (t.groupby || []).concat(fields);
+                t.groupby = (t.groupby || []).slice();
+                fields.forEach(function(f) { if (t.groupby.indexOf(f) === -1) t.groupby.push(f); });
                 if (!t.groupby.length) delete t.groupby;
+            });
+        }
+        // The rows of a `smooth()` computed in Julia hold as long as the pick
+        // splits it into the same groups and panels over the same axes. Else
+        // the browser fits its line (`_browserSmooths`). `_splits` lists what
+        // each fit is split by; `_refit` compares that list to the one from
+        // before the pick.
+        function _splits(layers) {
+            return layers.filter(function(l) { return l && l._aovSmooth; }).map(function(l) {
+                var by = {};
+                l._aovSmooth.transform.forEach(function(t) {
+                    (t.groupby || []).forEach(function(f) { by[self._fieldName(f)] = true; });
+                });
+                return [l, JSON.stringify(Object.keys(by).sort())];
+            });
+        }
+        function _refit(before, layers) {
+            var now = _splits(layers);
+            return self._browserSmooths(spec, function(l) {
+                var split = function(list) { return (list.find(function(e) { return e[0] === l; }) || [])[1]; };
+                var fit = l._aovSmooth.transform.find(function(t) { return t.loess; });
+                return split(before) !== split(now) || [['x', fit.on], ['y', fit.loess]].some(function(axis) {
+                    return mapping[axis[0]] && self._fieldName(mapping[axis[0]]) !== self._fieldName(axis[1]);
+                });
             });
         }
         // Each axis swap rewrites the encoding's field, re-infers its type from
         // a sample value, and refreshes the axis title and any tooltip entry
         // naming the old field. An empty field keeps the axis. Layers tagged
-        // `_no_axis_remap` (value axes bound to computed columns) are skipped.
+        // `_no_axis_remap` (value axes bound to computed columns) are skipped,
+        // and so is a `smooth()` still drawn from Julia's rows, whose axes the
+        // pick left alone.
         function _remapAxis(axis, layers) {
             var newField = mapping[axis];
             if (!newField) return;
@@ -12469,9 +12619,18 @@ window.AoV = window.AoV || {
             var row = vals.find(function(r) { return r && r[name] !== undefined && r[name] !== null; });
             var newType = row ? _inferType(row[name]) : null;
             layers.forEach(function(l) {
-                if (!l || l._no_axis_remap) return;
+                if (!l || l._no_axis_remap || l._aovSmooth) return;
                 var enc = l.encoding && l.encoding[axis];
                 if (!enc || typeof enc !== 'object' || enc.field === undefined) return;
+                // A `smooth()` the browser fits draws the fit's columns: the
+                // axis is what it fits over.
+                var fit = (l.transform || []).find(function(t) { return t && t.loess; });
+                if (fit) {
+                    fit[axis === 'x' ? 'on' : 'loess'] = newField;
+                    self._clearRemappedAxisDomain(enc, newField);
+                    enc.title = _fieldTitle(newField);
+                    return;
+                }
                 var oldField = enc.field;
                 if (newType) {
                     enc.type = newType;
@@ -12511,7 +12670,8 @@ window.AoV = window.AoV || {
                 return Array.isArray(layersC) ? layersC : null;
             }
             var layersC = [].concat.apply([], kidsC.map(function(child) { return _kidLayersC(child) || []; }));
-            layersC.forEach(_ungroup);
+            var splitC = _splits(layersC);
+            kidsC.forEach(function(child) { (_kidLayersC(child) || []).forEach(function(l) { _ungroup(l, child.facet); }); });
             if ('column' in mapping) {
                 console.info(stackC ?
                     'AoV.remapEncoding: column remap is not supported on per-panel-scale (stacked or wrapped) figures; keeping the authored panels.' :
@@ -12548,7 +12708,10 @@ window.AoV = window.AoV || {
                 });
             }
             _remapDetail(layersC);
-            layersC.forEach(_regroup);
+            kidsC.forEach(function(child) { (_kidLayersC(child) || []).forEach(function(l) { _regroup(l, child.facet); }); });
+            if (_refit(splitC, layersC)) {
+                layersC = [].concat.apply([], kidsC.map(function(child) { return _kidLayersC(child) || []; }));
+            }
             _remapAxis('x', layersC);
             _remapAxis('y', layersC);
 
@@ -12563,7 +12726,8 @@ window.AoV = window.AoV || {
         var isFaceted = !!(spec.facet || (spec.spec && spec.spec.layer));
         var view = isFaceted ? spec.spec || {} : spec;
         var layers = view.layer || [view];
-        layers.forEach(_ungroup);
+        var split = _splits(layers);
+        layers.forEach(function(l) { _ungroup(l, spec.facet); });
 
         // Migrate encoding-based row/column to facet key structure
         // (encoding.row/column is VL inline faceting that conflicts with facet key)
@@ -12884,7 +13048,8 @@ window.AoV = window.AoV || {
         }
 
         _remapDetail(layers);
-        layers.forEach(_regroup);
+        layers.forEach(function(l) { _regroup(l, spec.facet); });
+        if (_refit(split, layers)) layers = (isFaceted ? spec.spec : spec).layer;
         _remapAxis('x', layers);
         _remapAxis('y', layers);
 
