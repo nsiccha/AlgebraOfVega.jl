@@ -34,6 +34,8 @@ failing at run time with a `MethodError`.
 - **`vegafiles()` and `vega_base(assets)`.** An HTMXObjects app serves AoV's browser files at
   `assets/aov`, cached for a year, with `vegafiles()`. `vega_base(assets)` gives their address
   beside HTMXObjects' own files, for `vega_head(; source=:vendor, base, runtime=:linked)`.
+- **`vsave(…; config=…)`** draws the file in a given look, a Vega-Lite config such as a page's
+  theme. What the figure sets itself wins.
 
 ## 0.2.206
 
