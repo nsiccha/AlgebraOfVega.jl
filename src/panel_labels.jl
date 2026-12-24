@@ -434,3 +434,53 @@ function _shared_axis_title(view::Dict, ch::String)
     end
     ok && length(titles) == 1 ? only(titles) : nothing
 end
+
+# Where layers share an axis, Vega-Lite titles it with the labels they state and
+# leaves out the column name of a layer that states none. A composite mark
+# (`errorbar`, `errorband`, `boxplot`) breaks that rule: Vega-Lite expands it
+# with its column's name as a stated title, so unlabelled `Rangebars` under a
+# point labelled "Difference (%)" gave the axis title "Difference (%), lo" (snag
+# `layer-a-labelled-978a5924`). An empty title adds nothing to the joined one,
+# so such a layer's axis gets one where another layer states a title. Only the
+# axis: the encoding stays untitled, since a boxplot's hover text ("Max of lo")
+# names the column by it.
+_drop_composite_axis_names!(spec) = spec
+function _drop_composite_axis_names!(spec::Dict)
+    _each_view(spec) do view
+        for ch in ("x", "y")
+            units = _axis_units!(Dict[], view, ch)
+            any(u -> _states_axis_title(u, ch), units) || continue
+            for u in units
+                _unit_is_composite(u) && !_states_axis_title(u, ch) || continue
+                col = u["encoding"][ch]
+                # `axis=nothing` draws no axis from this layer.
+                axis = get!(() -> Dict{String,Any}(), col, "axis")
+                axis isa Dict && (axis["title"] = "")
+            end
+        end
+    end
+    spec
+end
+
+# The units of a view that draw the one `ch` axis, down through its layers.
+# Layers with independent scales or axes each title their own.
+_axis_units!(units, _, ch) = units
+function _axis_units!(units, node::Dict, ch)
+    haskey(node, "mark") && _spec_get(get(node, "encoding", nothing), ch) isa Dict && push!(units, node)
+    resolve = get(node, "resolve", nothing)
+    any(k -> _spec_get(_spec_get(resolve, k), ch) == "independent", ("scale", "axis")) && return units
+    layers = get(node, "layer", nothing)
+    layers isa AbstractVector && foreach(l -> _axis_units!(units, l, ch), layers)
+    units
+end
+
+# Whether Vega-Lite reads a stated title for the unit's `ch` axis: the axis's
+# own, else the encoding's, else its second channel's (`x2`), which a composite
+# mark does not read. A `datum` has only its axis's title.
+function _states_axis_title(unit, ch)
+    enc = unit["encoding"]
+    titled(col) = col isa Dict && haskey(col, "title") && !haskey(col, "datum")
+    axis = get(enc[ch], "axis", nothing)
+    axis isa Dict && haskey(axis, "title") || titled(enc[ch]) ||
+        !_unit_is_composite(unit) && titled(get(enc, ch * "2", nothing))
+end
