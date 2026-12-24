@@ -9504,7 +9504,7 @@ window.AoV = window.AoV || {
             // is drawn as a layer of its own, the mark itself first.
             var base = prefix + (layered ? 'layer_' + i + '_' : '');
             var name = base + (this._readoutOverlaid(markDef, enc, config) ? 'layer_0_marks' : 'marks');
-            plan.units[name] = {mark: mark, x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
+            plan.units[name] = {mark: mark, step: markDef.interpolate === 'step-after', x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
                 title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle ||
                     (yCount ? 'Count of Records' : this._fieldName(y.field)),
                 tip: tipTitle, label: typeof u._aov_label === 'string' ? u._aov_label : this._readoutDatumName(color ? {} : enc),
@@ -10147,7 +10147,9 @@ window.AoV = window.AoV || {
                 // A line's value is its median; one point of a layer is a
                 // value, a cloud of them (single runs) is not read out.
                 if (u.y2) return;
-                if (this._READOUT_PATHS[u.mark]) s.median = +cs[0].datum[u.y];
+                // Where a `step-after` line jumps, its value is the one it
+                // goes on with: an ECDF rises from 0 at its first x.
+                if (this._READOUT_PATHS[u.mark]) s.median = +cs[u.step ? cs.length - 1 : 0].datum[u.y];
                 else if (cs.length === 1) s.single.push(+cs[0].datum[u.y]);
             }, this);
             if (s.median === null && s.single.length) s.median = s.single[0];
@@ -12555,6 +12557,7 @@ window.AoV = window.AoV || {
 
     // The counts AoV's own transforms write for the marks they compute: an
     // ECDF's (`ecdf_to_vl`) and a faceted histogram's (`histogram_to_vl`).
+    // `__ecdf_unique__` is in specs stored before 0.2.212.
     _MARK_COUNTS: ['__cumulative_count__', '__total_count__', '__ecdf_unique__', '__count__'],
 
     // The spec `remapEncoding` embeds: the stored original with `mapping`
