@@ -229,3 +229,38 @@ end
     browser_checks(body, joinpath(@__DIR__, "fit_width_hidden.js"), "aov-fit-width-hidden-results";
         min_checks=35, query="?tab=hidden")
 end
+
+# The runtime guesses 30px of chrome for each panel and 30px for the row. Two
+# maps side by side without axes need far less, and their row stayed 56px short
+# of its frame (snag on-algebraofvega-02179d03); short tick labels left 28px.
+# A drawing that comes out short now widens to its frame, once.
+@testitem "a fitted figure fills its frame when its axes need little room" setup=[AoVChrome, AoVFitWidthBrowser] tags=[:regression, :browser] begin
+    grid = (; x=repeat(1:4, 8), y=repeat(repeat(1:4; inner=4), 2), v=1.0:32.0, p=repeat(["a", "b"]; inner=16))
+    hidden = (; x=(; axis=nothing), y=(; axis=nothing))
+    below = (; legend=(; orient="bottom"))
+    maps = data(grid) * mapping(:x, :y, :v; col=:p => "") * visual(Heatmap)
+    # At 14px, labels that Vega-Lite neither flushes nor bounds: a wider panel
+    # shows one more of them, which hangs past the panel's edge.
+    overhang = Dict{String,Any}("data" => Dict("values" => [Dict("x" => 20000i, "y" => i^2, "p" => p) for p in ("P", "Q") for i in 0:7]),
+        "mark" => "point", "height" => 80, "encoding" => Dict{String,Any}(
+            "x" => Dict("field" => "x", "type" => "quantitative", "scale" => Dict("nice" => false),
+                "axis" => Dict("values" => [0, 35000, 70000, 105000, 140000], "labelFontSize" => 14,
+                    "labelFlush" => false, "labelBound" => false, "labelOverlap" => "greedy")),
+            "y" => Dict("field" => "y", "type" => "quantitative", "axis" => nothing),
+            "column" => Dict("field" => "p", "type" => "nominal")))
+    figures = Dict(
+        "reported" => maps * config(; readout=false, axis=(; aspect=1), encoding=hidden, config=below),
+        "hidden" => maps * config(; encoding=hidden, config=below, height=200),
+        "axes" => maps * config(; config=below, height=200),
+        "layers" => data(rows) * mapping(:x, :y; col=:panel) * (visual(Scatter) + visual(Lines)) *
+            config(; encoding=(; y=(; axis=nothing)), height=120),
+        "single" => data(rows) * mapping(:x, :y) * visual(Scatter) * config(; encoding=hidden, height=120),
+        # An authored height caps the width its aspect gives: nothing to widen.
+        "capped" => maps * config(; axis=(; aspect=1), encoding=hidden, config=below, height=150),
+        "overhang" => overhang)
+    specs = Dict(k => AlgebraOfVega._embed_spec(v) for (k, v) in figures)
+    @test specs["reported"]["_aov"]["nFacetCols"] == 2
+    body = "<div id='fill-column' style='width:656px'>" * html(vdraw(figures["reported"]; id="fill")) * "</div>" *
+        "<script>window.AOV_FILL=" * replace(JSON.json(specs), "</" => "<\\/") * ";</script>"
+    browser_checks(body, joinpath(@__DIR__, "fit_width_fill.js"), "aov-fit-width-fill-results"; min_checks=150, budget=60000)
+end

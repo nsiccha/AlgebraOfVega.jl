@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.210
+
+- **A fitted figure fills its frame when its axes need little room.** The browser
+  runtime sets aside 30 px for each panel and 30 px for the row before it has drawn
+  anything. It narrowed a figure that needed more, but never widened one that needed
+  less: two maps side by side without axes left 56 px of a 656 px frame empty, and
+  heatmaps with one-digit tick labels 28 px (snag `on-algebraofvega-02179d03`). Such a
+  figure now widens to its frame after its first drawing, so **its panels are a few
+  pixels wider than before**, and with an `aspect` a little higher too. A figure that
+  already filled its frame, one with an authored width, and one whose authored height
+  caps its `aspect` are drawn as before.
+
 ## 0.2.209
 
 - **The category axis of an interval chart takes its title.** `pointinterval`, `gradient_interval`

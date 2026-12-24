@@ -278,7 +278,7 @@
                     const t = head(m, words.sharedtitle), l = head(m, words.measures[1]);
                     check(t.lines.length === 2 && t.x1 >= 0 && t.x2 <= m.drawing && t.x2 - t.x1 <= m.plot,
                         tag('shared', w) + ': title ' + JSON.stringify(t) + ' under a ' + m.plot + ' px plot');
-                    check(m.cols === 1 && m.plot === m.computed, tag('shared', w) + ': ' + m.cols + ' columns of ' + m.plot + ' px, not ' + m.computed);
+                    check(m.cols === 1 && m.plot >= m.computed, tag('shared', w) + ': ' + m.cols + ' columns of ' + m.plot + ' px, under ' + m.computed);
                     check(m.remedies.reflow && m.remedies.titleBreak, tag('shared', w) + ': remedies ' + JSON.stringify(m.remedies));
                     check(l.lines.length === (w === 311 ? 2 : 1) && !!m.remedies.breakAt === (w === 311),
                         tag('shared', w) + ': panel label ' + JSON.stringify(l) + ', remedies ' + JSON.stringify(m.remedies));
@@ -296,7 +296,7 @@
                 fits(tag('shared3', 600), m);
                 {
                     const t = head(m, words.sharedtitle3);
-                    check(m.cols === 2 && m.plot === m.computed, tag('shared3', 600) + ': ' + m.cols + ' columns of ' + m.plot + ' px, not ' + m.computed);
+                    check(m.cols === 2 && m.plot >= m.computed, tag('shared3', 600) + ': ' + m.cols + ' columns of ' + m.plot + ' px, under ' + m.computed);
                     check(t.lines.length === 2 && t.x2 - t.x1 > m.plot, tag('shared3', 600) + ': title ' + JSON.stringify(t) + ' over ' + m.plot + ' px panels');
                     check(m.remedies.titleBreak && !m.remedies.breakAt, tag('shared3', 600) + ': remedies ' + JSON.stringify(m.remedies));
                 }
