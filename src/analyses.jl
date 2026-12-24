@@ -2,11 +2,21 @@
 
 abstract type TidybayesAnalysis end
 
+# How `pointinterval` draws its intervals: `continuous`, on an axis of numbers or
+# dates in place of evenly spaced categories, and `linewidth`, one stroke width
+# per interval, widest interval first (`nothing`: AoV's own).
+struct IntervalLook
+    continuous::Bool
+    linewidth::Union{Nothing,Vector{Float64}}
+end
+IntervalLook() = IntervalLook(false, nothing)
+
 struct PointIntervalAnalysis <: TidybayesAnalysis
     probs::Vector{Float64}
     point::Symbol
     detail_fields::Vector{Symbol}
     orientation::Symbol
+    look::IntervalLook
 end
 
 struct GradientIntervalAnalysis <: TidybayesAnalysis
@@ -79,6 +89,7 @@ struct PrecomputedIntervalAnalysis <: TidybayesAnalysis
     orientation::Symbol
     probs::Union{Nothing,Vector{Float64}}
     point::Union{Nothing,Symbol}
+    look::IntervalLook
 end
 
 # The point statistics a summary can show: what `point=` computes on raw draws,
@@ -130,8 +141,9 @@ end
 const _DEFAULT_PROBS = [0.95, 0.5]
 
 """
-    pointinterval(; probs=[0.95, 0.5], point=:median, orientation=:horizontal)
-    pointinterval(; bands=[:q025 => :q975, :q25 => :q75], probs=nothing, point=nothing, orientation=:horizontal)
+    pointinterval(; probs=[0.95, 0.5], point=:median, orientation=:horizontal, continuous=false, linewidth=nothing)
+    pointinterval(; bands=[:q025 => :q975, :q25 => :q75], probs=nothing, point=nothing, orientation=:horizontal,
+                  continuous=false, linewidth=nothing)
 
 Draw nested empirical intervals and a central point. With `probs`, summarize
 raw values using quantiles in Julia, and `point` (`:median` or `:mean`) picks
@@ -146,7 +158,18 @@ The default horizontal orientation maps values to x and categories through
 `y`. Vertical orientation requires positional mappings `(category, value)`.
 Color groups at the same category are dodged automatically; `dodge_y` or
 `dodge_x` selects the dodge field explicitly. `detail` preserves extra grouping
-columns. A fixed `visual(; color=...)` colors interval rules; `color=:ink`
+columns.
+
+Categories are evenly spaced, also when they are numbers or dates.
+`continuous=true` draws each interval at its number or date instead, on an
+axis like a scatter's: it can be zoomed and take a log scale, and other layers over
+the same column share it. Intervals of several colors at one position lie over
+each other there, so `dodge_x` and `dodge_y` are refused.
+
+`linewidth` sets the width of the interval lines in px: one number for all, or one
+per interval, widest interval first (`linewidth=(1.5, 4)`).
+
+A fixed `visual(; color=...)` colors interval rules; `color=:ink`
 follows the page foreground. A fixed `visual(; markersize=...)` sizes the
 central point, in px as on `visual(Scatter; markersize)`, so it can be drawn
 smaller than short intervals. Other visual attributes are not applied.
@@ -155,14 +178,27 @@ Intervals describe the supplied distribution. They are credible intervals only
 when that distribution consists of appropriate posterior draws.
 """
 function pointinterval(; probs=nothing, point=nothing, bands=nothing,
-                        detail=Symbol[], orientation::Symbol=:horizontal)
+                        detail=Symbol[], orientation::Symbol=:horizontal,
+                        continuous::Bool=false, linewidth=nothing)
+    look(n) = IntervalLook(continuous, _interval_linewidth(linewidth, n))
     if !isnothing(bands)
         parsed = Pair{Symbol,Symbol}[Symbol(first(b)) => Symbol(last(b)) for b in bands]
         return Layer(transformation=PrecomputedIntervalAnalysis(parsed, Symbol.(detail), orientation,
-            _bands_probs(probs, parsed, "pointinterval"), _bands_point(point, "pointinterval")))
+            _bands_probs(probs, parsed, "pointinterval"), _bands_point(point, "pointinterval"), look(length(parsed))))
     end
-    Layer(transformation=PointIntervalAnalysis(Float64.(something(probs, _DEFAULT_PROBS)),
-        _point_statistic(something(point, :median), "pointinterval"), Symbol.(detail), orientation))
+    masses = Float64.(something(probs, _DEFAULT_PROBS))
+    Layer(transformation=PointIntervalAnalysis(masses,
+        _point_statistic(something(point, :median), "pointinterval"), Symbol.(detail), orientation, look(length(masses))))
+end
+
+_interval_linewidth(::Nothing, n) = nothing
+_interval_linewidth(width::Real, n) = _interval_linewidth(fill(width, n), n)
+function _interval_linewidth(widths, n)
+    w = Float64[x for x in widths]
+    length(w) == n || throw(ArgumentError("pointinterval(linewidth=$(repr(widths))): give one number, or one per interval, " *
+        "widest interval first: $n intervals, $(length(w)) widths"))
+    all(x -> isfinite(x) && x > 0, w) || throw(ArgumentError("pointinterval(linewidth=$(repr(widths))): a width is a positive number of px"))
+    w
 end
 
 """
@@ -387,6 +423,8 @@ _resolved_interval_value(x) = x
 # wide rules; the others ramp the rules' stroke width.
 _interval_styles(::GradientIntervalAnalysis, n) =
     [(; opacity, stroke_width=14) for opacity in _band_ramp(0.2, 0.7, n)]
+_interval_styles(a::Union{PointIntervalAnalysis,PrecomputedIntervalAnalysis}, n) = isnothing(a.look.linewidth) ?
+    invoke(_interval_styles, Tuple{Any,Any}, a, n) : [(; opacity=nothing, stroke_width) for stroke_width in a.look.linewidth]
 _interval_styles(a, n) =
     [(; opacity=nothing, stroke_width) for stroke_width in _band_ramp(1.5, _widest_stroke(a), n)]
 _widest_stroke(_) = 8.0

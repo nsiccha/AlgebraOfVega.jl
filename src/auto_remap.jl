@@ -291,11 +291,11 @@ end
 
 # Patch the `detail_fields` of any TidybayesAnalysis in a transformation
 # chain to `new_detail`. Walks through `ComposedFunction` recursively.
-_with_detail(t::PointIntervalAnalysis, d) = PointIntervalAnalysis(t.probs, t.point, d, t.orientation)
+_with_detail(t::PointIntervalAnalysis, d) = PointIntervalAnalysis(t.probs, t.point, d, t.orientation, t.look)
 _with_detail(t::GradientIntervalAnalysis, d) = GradientIntervalAnalysis(t.probs, t.point, d, t.orientation)
 _with_detail(t::LineRibbonAnalysis, d) = LineRibbonAnalysis(t.probs, t.show_line, d, t.single_x_glyph, t.intervals)
 _with_detail(t::PrecomputedRibbonAnalysis, d) = PrecomputedRibbonAnalysis(t.bands, t.show_line, d, t.single_x_glyph, t.intervals, t.probs, t.point)
-_with_detail(t::PrecomputedIntervalAnalysis, d) = PrecomputedIntervalAnalysis(t.bands, d, t.orientation, t.probs, t.point)
+_with_detail(t::PrecomputedIntervalAnalysis, d) = PrecomputedIntervalAnalysis(t.bands, d, t.orientation, t.probs, t.point, t.look)
 # The only grouping is the bin, already fixed by the recipe.
 _with_detail(t::PredictiveHistogramAnalysis, d) = t
 _with_detail(t::DotIntervalAnalysis, d) = DotIntervalAnalysis(t.probs, t.n_dots, t.point, d, t.orientation)

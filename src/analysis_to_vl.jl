@@ -21,7 +21,7 @@ end
 
 # What an interval analysis reads from its layer: the table, the mapped
 # selectors (`_mapped`) and the axes its orientation puts them on.
-function _extract_interval_fields(layer, orientation::Symbol=:horizontal; default_value="value")
+function _extract_interval_fields(layer, orientation::Symbol=:horizontal; default_value="value", continuous::Bool=false)
     table = extract_data(layer)
     if orientation === :horizontal
         value, group = _mapped(layer, 1, default_value), _mapped(layer, :y)
@@ -35,8 +35,33 @@ function _extract_interval_fields(layer, orientation::Symbol=:horizontal; defaul
     end
     _check_interval_value_column(table, value.field, orientation)
     facet, facet_fields = _extract_facet_info(layer)
-    (; table, value, group, color=_mapped(layer, :color), marker=_mapped(layer, :marker),
-       dodge=_mapped(layer, orientation === :vertical ? :dodge_x : :dodge_y), facet, facet_fields, axes)
+    dodge = orientation === :vertical ? :dodge_x : :dodge_y
+    group_type = continuous ? _continuous_interval_type(table, orientation === :vertical ? first(layer.positional) :
+        get(layer.named, :y, nothing), haskey(layer.named, dodge) ? dodge : nothing) : "nominal"
+    (; table, value, group, group_type, color=_mapped(layer, :color), marker=_mapped(layer, :marker),
+       dodge=_mapped(layer, dodge), facet, facet_fields, axes)
+end
+
+# The type of the axis `pointinterval(continuous=true)` draws at the values of
+# `sel`, as a plain mark types it. Vega-Lite offsets marks on a category axis
+# only, so a dodge would be dropped.
+function _continuous_interval_type(table, sel, dodge)
+    wrong(what) = throw(ArgumentError("pointinterval(continuous=true) $what"))
+    isnothing(sel) && wrong("draws at the numbers or dates of `y=`, which this mapping lacks; with " *
+        "`orientation=:vertical` they are the first positional mapping.")
+    isnothing(dodge) || wrong("has no categories to dodge within: leave out `$dodge`, or `continuous`.")
+    field = selector_to_field(sel)
+    _infer_enc_type!(field, table)
+    type = get(field, "type", "nominal")
+    type in ("quantitative", "temporal") || wrong("needs numbers or dates on that axis; `$(_field_name(sel))` holds categories.")
+    type
+end
+
+# The axis an interval stands on: its category, or its number or date.
+_interval_group_enc(f) = f.group_type == "nominal" ? _nominal_enc(f.group) : begin
+    enc = Dict{String,Any}("field" => f.group.field, "type" => f.group_type)
+    f.group.label == f.group.field || (enc["title"] = f.group.label)
+    enc
 end
 
 # Keep generated offsets identifiable until scales and raw overrides have been
@@ -54,8 +79,9 @@ end
 # mark, since an encoding would beat a mark property.
 function _add_group_color_encoding!(enc, f, offset; show_axis_title=true, group_color::Bool=true)
     if !isnothing(f.group.field)
-        g_enc = _nominal_enc(f.group)
-        show_axis_title || (g_enc["axis"] = Dict{String,Any}("title" => nothing))
+        g_enc = _interval_group_enc(f)
+        # Category names say what the axis holds; numbers and dates need its title.
+        show_axis_title || f.group_type != "nominal" || (g_enc["axis"] = Dict{String,Any}("title" => nothing))
         enc[f.axes.group] = g_enc
     end
     if !isnothing(f.color.field)
@@ -83,8 +109,8 @@ function _interval_point_layer(f, offset; point_field::String, mark_opts...)
         f.axes.value => Dict{String,Any}("field" => point_field, "type" => "quantitative"),
     )
     if !isnothing(f.group.field)
-        pt_enc[f.axes.group] = _set_sort!(
-            Dict{String,Any}("field" => f.group.field, "type" => "nominal"), f.group.sort)
+        group = _interval_group_enc(f)
+        pt_enc[f.axes.group] = f.group_type == "nominal" ? delete!(group, "title") : group
     end
     _add_interval_offset!(pt_enc, f, offset)
     if !isnothing(f.marker.field)
@@ -161,7 +187,7 @@ function _interval_offset(rows, f)
     centred = _mapped(nothing)
     isnothing(f.group.field) && return centred
     isnothing(f.dodge.field) || return f.dodge
-    isnothing(f.color.field) && return centred
+    (isnothing(f.color.field) || f.group_type != "nominal") && return centred
 
     position_fields = [f.group.field, f.facet_fields...]
     colors_by_position = Dict{Tuple,Set{Any}}()
@@ -378,7 +404,7 @@ _apply_estimate_units!(spec) = spec
 # (`_estimate_tooltip`; `_push_estimate!` writes the text).
 function _interval_tooltips(f, point, width)
     tt = Dict{String,Any}[]
-    !isnothing(f.group.field) && push!(tt, _tooltip_entry(f.group.field, "nominal", f.group.label))
+    !isnothing(f.group.field) && push!(tt, _tooltip_entry(f.group.field, f.group_type, f.group.label))
     !isnothing(f.color.field) && f.color.field != f.group.field &&
         push!(tt, _tooltip_entry(f.color.field, "nominal", f.color.label))
     push!(tt, _estimate_tooltip(f.value.label, point, width))
@@ -386,15 +412,18 @@ end
 
 # --- Analysis → Vega-Lite spec ---
 
+_is_continuous(a::Union{PointIntervalAnalysis,PrecomputedIntervalAnalysis}) = a.look.continuous
+_is_continuous(::GradientIntervalAnalysis) = false
+
 function analysis_to_vl(a::Union{PointIntervalAnalysis,GradientIntervalAnalysis}, layer::Layer; is_sublayer=false)
-    f = _extract_interval_fields(layer, a.orientation)
+    f = _extract_interval_fields(layer, a.orientation; continuous=_is_continuous(a))
     rows, _ = _interval_summary(a, f)
     _intervals_to_vl(a, layer, f, rows, Dict{String,Any}("values" => rows), _prob_bands(a.probs);
         estimate=(a.point, _estimate_width(a.probs)), is_sublayer)
 end
 
 function analysis_to_vl(a::PrecomputedIntervalAnalysis, layer::Layer; is_sublayer=false)
-    f = _extract_interval_fields(layer, a.orientation)
+    f = _extract_interval_fields(layer, a.orientation; continuous=_is_continuous(a))
     bands = _band_columns(a.bands)
     _check_band_columns(f.table, "pointinterval", bands, "point" => f.value.field)
     # The dataset is the table's own rows, written as a plain layer's
@@ -413,6 +442,9 @@ _interval_point_area(::Union{GradientIntervalAnalysis,DotIntervalAnalysis}) = 50
 function _intervals_to_vl(a, layer, f, rows, data, bands; estimate, is_sublayer, point_field="__point__")
     name = _tidybayes_name(a)
     fixed_mark = _interval_fixed_mark(layer, name, f.color.field; point_size=true)
+    # Positions on a continuous axis are no categories to tell apart by colour.
+    f.group_type == "nominal" || !isnothing(f.color.field) || !isempty(fixed_mark) ||
+        (fixed_mark = Dict{String,Any}("style" => _AOV_MARK_COLOR))
     layers = _interval_layers(f, _interval_offset(rows, f), bands, _interval_styles(a, length(bands)), fixed_mark;
         point_field, _interval_point_size(layer, name, _interval_point_area(a))...)
     _add_analysis_tooltips!(layers, _interval_tooltips(f, estimate...); estimate=(point_field, first(bands)...))

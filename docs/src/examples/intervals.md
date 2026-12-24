@@ -63,6 +63,12 @@ The horizontal orientation places errors on a common numeric axis and instrument
 
 The `bands` argument names already computed columns, with the widest interval first. This avoids calculating the same summary again when several outputs use it. With raw observations, `pointinterval(probs=...)` can calculate the quantiles while lowering the figure. Choose one representation and keep its meaning explicit. Passing summary rows to the draw-level form would summarize those rows again, which is a different calculation.
 
+Categories are evenly spaced, also when they are numbers or dates. From version
+0.2.207, `pointinterval(orientation=:vertical, continuous=true)` places each
+interval at its own number or date instead, on the axis a scatter of that column
+would have, so a line or points can share it. `linewidth=(1.5, 4)` sets the width
+of the interval lines, widest interval first.
+
 When several colour groups occupy the same category, intervals are placed side
 by side. From version 0.2.108, their default order follows the declared colour
 domain, including unused category slots, so their placement agrees with

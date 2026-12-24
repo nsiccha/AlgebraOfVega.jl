@@ -399,6 +399,17 @@ function _apply_ink_default!(spec::Dict)
     end
     spec
 end
+# The colour of the marks styled `_AOV_MARK_COLOR` (src/ribbon_view.jl): the
+# spec's default mark colour. A finishing pass, as it reads the caller's config.
+_apply_mark_color_default!(_) = nothing
+function _apply_mark_color_default!(spec::Dict)
+    _uses_style(spec, _AOV_MARK_COLOR) || return
+    cfg = get!(Dict{String,Any}, spec, "config")
+    mark = _as_dict(get(cfg, "mark", nothing))
+    color = isnothing(mark) ? _VL_MARK_COLOR : get(mark, "color", _VL_MARK_COLOR)
+    get!(get!(Dict{String,Any}, get!(Dict{String,Any}, cfg, "style"), _AOV_MARK_COLOR), "color", color)
+    return
+end
 function _ink_style_default!(spec::Dict, name, prop)
     cfg = get!(spec, "config", Dict{String,Any}())
     style = get!(get!(cfg, "style", Dict{String,Any}()), name, Dict{String,Any}())
@@ -414,6 +425,7 @@ end
 _apply_ink_paint!(spec) = spec
 function _apply_ink_paint!(spec::Dict)
     _apply_background_default!(spec)
+    _apply_mark_color_default!(spec)
     cfg = get(spec, "config", nothing)
     styles = cfg isa AbstractDict ? get(cfg, "style", nothing) : nothing
     styles isa AbstractDict || return spec

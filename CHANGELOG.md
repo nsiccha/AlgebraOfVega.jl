@@ -34,6 +34,12 @@ failing at run time with a `MethodError`.
 - **`vegafiles()` and `vega_base(assets)`.** An HTMXObjects app serves AoV's browser files at
   `assets/aov`, cached for a year, with `vegafiles()`. `vega_base(assets)` gives their address
   beside HTMXObjects' own files, for `vega_head(; source=:vendor, base, runtime=:linked)`.
+- **`pointinterval(continuous=true)`** draws each interval at its own number or date, on an axis
+  that takes a log scale, zooms, and is shared with a line or points over the same column. Without
+  it, categories stay evenly spaced, numbers and dates too. Colours at one position lie over each
+  other there; `dodge_x` and `dodge_y` are refused.
+- **`pointinterval(linewidth=(1.5, 4))`** sets the width of the interval lines in px, widest
+  interval first; one number sets all.
 - **`vsave(…; config=…)`** draws the file in a given look, a Vega-Lite config such as a page's
   theme. What the figure sets itself wins.
 
