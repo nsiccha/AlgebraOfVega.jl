@@ -15,6 +15,11 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.210
+
+- **An ECDF group whose rows all hold one value has the colour of the other curves.** Its vertical
+  jump was black, and hard to see on a dark page. A colour set or mapped in the figure still wins.
+
 ## 0.2.209
 
 - **The category axis of an interval chart takes its title.** `pointinterval`, `gradient_interval`

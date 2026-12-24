@@ -61,3 +61,57 @@ using TestItemRunner
         end
     end
 end
+
+# Regression (snag `ecdf-one-value-b-01a4a7cc`): a group with one value is drawn
+# as a rule, which Vega-Lite paints black unless told otherwise, so its jump was
+# black beside blue curves and hardly visible on a dark page.
+@testitem "ECDF jumps have the colour of the curves" tags=[:translation, :theme, :regression] begin
+    using AlgebraOfVega, JSON
+
+    node = Sys.which("node")
+    if isnothing(node)
+        @test_skip "node is not installed"
+    else
+        mixed = (; y=[0.2, 0.2, 0.3, 0.5], draw=[1, 1, 2, 2], g=["a", "a", "b", "b"], p=["u", "u", "u", "u"])
+        single = (; y=[0.2, 0.2, 0.3, 0.3], draw=[1, 1, 2, 2], g=["a", "a", "b", "b"], p=["u", "u", "v", "v"])
+        draws = mapping(:y; group=:draw => nonnumeric)
+        ecdf(rows; kw...) = data(rows) * draws * visual(ECDFPlot; opacity=0.3, kw...)
+        red = config(config=Dict("mark" => Dict("color" => "#e45756")))
+        mine = config(config=Dict("style" => Dict("mine" => Dict("color" => "teal"))))
+        # The figure, and the colour of its jumps on a light and on a dark page.
+        # The curves, where there are any, have the same one.
+        cases = [
+            (ecdf(mixed), "#4c78a8", "#4893e2"),
+            (ecdf(single), "#4c78a8", "#4893e2"),
+            (data((; y=[3.0, 3.0])) * mapping(:y) * visual(ECDFPlot), "#4c78a8", "#4893e2"),
+            (ecdf(single) * mapping(; col=:p), "#4c78a8", "#4893e2"),
+            (data(mixed) * mapping(:y; linestyle=:g) * visual(ECDFPlot), "#4c78a8", "#4893e2"),
+            # What the figure sets itself wins.
+            (ecdf(mixed) * red, "#e45756", "#e45756"),
+            (ecdf(mixed; color="green"), "green", "green"),
+            (ecdf(mixed; stroke="green"), "green", "green"),
+            (ecdf(mixed; color=:ink), "#333", "rgba(221,221,221,1)"),
+            (ecdf(mixed; style="mine") * mine, "teal", "teal"),
+        ]
+        specs = [to_vegalite(figure; interactive=false) for (figure, _, _) in cases]
+        painted = mktempdir() do dir
+            input = joinpath(dir, "specs.json")
+            write(input, JSON.json(specs))
+            JSON.parse(read(`$node $(joinpath(@__DIR__, "ecdf_colors.js")) $(joinpath(@__DIR__, "..", "vendor")) $input`, String))
+        end
+        for (i, ((_, light, dark), got)) in enumerate(zip(cases, painted))
+            @testset "case $i" begin
+                for (page, color) in (("light", light), ("dark", dark))
+                    @test !isempty(got[page]["rule"])
+                    @test all(==(color), got[page]["rule"])
+                    @test all(==(color), got[page]["line"])
+                    @test all(==(color), got[page]["legend"])
+                end
+            end
+        end
+        @test !isempty(painted[1]["light"]["line"]) && !isempty(painted[5]["light"]["legend"])
+        # A mapped colour: each jump has its category's, as its legend entry does.
+        mapped = to_vegalite(data(mixed) * mapping(:y; color=:g) * visual(ECDFPlot); interactive=false)
+        @test all(l -> l["encoding"]["color"]["field"] == "g", mapped["layer"])
+    end
+end
