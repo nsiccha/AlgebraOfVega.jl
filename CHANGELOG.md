@@ -19,7 +19,8 @@ failing at run time with a `MethodError`.
 
 - **An ECDF curve rises from 0.** `visual(ECDFPlot)` in `vdraw` began each curve in mid-air, at the
   share of its smallest value: at 0.5 for a group of two. It now starts with a vertical rise from 0
-  there, as in `sdraw`. The readout still gives the share at that value.
+  there, as in `sdraw`, so the share axis starts at 0 too; it began at the lowest first share. The
+  readout still gives the share at the smallest value.
 - **An ECDF group whose rows all hold one value is drawn as the other curves are.** Its jump was a
   separate, thinner `rule` mark. It now takes the line's width, dash and tooltip, and the readout
   lists it. A figure with such groups is one `line` unit instead of a `layer` of two, so code that
