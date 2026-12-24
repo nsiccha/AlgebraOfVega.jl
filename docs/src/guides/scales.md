@@ -67,6 +67,17 @@ Axis options also include `zero`, `nice`, `domain`, and `clamp`. AoV's quantitat
 
 Every one of these Y options can also be given per panel, keyed the same way. `scales(Y=(scale=Dict(p => log10 for p in panels), domain=Dict("Ctrough (ng/mL)" => (0.3, 3e5)), clamp=Dict("Ctrough (ng/mL)" => true)))` puts every panel on a log axis and cuts the Ctrough panel's at 0.3, drawing its lower values on the axis edge, while the other panels fit their own ranges. The values themselves are unchanged, so tooltips, the readout and the CSV download still show them. An option given as a plain value applies to every panel, beside the per-panel ones.
 
+## Numbers in tooltips
+
+A tooltip writes a whole number exactly and any other number at four significant
+digits, in a unit from 10,000 on (`22.43k`), in the figure's locale. The data and
+the downloads keep the exact values. Set `"format"` on a row of an explicit
+`encoding` tooltip to choose another [d3 format](https://d3js.org/d3-format), or
+set one for the whole figure with
+`config(config=(; tooltipFormat=(; numberFormat=".6~r")))`. An explicit tooltip
+row needs `"type" => "quantitative"` to be written as a number. This behavior
+requires AlgebraOfVega 0.2.204 or later.
+
 ## Axis titles
 
 An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A scale's `label` titles it instead: `scales(Y=(label="Draws",))` names the count axis of a `histogram()` or `frequency()`, which no mapping labels, and replaces the mapping's label on a mapped axis. The axis attributes `config(axis=(ylabel="Draws",))` and `xlabel=` do the same and win over a scale's `label`, as in AlgebraOfGraphics. An empty label hides the title. A generated tooltip names the column by the same title. This requires AlgebraOfVega 0.2.159 or later.

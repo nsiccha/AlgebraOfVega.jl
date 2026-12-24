@@ -15,6 +15,23 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.204
+
+- **A plain mark's tooltip rounds its numbers.** Hovering a point, line, bar or
+  range wrote every number at up to twelve significant digits, `68.8924938596`.
+  A tooltip number without a format now reads as the readout and the tables
+  under a figure write a plain value: a whole number exactly, `2,243,517`, any
+  other at four significant digits, `68.89`, and from 10,000 on in its unit,
+  `22.43k`, German `22,43 Tsd.`. A year stays `2015`. This covers generated and
+  hand-written tooltip rows of `"type": "quantitative"`, cell charts, bare
+  `to_html(spec)` pages and the mark descriptions screen readers read (snag
+  `aov-plain-mark-t-e9c27e85`).
+- A row's own `format` stays, and so do the edges of a histogram's bins. For a
+  whole figure, `config(config=(; tooltipFormat=(; numberFormat=".6~r")))` sets
+  another format, and `".12~g"` gives the former digits.
+- The rows, the ⬇ files and the lowered spec keep the exact values, so a page
+  that draws the spec without AoV's runtime shows Vega-Lite's own digits.
+
 ## 0.2.203
 
 - **The channel picker names its dimensions as the figure's mapping does.** A

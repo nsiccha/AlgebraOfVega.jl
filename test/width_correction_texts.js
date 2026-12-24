@@ -10,11 +10,14 @@
     console.error = function () { logged.push(Array.prototype.map.call(arguments, String).join(' ')); return consoleError.apply(console, arguments); };
     window.addEventListener('error', e => logged.push(String(e.message)));
 
-    // Every tooltip and description here formats its day, and nothing else
-    // in these figures calls the expression function `format`.
+    // Every tooltip and description here formats its day, and nothing else in
+    // these figures calls the expression function `format` or the runtime's
+    // `aovNumber`, which writes a number without a format of its own.
     let formatted = 0;
     const format = vega.expressionFunction('format');
     vega.expressionFunction('format', function () { formatted++; return format.apply(this, arguments); });
+    const tooltipNumber = AoV._tooltipNumber;
+    AoV._tooltipNumber = function () { formatted++; return tooltipNumber.apply(this, arguments); };
     // The width pulses the runtime ran, so a figure that needed none cannot pass.
     let pulses = 0;
     const runWidth = AoV._runWidth;

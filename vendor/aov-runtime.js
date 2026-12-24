@@ -1975,7 +1975,7 @@ window.AoV = window.AoV || {
     // as `datetime()` without arguments, the current time, does.
     _ROW_FUNCTIONS: ('isArray isBoolean isDate isDefined isFinite isNaN isNumber isObject isString isValid ' +
         'toBoolean toDate toNumber toString format timeFormat utcFormat timeUnitSpecifier ' +
-        'if length join indexof lastindexof slice reverse lower upper pad trim truncate replace split substring parseFloat parseInt ' +
+        'aovNumber if length join indexof lastindexof slice reverse lower upper pad trim truncate replace split substring parseFloat parseInt ' +
         'abs ceil floor round max min pow sqrt exp log clamp ' +
         'datetime utc date day hours minutes month quarter seconds milliseconds time week dayofyear year ' +
         'utcdate utcday utchours utcminutes utcmonth utcquarter utcseconds utcmilliseconds utcweek utcdayofyear utcyear').split(' '),
@@ -6895,6 +6895,7 @@ window.AoV = window.AoV || {
                 var empty = self._emptyLegends(vg);
                 vg.legends = (vg.legends || []).filter(function(L) { return empty.indexOf(L) === -1; });
             }
+            if (!self._isVegaSpec(spec, opts)) self._tooltipNumbersPatch(vg, self._compactWords(spec));
             // Last, so it reads the texts every patch above left.
             if (!image) self._keepTextsPatch(id, vg);
             return vg;
@@ -7619,6 +7620,7 @@ window.AoV = window.AoV || {
         if (theme && !(s.config && s.config.legend && s.config.legend.symbolBaseFillColor !== undefined)) {
             this._stripHostLegendBaseFill(vg, theme.legend.symbolBaseFillColor);
         }
+        this._tooltipNumbersPatch(vg, this._compactWords(spec));
         var own = (spec._aov && spec._aov.cells && spec._aov.cells.own) || [];
         if (plan) (vg.scales || []).forEach(function(sc) {
             var d = plan.domains[sc.name];
@@ -10073,15 +10075,15 @@ window.AoV = window.AoV || {
     },
     // `v` at `p` significant digits as a power of ten, `3,81·10⁻⁵`; null for
     // one that rounds up to 10⁻⁴, which is written in full.
-    _powerText: function(fmt, v, p) {
+    /* standalone */ _powerText: function(fmt, v, p) {
         var m = /^(.+)e([+-])(\d+)$/.exec(Number(v).toExponential(p - 1));
         if (m[2] === '-' && m[3] === '4') return null;
         return fmt('.' + (p - 1) + '~f')(+m[1]) + '·10' + (m[2] === '-' ? '⁻' : '') +
             m[3].replace(/\d/g, function(d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]; });
-    },
+    } /* end standalone */,
     // A number without an interval (`_readoutText`): `estimate` for one
     // whose band has no bounds here.
-    _loneText: function(fmt, v, estimate, words) {
+    /* standalone */ _loneText: function(fmt, v, estimate, words) {
         var a = Math.abs(v);
         if (!(a > 0 && isFinite(a))) return fmt(',.4~r')(v);
         if (!estimate && a < 1) return this._readoutNumber(fmt, v);
@@ -10093,7 +10095,7 @@ window.AoV = window.AoV || {
         var n = e > 0 ? Math.round(a / Math.pow(10, e)) : Math.round(a * Math.pow(10, -e));
         var digits = Math.max(0, unit.power - e);
         return unit.before + fmt(',.' + digits + (estimate ? 'f' : '~f'))((v < 0 ? -1 : 1) * n * Math.pow(10, e - unit.power)) + unit.after;
-    },
+    } /* end standalone */,
     // A number at three significant digits that never cut a whole unit, as
     // HTMXObjects writes one whose precision nothing states (`12.3`, `1,235`).
     // `r` rounds the binary value: the factor makes a decimal half such as
@@ -10120,7 +10122,7 @@ window.AoV = window.AoV || {
     // up and below 10^15; null (in full) below, without words, or past a
     // trillion's range. LOCKSTEP: `_estimate_size_expr` / `_estimate_unit_expr`
     // in src/analysis_to_vl.jl.
-    _compactUnit: function(vals, e, words) {
+    /* standalone */ _compactUnit: function(vals, e, words) {
         if (!words) return null;
         var a = Math.max.apply(null, vals.map(Math.abs));
         var s = e > 0 ? Math.round(a / Math.pow(10, e)) * Math.pow(10, e) : Math.round(a * Math.pow(10, -e)) / Math.pow(10, -e);
@@ -10130,7 +10132,7 @@ window.AoV = window.AoV || {
         if (!power) return null;
         var t = String(words[{3: 'thousand', 6: 'million', 9: 'billion', 12: 'trillion'}[power]]).split('{number}');
         return t.length === 2 ? {power: power, before: t[0], after: t[1]} : null;
-    },
+    } /* end standalone */,
     // The words a plot's large numbers are written in: its locale's
     // `compact` (`locale_config` sets it); English without a locale, as
     // Vega's own en-US; none (every number in full) for a number locale
@@ -11349,12 +11351,82 @@ window.AoV = window.AoV || {
     // unit, a plain value as the readout writes it (`_readoutNumber`), grouped
     // from 10,000 on, so that a year reads `2015`: `8,211`, `1.234.567`. A code
     // is not grouped.
-    _tableNumber: function(fmt, v, p, code) {
+    /* standalone */ _tableNumber: function(fmt, v, p, code) {
         var a = Math.abs(v), power = a >= 1e16 || (a > 0 && a < 1e-4) ? this._powerText(fmt, v, p) : null;
         if (power) return power;
         var whole = a < 1 ? 0 : Math.floor(Math.log(a) / Math.LN10 + 1e-12) + 1;
         return fmt((a >= 9999.5 && !code ? ',' : '') + '.' + Math.max(p, whole) + '~r')(v);
-    },
+    } /* end standalone */,
+    // A number of a tooltip row no one gave a `format`, as the readout and the
+    // tables under a figure write a plain value (decision `0n8bisj`): a whole
+    // number exactly, any other at four significant digits, from 10,000 on in
+    // its unit (`22.43k`). Grouped from 10,000 on, so that a year reads `2015`.
+    // What is no number reads as Vega's `format` writes it.
+    /* standalone */ _tooltipNumber: function(loc, v, words) {
+        if (v === null) return 'null';
+        var fmt = function(spec) { return loc.format(spec); };
+        var x = typeof v === 'string' && v.trim() !== '' ? +v : v;
+        if (typeof x !== 'number' || !isFinite(x)) return fmt('')(v);
+        var a = Math.abs(x);
+        return a >= 9999.5 && a < 1e15 && !Number.isInteger(x) ? this._loneText(fmt, x, false, words) :
+            this._tableNumber(fmt, x, 4, false);
+    } /* end standalone */,
+    // The compile patch that writes them: Vega-Lite formats a quantitative
+    // tooltip row without a format as `format(datum["y"], "")`, up to twelve
+    // significant digits (`68.8924938596`), and the mark's description for
+    // screen readers alike. No d3 format states the rule above, so each such
+    // call becomes `aovNumber(datum["y"], words)`. A row's own `format`, and
+    // `config.tooltipFormat` or `config.numberFormat`, are not empty and stay.
+    // So do the edges of a bin, `format(…, "") + " – " + format(…, "")`: they
+    // are exact, and rounding could make two of them read alike.
+    /* standalone */ _tooltipNumbersPatch: function(vg, words) {
+        if (typeof vega === 'undefined' || !vega.expressionFunction) return vg;
+        var self = this, tail = ', ' + JSON.stringify(words || null) + ')', dash = '" \u2013 "';
+        if (!vega.expressionFunction('aovNumber')) {
+            vega.expressionFunction('aovNumber', function(v, w) { return self._tooltipNumber(this.context.dataflow.locale(), v, w); });
+        }
+        // Copies the expression, whole string literals at a time, and rewrites
+        // each `format(…, "")` as its parenthesis closes.
+        var rounded = function(text) {
+            var out = '', open = [], comma = -1, m;
+            for (var i = 0; i < text.length; i++) {
+                var c = text[i];
+                if (c === '"' || c === "'") {
+                    m = (c === '"' ? /^"(?:[^"\\]|\\.)*"/ : /^'(?:[^'\\]|\\.)*'/).exec(text.slice(i));
+                    if (!m) return text;
+                    out += m[0];
+                    i += m[0].length - 1;
+                    continue;
+                }
+                if (c === '(') open.push(/(^|[^\w$.])format$/.test(out.slice(-7)) ? out.length : -1);
+                if (c === ',') comma = out.length;
+                if (c === ')') {
+                    var at = open.pop();
+                    if (at >= 0 && comma > at && out.slice(comma + 1).trim() === '""') {
+                        var before = out.slice(0, at - 6);
+                        var edge = /\+\s*$/.test(before) && before.replace(/\s*\+\s*$/, '').slice(-dash.length) === dash ||
+                            text.slice(i + 1).replace(/^\s*\+\s*/, '').indexOf(dash) === 0;
+                        if (!edge) { out = before + 'aovNumber(' + out.slice(at + 1, comma) + tail; continue; }
+                    }
+                }
+                out += c;
+            }
+            return out;
+        };
+        (function walk(group) {
+            (group.marks || []).forEach(function(m) {
+                Object.keys(m.encode || {}).forEach(function(set) {
+                    ['tooltip', 'description'].forEach(function(channel) {
+                        [].concat(m.encode[set][channel] || []).forEach(function(rule) {
+                            if (typeof rule.signal === 'string') rule.signal = rounded(rule.signal);
+                        });
+                    });
+                });
+                walk(m);
+            });
+        })(vg);
+        return vg;
+    } /* end standalone */,
     // The texts of a summary's numeric key column, value → text: four
     // significant digits, and as many more as it takes where two different
     // keys would read alike.
