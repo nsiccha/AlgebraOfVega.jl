@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.212
+
+- **`config(encoding=…)` settings reach only the layers that have the channel.** An
+  override that only adjusts a channel (`axis`, `scale`, `title`, …) was written into
+  every layer. Beside a `VLines` rule, `config(encoding=(; y=(; axis=(; ticks=false))))`
+  gave the rule a `y` without a field, and Vega-Lite logged `Dropping … from channel "y"`
+  on every render (snag `config-encoding-1f94e488`). `scales(X/Y=…)` and
+  `config(axis=(; limits))` already worked this way. An override that defines its channel
+  (`field`, `datum`, `value`, `condition`, `signal` or `aggregate="count"`), a `tooltip`
+  list and `nothing` still reach every layer. A setting for a channel that no layer has is
+  still written, so Vega-Lite's warning names it.
+
 ## 0.2.211
 
 - **A fitted figure fills its frame when its axes need little room.** The browser
