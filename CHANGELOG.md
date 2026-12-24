@@ -15,6 +15,24 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.204
+
+- **The band of `smooth()` has the level it is given.** The default 95 % band used the
+  factor of a 90 % one, every level was rounded to one of four factors, and the standard
+  error counted each point of the window in full, whatever its weight. On flat simulated
+  data the default band held the true value about 80 % of the time; it now does so 95 %
+  of the time, and other levels match theirs. **Every figure with a `smooth()` band gets
+  a wider band.** Its centre and the line are unchanged, so the band can still miss the
+  line where y changes steeply or the points are unevenly spread in x. Where a single
+  point carries nearly all the weight, the band is left out.
+- **Breaking:** `config(facet=(; linkxaxes, linkyaxes))` with a value that `vdraw` cannot
+  draw is an `ArgumentError`. It was ignored, so `linkyaxes=:rowwise` or a typing error
+  drew one shared axis. Use `:all` (or `true`) for one axis in every panel and `:none`
+  (or `false`) for one per panel. `sdraw` still takes `:rowwise`, `:colwise` and `:minimal`.
+- **Breaking:** `write_explorer_assets` is gone. It wrote an older copy of the data
+  explorer's browser code. Use `explorer_widget`, or `explorer_js` with
+  `explorer_data_init_js`.
+
 ## 0.2.203
 
 - **The channel picker names its dimensions as the figure's mapping does.** A

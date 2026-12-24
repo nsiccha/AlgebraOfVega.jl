@@ -629,7 +629,13 @@ end
 """
     smooth(; npoints=200, span=0.75, degree=2, interval=:confidence, level=0.95)
 
-Local regression smoother (AlgebraOfGraphics' `smooth`).
+Local regression smoother (AlgebraOfGraphics' `smooth`). `interval=nothing` draws the
+line alone.
+
+`vdraw` lets Vega-Lite fit the line on `span` of the points. Its band is an estimate of
+its own: a weighted mean over a window of `span` of the x range, with a Student-t
+interval for `level`. It is not centred on the line, and can miss it where y changes
+steeply or the points are unevenly spread in x. `npoints` and `degree` reach `sdraw` only.
 """
 smooth(; options...) = transformation(SmoothAnalysis(; options...))
 
