@@ -36,9 +36,9 @@ using TestItemRunner
     pooled = to_vegalite(xy() * linear(interval=:confidence) + xy(; col=:p) * visual(Scatter))
     @test Set(values(bands(pooled))) == Set(values(bands(to_vegalite(xy() * linear(interval=:confidence)))))
 
-    # One distinct value in a panel is a jump there, drawn as a rule.
+    # One distinct value in a panel is a jump there, drawn by the same line mark.
     jump = (; v=[1.0, 1.0, 2.0, 3.0, 4.0], p=["p1", "p1", "p2", "p2", "p2"])
     types = String[]
     A._foreach_mark_unit(u -> push!(types, A._layer_mark_type(u)), to_vegalite(data(jump) * mapping(:v; col=:p) * visual(ECDFPlot)))
-    @test sort(types) == ["line", "rule"]
+    @test types == ["line"]
 end

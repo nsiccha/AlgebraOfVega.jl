@@ -15,6 +15,18 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.216
+
+- **An ECDF curve rises from 0.** `visual(ECDFPlot)` in `vdraw` began each curve in mid-air, at the
+  share of its smallest value: at 0.5 for a group of two. It now starts with a vertical rise from 0
+  there, as in `sdraw`, so the share axis starts at 0 too; it began at the lowest first share. The
+  readout still gives the share at the smallest value.
+- **An ECDF group whose rows all hold one value is drawn as the other curves are.** Its jump was a
+  separate, thinner `rule` mark. It now takes the line's width, dash and tooltip, and the readout
+  lists it. A figure with such groups is one `line` unit instead of a `layer` of two, so code that
+  reads the ECDF out of `to_vegalite(...)["layer"]` finds it at the top level.
+- **An ECDF with `col=`, `row=` or `layout=` and no colour is drawn.** Vega-Lite could not compile it.
+
 ## 0.2.215
 
 - **An interval's column name no longer joins a labelled axis title.** With a point

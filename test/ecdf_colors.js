@@ -1,4 +1,4 @@
-// The colours an ECDF's jumps (rules), curves (lines) and legend symbols are
+// The colours an ECDF's curves (lines), any rules and legend symbols are
 // painted in: compiled as the server wrote the spec, and with the config the
 // runtime adds on a dark page.
 const fs = require('fs');

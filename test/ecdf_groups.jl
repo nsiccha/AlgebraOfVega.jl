@@ -1,6 +1,9 @@
 using TestItemRunner
 
-@testitem "ECDF marks partition complete groups" tags=[:translation, :regression] begin
+# Every curve rises from 0 at its group's smallest value, as Makie's does. It
+# began in mid-air at the first share, and a group with one value, which such a
+# line cannot show, had a rule instead (snag `ecdf-first-step-436acba8`).
+@testitem "ECDF curves rise from 0 in each complete group" tags=[:translation, :regression] begin
     using AlgebraOfVega, JSON
 
     node = Sys.which("node")
@@ -8,11 +11,12 @@ using TestItemRunner
         @test_skip "node is not installed"
     else
         fixtures = Any[]
-        # Groups share individual key components: filtering each column
+        # Groups share individual key components: grouping by each column
         # independently would select the wrong cross-product of groups.
         for channels in ((; color=:c), (; color=:c, linestyle=:s),
                          (; color=:c, linestyle=:s, detail=:d),
-                         (; color=:c, linestyle=:s, group=:d))
+                         (; color=:c, linestyle=:s, group=:d),
+                         (; col=:s), (; color=:c, layout=:s))
             fields = unique(collect(values(channels)))
             rows = [(; id=i, x=x, c=c, s=s, d=d) for (i, (x, c, s, d)) in enumerate([
                 (1.0, "a", "solid", 1), (1.0, "a", "solid", 1),
@@ -31,9 +35,8 @@ using TestItemRunner
                 end
             end
         end
-        # Existing fast paths: entirely ordinary, entirely point-mass,
-        # ungrouped and empty inputs, including a one-row distribution.
-        for xs in ([1.0, 2.0, 2.0], [3.0, 3.0], [4.0], Float64[])
+        # Ungrouped and empty inputs, one distinct value and a single row.
+        for xs in ([1.0, 2.0, 2.0], [2.0, 1.0, 1.0], [3.0, 3.0], [4.0], Float64[])
             rows = [(; id=i, x=x) for (i, x) in enumerate(xs)]
             spec = to_vegalite(data((; id=collect(eachindex(xs)), x=xs)) * mapping(:x) * visual(ECDFPlot); interactive=false)
             push!(fixtures, (; spec, rows, fields=Symbol[]))
@@ -45,25 +48,35 @@ using TestItemRunner
             vendor = joinpath(@__DIR__, "..", "vendor")
             actual = JSON.parse(read(`$node $script $vendor $input`, String))
             @test length(actual) == length(fixtures)
-            for (marks, fixture) in zip(actual, fixtures)
+            for (drawn, fixture) in zip(actual, fixtures)
                 key(row) = Tuple(getproperty(row, f) for f in fixture.fields)
-                groups = Dict(k => filter(r -> key(r) == k, fixture.rows) for k in unique(key.(fixture.rows)))
-                degenerate(row) = length(unique(r.x for r in groups[key(row)])) == 1
-                @test sort([r["id"] for r in marks["rule"]]) == sort([r.id for r in fixture.rows if degenerate(r)])
-                @test sort([r["id"] for r in marks["line"]]) == sort([r.id for r in fixture.rows if !degenerate(r)])
-                for mark in marks["line"]
-                    row = only(filter(r -> r.id == mark["id"], fixture.rows))
-                    group = groups[key(row)]
-                    @test mark["ecdf"] ≈ count(r -> r.x <= row.x, group) / length(group)
+                groups = [filter(r -> key(r) == k, fixture.rows) for k in unique(key.(fixture.rows))]
+                share(group, x) = count(r -> r.x <= x, group) / length(group)
+                @test drawn["rules"] == 0
+                @test length(drawn["lines"]) == length(groups)
+                for group in groups
+                    ids = sort([r.id for r in group])
+                    foot, points... = only(filter(l -> sort(unique(p["id"] for p in l)) == ids, drawn["lines"]))
+                    @test foot["ecdf"] == 0 && foot["x"] == minimum(r.x for r in group)
+                    @test sort([p["id"] for p in points]) == ids
+                    @test issorted([p["x"] for p in points])
+                    @test all(p -> p["ecdf"] ≈ share(group, p["x"]), points)
+                    # The first rise is a vertical stretch of the line.
+                    @test foot["at"][1] == points[1]["at"][1] && foot["at"][2] > points[1]["at"][2]
+                    @test all(p -> all(a -> a isa Real, p["at"]), points)
                 end
-                @test marks["finite"]
+                # There the readout gives the share, not the 0 the line rises from.
+                for entries in drawn["readout"], e in entries
+                    @test any(g -> minimum(r.x for r in g) == e["x"] && share(g, e["x"]) ≈ e["value"], groups)
+                end
+                @test isempty(fixture.rows) || !isempty(drawn["readout"])
             end
         end
     end
 end
 
-# Regression (snag `ecdf-one-value-b-01a4a7cc`): a group with one value is drawn
-# as a rule, which Vega-Lite paints black unless told otherwise, so its jump was
+# Regression (snag `ecdf-one-value-b-01a4a7cc`): the jump of a group with one
+# value was a rule, which Vega-Lite paints black unless told otherwise, so it was
 # black beside blue curves and hardly visible on a dark page.
 @testitem "ECDF jumps have the colour of the curves" tags=[:translation, :theme, :regression] begin
     using AlgebraOfVega, JSON
@@ -102,16 +115,15 @@ end
         for (i, ((_, light, dark), got)) in enumerate(zip(cases, painted))
             @testset "case $i" begin
                 for (page, color) in (("light", light), ("dark", dark))
-                    @test !isempty(got[page]["rule"])
-                    @test all(==(color), got[page]["rule"])
-                    @test all(==(color), got[page]["line"])
+                    @test got[page]["line"] == [color]
+                    @test isempty(got[page]["rule"])
                     @test all(==(color), got[page]["legend"])
                 end
             end
         end
-        @test !isempty(painted[1]["light"]["line"]) && !isempty(painted[5]["light"]["legend"])
+        @test !isempty(painted[5]["light"]["legend"])
         # A mapped colour: each jump has its category's, as its legend entry does.
         mapped = to_vegalite(data(mixed) * mapping(:y; color=:g) * visual(ECDFPlot); interactive=false)
-        @test all(l -> l["encoding"]["color"]["field"] == "g", mapped["layer"])
+        @test mapped["encoding"]["color"]["field"] == "g"
     end
 end

@@ -1621,9 +1621,9 @@ end
 end
 
 """
-The `ECDFPlot` mark lowers to a stepped line with three `transform`s (two window
-+ one calculate) over the synthesized `__ecdf__` field; a color channel adds the
-matching window `groupby`.
+The `ECDFPlot` mark lowers to a stepped line with four `transform`s (two window,
+one calculate, one flatten) over the synthesized `__ecdf__` field; a color channel
+adds the matching window `groupby`.
 """
 @testitem "ECDFPlot" setup=[AoVTestImports] tags=[:translation] begin
     # Basic ECDF
@@ -1633,7 +1633,7 @@ matching window `groupby`.
     @test vl["mark"]["type"] == "line"
     @test vl["mark"]["interpolate"] == "step-after"
     @test haskey(vl, "transform")
-    @test length(vl["transform"]) == 3  # window, window, calculate
+    @test length(vl["transform"]) == 4  # window, window, calculate, flatten
     @test vl["encoding"]["x"]["field"] == "x"
     @test vl["encoding"]["y"]["field"] == "__ecdf__"
     @test vl["encoding"]["y"]["type"] == "quantitative"
