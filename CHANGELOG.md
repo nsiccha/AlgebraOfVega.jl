@@ -28,6 +28,9 @@ failing at run time with a `MethodError`.
 - **Short log axes have labels.** Where fewer than three of the values 1, 2 and 5 times a power of
   ten lie on a log axis, it is labelled in even steps: 0.8, 1, 1.2 over 0.8–1.3 (it had the label 1
   alone) and 2.5, 3, … 4.5 over 2.1–4.9 (it had none). Listed tick values stay as they are.
+- **The tooltip of a plot in an open dialog shows.** It lay behind a dialog opened with `showModal()`,
+  a popover or a full-screen element. A dialog closed from the keyboard takes its tooltip along.
+  A page that moved or raised `#vg-tooltip-element` itself can stop doing so.
 
 ## 0.2.206
 

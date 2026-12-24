@@ -4427,9 +4427,12 @@ window.AoV = window.AoV || {
         // the mark on that very move. Keep explicit host rules in control.
         // The bare embed in src/to_html.jl carries the same rule.
         this._tipStyle = document.createElement('style');
-        this._tipStyle.textContent = ':where(#vg-tooltip-element.vg-tooltip){pointer-events:none}';
+        // As a popover (_raiseTip) it keeps the place and size it has without.
+        this._tipStyle.textContent = ':where(#vg-tooltip-element.vg-tooltip){pointer-events:none}' +
+            ':where(#vg-tooltip-element[popover]){margin:0;right:auto;bottom:auto;overflow:visible}';
         var head = document.head, defaults = document.getElementById('vega-tooltip-style');
         head.insertBefore(this._tipStyle, defaults ? defaults.nextSibling : head.firstChild);
+        this._watchTip();
         var self = this, frame = null;
         var check = function() {
             if (frame !== null) return;
@@ -4449,6 +4452,51 @@ window.AoV = window.AoV || {
                 if (n) mo.observe(n, {attributes: true, attributeFilter: ['class', 'data-theme', 'style']});
             });
         }
+    },
+
+    // --- The tooltip over an open dialog ---
+    // All plots share one tooltip element, which vega-tooltip appends to the
+    // page's body. A dialog opened with `showModal()`, a popover and a
+    // full-screen element are drawn in the browser's top layer, above the
+    // whole page whatever its z-index, so the tooltip of a plot inside one
+    // lay behind it. While any is open, the shown tooltip is a popover of its
+    // own: the top layer draws what entered it last on top.
+    _watchTip: function() {
+        if (typeof MutationObserver === 'undefined' || !document.body || !document.body.showPopover) return;
+        var self = this, tip = null;
+        // vega-tooltip shows and hides the tooltip by its class.
+        var shown = new MutationObserver(function() { self._raiseTip(tip); });
+        var find = function() {
+            var now = document.getElementById('vg-tooltip-element');
+            if (!now || now === tip) return;
+            shown.disconnect();
+            tip = now;
+            shown.observe(tip, {attributes: true, attributeFilter: ['class']});
+            self._raiseTip(tip);
+        };
+        new MutationObserver(find).observe(document.body, {childList: true});
+        find();
+        // A dialog closed from the keyboard takes the tooltip of its plot along.
+        document.addEventListener('close', function(event) {
+            if (!tip || !tip._aovOver || tip._aovOver.indexOf(event.target) === -1) return;
+            Array.from(tip.classList).forEach(function(c) { if (c === 'visible' || /-theme$/.test(c)) tip.classList.remove(c); });
+        }, true);
+    },
+    // `_aovOver` holds the elements the tooltip was raised over; one opened
+    // since then lies above it, so it is raised again. A hidden tooltip is no
+    // popover: a closed one has no size, by which vega-tooltip places it. One
+    // the page made a popover is the page's.
+    _raiseTip: function(tip) {
+        var was = tip._aovOver;
+        if (!was && tip.hasAttribute('popover')) return;
+        var over = !tip.isConnected || !tip.classList.contains('visible') ? [] :
+            Array.from(document.querySelectorAll(':modal, :popover-open, :fullscreen')).filter(function(e) { return e !== tip; });
+        if (was && over.length && over.every(function(e) { return was.indexOf(e) !== -1; })) return;
+        if (was) tip.removeAttribute('popover');
+        tip._aovOver = over.length ? over : null;
+        if (!over.length) return;
+        tip.setAttribute('popover', 'manual');
+        tip.showPopover();
     },
 
     // Vega-Lite compiles inside vegaEmbed with no per-embed logger, so its
