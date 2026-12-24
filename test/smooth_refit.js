@@ -44,12 +44,13 @@
     }
     const row = (x, y, g, p) => ({x, z: 20 - x / 2, y, g: g || 'a', p: p || 'u'});
     try {
-        for (const id of ['sm-alone', 'sm-both', 'sm-facet', 'sm-pooled', 'sm-coloured', 'sm-stack', 'sm-other']) await ready(id);
+        for (const id of ['sm-alone', 'sm-both', 'sm-facet', 'sm-pooled', 'sm-coloured', 'sm-linear', 'sm-stack', 'sm-other']) await ready(id);
 
         // As drawn: Julia's 200 points per line, each with its band.
         same(shape('sm-alone'), [1, [200], 0], 'alone, as drawn');
         same(shape('sm-both'), [2, [200, 200], 48], 'with points, as drawn');
         same(shape('sm-facet'), [4, [200, 200, 200, 200], 48], 'facets, as drawn');
+        same(shape('sm-linear'), [2, [200, 200], 48], 'a linear fit, as drawn');
         same(shape('sm-stack'), [3, [200, 200, 200], 0], 'a stack, as drawn');
         // The data tables list the points as well as the curve.
         same(tables('sm-alone'), [48, 200], 'alone, data tables');
@@ -105,7 +106,7 @@
         AoV.appendData('sm-other', [row(20, 20)]);
         await ready('sm-other');
         same(shape('sm-other'), [1, [200], 49], 'a table of its own, after appendData to the points');
-        AoV.updateData('sm-other', [1, 2, 3, 4, 5].map(x => ({x, y: x})), 'aov_smooth_1_source');
+        AoV.updateData('sm-other', [1, 2, 3, 4, 5].map(x => ({x, y: x})), 'aov_fit_1_source');
         await ready('sm-other');
         same(shape('sm-other'), [0, [5], 49], 'a table of its own, after updateData to it');
 
@@ -140,6 +141,14 @@
         same(await remap({color: 'p'}, 'sm-pooled'), [1, [200], 48], 'a pooled fit under another colour');
         same(await remap({}, 'sm-pooled'), [1, [200], 48], 'a pooled fit without a colour');
         same(await remap({column: 'p'}, 'sm-pooled'), [0, [12, 12], 48], 'a pooled fit in new panels');
+        // A linear fit: the browser's line has two ends.
+        same(await remap({color: 'g', x: 'x', y: 'y'}, 'sm-linear'), [2, [200, 200], 48], 'a linear fit, the authored pick');
+        same(await remap({color: 'g', x: 'z'}, 'sm-linear'), [0, [2, 2], 48], 'a linear fit over another x');
+        await remap({color: 'g'}, 'sm-linear');
+        AoV.appendData('sm-linear', [row(13, 30), row(14, 31)]);
+        await ready('sm-linear');
+        same([shape('sm-linear'), Math.max(...drawn('sm-linear').data[0].map(d => d.x))], [[0, [2, 2], 50], 14],
+            'a linear fit after appendData');
     } catch (error) {
         failures.push(String(error && error.stack || error));
     }

@@ -24,7 +24,10 @@ for (const name of ['vega.min.js', 'vega-lite.min.js']) {
                     result.bounds_match &&= same(item.x, x(item.datum.x)) &&
                         same(item.y, y(item.datum.y_lo)) && same(item.y2, y(item.datum.y_hi));
                 }
-                if (item.mark?.role === 'mark' && item.mark.marktype === 'line' && item.datum?.value != null) result.lines++;
+                if (item.mark?.role === 'mark' && item.mark.marktype === 'line' && item.datum?.y_hat != null) {
+                    result.lines++;
+                    result.bounds_match &&= same(item.x, x(item.datum.x)) && same(item.y, y(item.datum.y_hat));
+                }
                 for (const child of item.items || []) walk(child);
             }
             walk(view.scenegraph().root);

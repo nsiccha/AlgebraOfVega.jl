@@ -63,7 +63,7 @@ end
     xy(t=rows; kw...) = data(t) * mapping(:x, :y; kw...)
     function smooths(vl)
         out = Any[]
-        AlgebraOfVega._foreach_mark_unit(u -> haskey(u, "_aovSmooth") && push!(out, u), vl)
+        AlgebraOfVega._foreach_mark_unit(u -> haskey(u, "_aovFit") && push!(out, u), vl)
         out
     end
     lines(vl) = (out = Any[]; AlgebraOfVega._foreach_mark_unit(u -> occursin("\"loess\"", JSON.json(get(u, "transform", []))) && push!(out, u), vl); out)
@@ -97,9 +97,9 @@ end
     # Every fit of a stack has a table of its own.
     named(vl) = [(u["data"]["name"], haskey(u["data"], "values")) for u in smooths(vl)]
     @test named(to_vegalite(vconcat(xy() * smooth(), xy(; color=:g) * smooth() * config(height=80)))) ==
-        [("aov_smooth_1", true), ("aov_smooth_1", false), ("aov_smooth_2", true), ("aov_smooth_2", false)]
+        [("aov_fit_1", true), ("aov_fit_1", false), ("aov_fit_2", true), ("aov_fit_2", false)]
     @test named(to_vegalite(xy() * smooth(interval=nothing) + xy(; color=:g) * smooth())) ==
-        [("aov_smooth_1", true), ("aov_smooth_2", true), ("aov_smooth_2", false)]
+        [("aov_fit_1", true), ("aov_fit_2", true), ("aov_fit_2", false)]
     # Pan and zoom sit on the first layer, which was the band.
     @test any(p -> p["name"] == "grid", get(only(lines(to_vegalite(first(chosen)))), "params", []))
 end
