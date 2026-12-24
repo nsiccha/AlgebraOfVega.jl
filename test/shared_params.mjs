@@ -23,6 +23,20 @@ await withPage(async ({command, evaluate, waitFor, key, errors}) => {
         assert.deepEqual(state, [mode, mode, day, day, String(day), level, level, [1,2,3].map(x => x + offset)]);
     }
 
+    // Links to a place in the open page move within it: the page is not
+    // loaded again and keeps every input, the unshared ones included.
+    const places = () => evaluate(`Array.from(document.querySelectorAll('nav a'), a => a.getAttribute('href'))`);
+    async function followPlaces(id, mode, day, level) {
+        const search = await evaluate('location.search');
+        await evaluate('window.samePage = true');
+        for (const [i, hash] of [[0, '#view'], [1, ''], [2, '#view']]) {
+            await evaluate(`document.querySelectorAll('nav a')[${i}].click()`);
+            await waitFor(`location.hash === "${hash}"`);
+            await check(id, mode, day, level);
+            assert.deepEqual(await evaluate('[window.samePage, location.search, location.hash]'), [true, search, hash]);
+        }
+    }
+
     await resize(390);
     await check('A', 'fitted', 1, 1);
     await evaluate(`for (const [selector, value] of [['#view select','paths'], ['select[name=level]', '0'],
@@ -34,6 +48,9 @@ await withPage(async ({command, evaluate, waitFor, key, errors}) => {
     }`);
     await waitFor('AoV.views.A.signal("dayIndex") === 5');
     await check('A', 'paths', 5, 0);
+    assert.deepEqual(await places(), ['#view', '#', 'A.html#view',
+        'A.html?aov.review.viewMode=%22paths%22&aov.review.level=0']);
+    await followPlaces('A', 'paths', 5, 0);
     const copy = await evaluate('document.querySelector("#next").href');
     const url = new URL(copy);
     assert.equal(url.hash, '#view');
@@ -62,6 +79,19 @@ await withPage(async ({command, evaluate, waitFor, key, errors}) => {
         await check('B', mode, 2, level);
     }
     await open(url.search + url.hash, 'paths', 0);
+    // Values in the address stay on a link to a place in the page, also
+    // after the reader has chosen others. A link that loads the page takes those.
+    await evaluate('document.querySelector("#view input[value=forward]").click()');
+    await waitFor('AoV.views.B.signal("viewMode") === "forward"');
+    assert.deepEqual(await places(), ['#view', '#', 'B.html?aov.review.viewMode=%22forward%22&aov.review.level=0#view',
+        'B.html?aov.review.viewMode=%22forward%22&aov.review.level=0']);
+    await open('?aov.review.viewMode="paths"&aov.review.level=0', 'paths', 0);
+    await evaluate('document.querySelector("#view input[value=forward]").click()');
+    await waitFor('AoV.views.B.signal("viewMode") === "forward"');
+    const address = await evaluate('location.search');
+    assert.deepEqual(await places(), ['#view', '#', `B.html${address}#view`,
+        'B.html?aov.review.viewMode=%22forward%22&aov.review.level=0']);
+    await followPlaces('B', 'forward', 2, 0);
     await open('');
     await open('?aov.other.viewMode="paths"&viewMode=paths&aov.review.dayIndex=3');
     await open('?aov.review.viewMode="missing"&aov.review.level="0"');

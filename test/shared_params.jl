@@ -36,7 +36,7 @@ end
 @testitem "linked offline reports carry only opted-in inputs" setup=[AoVChrome] tags=[:link, :browser, :regression] begin
     using AlgebraOfVega
     html(x) = sprint(show, MIME"text/html"(), x)
-    function report(id, days, input, destination)
+    function report(id, days, input, destinations)
         modes = ["fitted", "paths", "forward"]
         rows = [(; mode, day, x, y=100(i-1) + 10day + x)
                 for day in days for (i, mode) in enumerate(modes) for x in 1:3]
@@ -49,8 +49,8 @@ end
         ]
         spec = data(rows) * mapping(:x, :y) * visual(Lines) * config(; params, height=170,
             transform=[Dict("filter"=>"datum.mode == viewMode && datum.day == dayIndex")])
-        if !isnothing(destination)
-            spec *= config(share_params=(; scope="review", names=[:viewMode, :level], links=[destination]))
+        if !isempty(destinations)
+            spec *= config(share_params=(; scope="review", names=[:viewMode, :level], links=destinations))
         end
         html(vdraw(spec; id, mount=:eager))
     end
@@ -63,12 +63,15 @@ end
             head = join(html(n) for n in vega_head(; source=:vendor, base="vendor", runtime=:linked))
             for (id, days, input, dest) in [("A", 1:5, "select", "B.html"), ("B", 2:3, "radio", "A.html"),
                                             ("C", 1:5, "select", "B.html")]
-                body = report(id, days, input, id == "C" ? nothing : dest)
+                # The list may name every page of the family, the open one included.
+                body = report(id, days, input, id == "C" ? String[] : ["A.html", "B.html"])
                 write(joinpath(dir, "$id.html"), """<!doctype html><meta charset="utf-8">$head
                     <body><div id="view"></div><div id="day"></div>$body
                     <a id="next" href="./$dest?other=a%26b#view">Next</a>
                     <a href="elsewhere.html">Other</a><a href="https://example.org/$dest">External</a>
-                    <a download href="$dest">Download</a></body>""")
+                    <a download href="$dest">Download</a>
+                    <nav><a href="#view">Place</a><a href="#">Top</a><a href="$id.html#view">Named place</a>
+                    <a href="$id.html">This page</a></nav></body>""")
             end
             driver = joinpath(@__DIR__, "shared_params.mjs")
             node = something(Sys.which("node"))

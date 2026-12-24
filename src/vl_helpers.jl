@@ -263,6 +263,8 @@ rotation `xticklabelrotation`/`yticklabelrotation`, in radians as in Makie); and
 With `vdraw`, `share_params=(; scope="review", names=[:viewMode], links=["B.html"])`
 carries the listed dropdown or radio values on links to those pages. The
 destination opts in with the same scope and names and its own outgoing links.
+`links` may also name the open page: a link to a place in it, such as `#notes`,
+still moves within the page.
 `description` is the plot's accessible name in the browser, which a screen
 reader announces; a captioned figure (`with_plot_caption`) gives its plot one
 from the caption unless the spec sets it. `select` adds filter controls (`select=:field`), or follows a link group's click

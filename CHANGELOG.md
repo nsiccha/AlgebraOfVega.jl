@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.212
+
+- **A link to a place in the open page no longer loads the page again under `share_params`.** When
+  `links` named the open page itself, the browser runtime added the shared values to `#term`, `#`
+  and `A.html#term` on `A.html`. The first click then loaded the page again and reset every input
+  that is not shared. Such a link now keeps the address the page already has, so `links` may list
+  every page of a report family. A link that names the open page without a fragment still loads it,
+  with the shared values.
+
 ## 0.2.211
 
 - **A fitted figure fills its frame when its axes need little room.** The browser

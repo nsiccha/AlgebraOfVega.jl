@@ -75,6 +75,9 @@ to B starts its slider at B's own value.
 - Use relative page paths in `links`, omitting the query and fragment.
   Existing query values and fragments stay on the links. Use `links=[]`
   on a page that only receives choices.
+- Every page can use the same `links`, naming the whole report family. A link
+  to a place in the open page, such as `#notes`, moves within the page and
+  leaves its controls as they are.
 - Share top-level dropdown or radio variables with a default from their
   list of string, boolean or finite numeric options. Each destination checks
   the value and its type. Missing, invalid or repeated values use its default.
