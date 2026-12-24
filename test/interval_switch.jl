@@ -78,6 +78,56 @@ end
     @test intervals_switch(rangebars(), scales(Color=(; palette=["#111", "#999"]))).offered
 end
 
+@testitem "config(intervals=false) leaves the switch out and keeps the intervals" setup=[AoVIntervalSwitchFixtures] tags=[:translation, :intervals, :auto_remap] begin
+    off = config(intervals=false)
+    turned_off = (; offered=false, why_not=:turned_off)
+    forest = data(draws) * mapping(:y, :g) * pointinterval()
+    fit = d * mapping(:t, :m) * linear(interval=:confidence)
+    # Every figure keeps its marks and its encodings; only the runtime's mark and tags differ.
+    unmarked(x) = x
+    unmarked(v::AbstractVector) = map(unmarked, v)
+    unmarked(x::AbstractDict) = Dict{String,Any}(k => unmarked(v) for (k, v) in x if !(k in ("_aovInterval", "intervals")))
+    for fig in (rangebars(), rangebars(; col=:k), forest, fit)
+        @test intervals_switch(fig).offered
+        @test intervals_switch(fig * off) == turned_off
+        vl = to_vegalite(fig * off)
+        @test !offers(vl) && !any(tagged, units(vl))
+        @test unmarked(vl) == unmarked(to_vegalite(fig))
+    end
+    # The setting is the figure's, wherever its config is written; the later term wins.
+    @test intervals_switch(off * rangebars()) == turned_off
+    @test intervals_switch(d * mapping(:t, :lo, :hi) * visual(Rangebars) * off + d * mapping(:t, :m) * visual(Scatter)) == turned_off
+    @test intervals_switch(rangebars() * off * config(intervals=true)).offered
+    # `true` is the default and writes nothing.
+    @test to_vegalite(rangebars() * config(intervals=true)) == to_vegalite(rangebars())
+    @test to_vegalite(d * mapping(:t, :m) * visual(Scatter) * config(intervals=true)) == to_vegalite(d * mapping(:t, :m) * visual(Scatter))
+    @test intervals_switch(d * mapping(:t, :m) * visual(Scatter) * off) == (; offered=false, why_not=:no_intervals)
+    @test_throws "config(intervals=…)" config(intervals=:ribbons)
+    # The picker, positional scales, and one y axis per panel.
+    @test intervals_switch(rangebars() * off; auto_remap=(; dims=["g" => "Group", "k" => "Kind"], pinned=:detail)) == turned_off
+    @test intervals_switch(rangebars() * off, scales(Color=(; palette=["#111", "#999"]))) == turned_off
+    perpanel = config(scales=scales(Y=(; scale=Dict("P" => identity))))
+    @test intervals_switch(rangebars(; row=:k) * perpanel).offered
+    @test intervals_switch(rangebars(; row=:k) * perpanel * off) == turned_off
+    # Both drawings of a ribbon, which keeps its Ribbons | Intervals switch,
+    # and those of a figure that is already lowered.
+    ribbon = data(draws) * mapping(:t, :y; color=:g) * lineribbon(intervals=false)
+    lowered = AlgebraOfVega.VegaSpec(to_vegalite(ribbon), nothing)
+    for fig in (ribbon * off, lowered * off)
+        vl = to_vegalite(fig)
+        alt = vl["_aov"]["ribbonView"]["alt"]
+        @test !offers(vl) && !offers(alt) && !any(tagged, [units(vl); units(alt)])
+        @test intervals_switch(fig) == turned_off
+    end
+    @test ribbon_view(ribbon * off).offered
+    # A stack's switch leaves such a panel's intervals alone; with every panel
+    # turned off there is none.
+    mixed = to_vegalite(vconcat(rangebars(), rangebars() * off))
+    @test offers(mixed)
+    @test [count(tagged, units(p)) for p in mixed["vconcat"]] == [2, 0]
+    @test intervals_switch(vconcat(rangebars() * off, forest * off; linkxaxes=:none)) == turned_off
+end
+
 @testitem "vsave draws the intervals as before" setup=[AoVIntervalSwitchFixtures] tags=[:static, :intervals] begin
     if isnothing(Sys.which("vl-convert")) && !haskey(ENV, "AOV_VL_CONVERT")
         @test_skip "vl-convert is not installed"
@@ -116,7 +166,11 @@ end
         vdraw(data(draws) * mapping(:y, :g) * pointinterval() * sz; id="iv-point"),
         vdraw(rangebars() * sz * config(axis=(; limits=(nothing, (-40, 50)))); id="iv-limits"),
         auto_remap_node("iv-picker", rangebars() * sz; dims=["g" => "Group", "k" => "Kind"], pinned=:detail),
-        vdraw(d * mapping(:t, :m; color=:g) * visual(Scatter) * sz; id="iv-none")]
+        vdraw(d * mapping(:t, :m; color=:g) * visual(Scatter) * sz; id="iv-none"),
+        vdraw(rangebars() * sz * config(intervals=false); id="iv-off"),
+        with_plot_caption(data(draws) * mapping(:t, :y; color=:g) * lineribbon(intervals=true) * sz * config(intervals=false),
+            "Dose response"; plot_id="iv-off-caption"),
+        vdraw(vconcat(rangebars() * sz, rangebars() * sz * config(intervals=false)); id="iv-stack")]
     standalone = to_html(rangebars() * sz, "Standalone"; plot_id="iv-standalone")
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)

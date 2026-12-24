@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.206
+
+- **`config(intervals=false)` leaves the "Show intervals" switch out of a figure** whose
+  intervals are part of its message, such as a finished figure captured as a picture. The
+  intervals stay drawn, and a ribbon keeps its Ribbons | Intervals switch. The switch stays
+  the default everywhere else. In a `vconcat` stack a panel with it keeps its intervals
+  while the switch hides the other panels'. `intervals_switch(spec)` reports it as
+  `why_not=:turned_off` (snag `draw-a-finished-2da96c6a`).
+- **A printed page leaves out a figure's buttons**, which paper cannot press: "Show
+  intervals", Ribbons | Intervals, the caption row's buttons ("⬇ Export ▾"), the frame
+  player's ▶ and slider, a map's "Reset zoom" and a data table's page buttons. The frame's
+  label and the pager's "Rows 1–1,000" stay.
+
 ## 0.2.205
 
 - **The band of `smooth()` has the level it is given.** The default 95 % band used the

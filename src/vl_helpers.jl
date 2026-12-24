@@ -270,6 +270,8 @@ selection (`select=(; field, group, initial)`); `frame` selects an animation
 coordinate; `link` connects hover identity across figures (`on=:click` also
 selects on click); `legend_zoom=true` makes a colour
 legend selection also zoom each panel's axes to the selected entries' marks.
+`intervals=false` leaves out the "Show intervals" switch of a figure whose
+intervals are part of its message; they stay drawn ([`intervals_switch`](@ref)).
 `data_export=false` keeps a layer's rows out of a captioned figure's ⬇ CSV and
 "Show data" (context such as a reference line): `data(ref) * mapping(:y) *
 visual(HLines) * config(data_export=false) + spec`.
@@ -290,6 +292,7 @@ function config(; kwargs...)
     haskey(props, :share_params) && (props[:share_params] = _share_params_options(props[:share_params]))
     haskey(props, :select) && (props[:select] = _select_option(props[:select]))
     haskey(props, :readout) && (props[:readout] = _readout_option(props[:readout]))
+    haskey(props, :intervals) && (props[:intervals] = _intervals_option(props[:intervals]))
     haskey(props, :legend_zoom) && (props[:legend_zoom] = _legend_zoom_option(props[:legend_zoom]))
     haskey(props, :data_export) && (props[:data_export] = _data_export_option(props[:data_export]))
     Config(props)
