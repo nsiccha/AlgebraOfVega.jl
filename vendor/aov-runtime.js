@@ -12557,7 +12557,7 @@ window.AoV = window.AoV || {
 
     // The counts AoV's own transforms write for the marks they compute: an
     // ECDF's (`ecdf_to_vl`) and a faceted histogram's (`histogram_to_vl`).
-    // `__ecdf_unique__` is in specs stored before 0.2.212.
+    // `__ecdf_unique__` is only in specs stored by an earlier version.
     _MARK_COUNTS: ['__cumulative_count__', '__total_count__', '__ecdf_unique__', '__count__'],
 
     // The spec `remapEncoding` embeds: the stored original with `mapping`
