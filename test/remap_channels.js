@@ -31,14 +31,16 @@ for (const name of ['vega.min.js', 'vega-lite.min.js', 'aov-runtime.js'])
         await view.runAsync();
         const headers = [], legend = [];
         let marks = 0;
+        const lines = [];   // the items of every line drawn
         (function walk(i) {
+            if (i.role === 'mark' && i.marktype === 'line' && i.items.length) lines.push(i.items.length);
             if (i.role === 'legend-label') legend.push(...i.items.map(t => String(t.text)));
             if (i.marktype === 'group' && i.role === 'scope') marks += i.items.filter(g => JSON.stringify((g.items || []).map(m => m.role === 'mark' && m.items.length)).match(/[1-9]/)).length;
             if (i.role === 'title-text' || i.mark && i.mark.role === 'title-text') { if (i.text !== undefined) headers.push(String(i.text)); }
             (i.items || []).forEach(walk);
         })(view.scenegraph().root);
         view.finalize();
-        out.push({facet: s.facet || null, columns: s.columns === undefined ? null : s.columns, tooltips, headers, legend, marks, warnings});
+        out.push({facet: s.facet || null, columns: s.columns === undefined ? null : s.columns, tooltips, headers, legend, marks, lines, warnings});
     }
     process.stdout.write(JSON.stringify(out));
 })().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });

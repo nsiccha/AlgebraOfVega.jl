@@ -47,10 +47,11 @@ function layer_to_vl(layer::Layer; is_sublayer=false)
         spec = pregrouped_to_vl(layer; is_sublayer)
     else
         handler = _layer_handler(layer)
-        # A facet splits only the rows outside its panels, and a fit's band has
-        # rows of its own beside the line's: both go into one table, as beside
+        # A facet splits only the rows outside its panels, and a fit has
+        # computed rows beside the source's: both go into one table, as beside
         # another layer.
-        !is_sublayer && handler isa Union{LinearAnalysis,SmoothAnalysis} && !isnothing(_resolved_band_interval(handler)) &&
+        !is_sublayer && (handler isa SmoothAnalysis ||
+                handler isa LinearAnalysis && !isnothing(_resolved_band_interval(handler))) &&
             !isempty(first(_extract_facet_info(layer))) && return layers_to_vl(Layers(Layer[layer]))
         spec = _layer_to_vl(handler, layer; is_sublayer)
     end
@@ -660,6 +661,7 @@ function _apply_layer_transforms!(units::AbstractVector, layer_transforms::Abstr
         "for a drawable with $(length(units)) layers.")
     for (us, transform) in zip(units, layer_transforms)
         isnothing(transform) && continue
+        foreach(_browser_smooths!, us)
         foreach(u -> _prepend_transform!(u, transform), us)
     end
 end
@@ -835,11 +837,20 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
     outer_facet = Dict{String,Any}()
     layer_specs = Dict{String,Any}[]
     units = Vector{Dict{String,Any}}[]
+    faceted = any(l -> !is_pregrouped(l) && !isempty(first(_extract_facet_info(l))), layers.layers)
 
-    for layer in layers.layers
+    for (i, layer) in enumerate(layers.layers)
         ls = map_figure && !_is_map_area_layer(layer) ? _literal_fields!(_map_layer_to_vl(layer)) :
             layer_to_vl(layer; is_sublayer=true)
         n_before = length(layer_specs)
+        if extract_transformation(layer, SmoothAnalysis) !== nothing
+            # A transform of the layer chooses the rows it fits. A facet draws
+            # an address or a named table as its one dataset (`_facet_address`).
+            table = extract_data(layer)
+            (!isnothing(get(layer_transforms, i, nothing)) ||
+                faceted && (_is_by_url(table) || !isnothing(_table_name(table)))) && _browser_smooths!(ls)
+            !has_analysis && table === shared_table && _inherit_smooth_source!(ls)
+        end
 
         if haskey(ls, "facet")
             # Faceted analysis spec — lift facet, flatten inner sublayers with their data
@@ -936,6 +947,12 @@ function layers_to_vl(layers::Layers; layer_encodings::AbstractVector=Any[],
         end
 
         for ls in layer_specs
+            recipe = get(ls, _AOV_SMOOTH, nothing)
+            if !isnothing(recipe)
+                source = pop!(recipe, "data", shared_data)
+                haskey(recipe, "band") ||
+                    _facet_source_filter!(recipe, _facet_source!(merged_values, seen_data, source["values"]))
+            end
             data = get(ls, "data", nothing)
             isnothing(data) && continue
             vals = get(data, "values", nothing)
@@ -988,13 +1005,14 @@ function _hoist_shared_data!(spec::Dict, layer_specs::AbstractVector)
     for ls in layer_specs
         d = get(ls, "data", nothing)
         d isa AbstractDict || return spec
-        uses[d] = get(uses, d, 0) + 1
+        # A `smooth()`'s computed rows are not the figure's table.
+        haskey(ls, _AOV_SMOOTH) || (uses[d] = get(uses, d, 0) + 1)
     end
     best, rank = nothing, (0, -1)
     for ls in layer_specs
         d = ls["data"]
         vals = get(d, "values", nothing)
-        (uses[d] >= 2 && vals isa AbstractVector) || continue
+        (get(uses, d, 0) >= 2 && vals isa AbstractVector) || continue
         r = (uses[d], length(vals))
         r > rank && ((best, rank) = (d, r))
     end

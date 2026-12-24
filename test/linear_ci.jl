@@ -100,7 +100,9 @@ end
                           (smooth(span=0.9), "loess"))
         spec = AlgebraOfVega.layer_to_vl(mapped * fit)
         band, line = spec["layer"]
-        transform = only(line["transform"])
+        # A smooth()'s line is drawn from the band's rows, and holds the browser's fit.
+        transform = only((method == "loess" ? line["_aovSmooth"] : line)["transform"])
+        @test method != "loess" || line["data"]["values"] === band["data"]["values"]
         @test transform["groupby"] == ["group"]
         @test transform["on"] == "time"
         @test transform[method] == "value"

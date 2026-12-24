@@ -72,6 +72,19 @@ end
             @test split["marks"] == 6
             @test isempty(pooled["legend"])
         end
+        # A fit drawn alone is computed per panel. Vega-Lite ran it before the
+        # split into panels, and it lost their column: one line, in a panel
+        # without a name.
+        browser = config(transform=Any[Dict("filter" => "true")])   # the browser fits a smooth() too
+        for (fit, k) in ((m -> m * linear(interval=nothing), 2), (m -> m * smooth(interval=nothing) * browser, 8)), colour in ((;), (; color=:g))
+            per = isempty(colour) ? 1 : 2
+            facets = to_vegalite(fit(xy * mapping(; col=:s, colour...)))
+            flat = to_vegalite(fit(xy * mapping(; colour...)))
+            c = isempty(colour) ? "" : "g"
+            drawn = [r["lines"] for r in remap([facets => pick(color=c, column="s"), flat => pick(color=c, column="s"),
+                facets => pick(color=c, row="s"), facets => pick(color=c)])]
+            @test drawn == [fill(k, 3per), fill(k, 3per), fill(k, 3per), fill(k, per)]
+        end
         # A facet around one view takes the colour too.
         bars, = remap([to_vegalite(data(rows) * mapping(:y; color=:g, col=:g) * histogram()) => pick(color="s", column="g")])
         @test bars["legend"] == ["u", "v", "w"] && bars["facet"]["column"]["field"] == "g"

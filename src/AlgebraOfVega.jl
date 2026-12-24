@@ -2,6 +2,7 @@ module AlgebraOfVega
 
 using JSON, Tables, Statistics
 import GLM
+import Loess
 import StatsBase
 using Dictionaries: Dictionary, dictionary
 using OrderedCollections: OrderedDict, OrderedSet

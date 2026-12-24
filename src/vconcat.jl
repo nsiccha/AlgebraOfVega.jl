@@ -167,7 +167,7 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
     # Named tables (src/named_tables.jl): one name, one table, in every panel.
     # The panels' paint ties name the scales of a panel alone; the stack names
     # them anew (`_tie_paint_scales!`).
-    _tie_paint_scales!(_name_tables!(_apply_interval_switch!(top)))
+    _tie_paint_scales!(_name_tables!(_name_smooth_rows!(_apply_interval_switch!(top))))
 end
 
 # A panel the stack cannot hold, said in terms of the figure.

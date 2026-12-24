@@ -15,6 +15,34 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.206
+
+- **The band of `smooth()` lies around its line in `vdraw`.** The band was an estimate of its
+  own and could miss the line where y changes steeply or the points are unevenly spread in x.
+  Loess.jl now computes both, so `vdraw` draws the line and the band `sdraw` draws, and
+  `degree` and `npoints` reach `vdraw` too. **Every `smooth()` line changes a little and
+  every band changes.** Rows with a missing or infinite value are left out, and a group too
+  small to estimate its scatter has a line without a band. The axes are titled by the columns
+  mapped, no longer "y, y_lo, y_hi".
+- **After a pick or new rows, the browser fits the line and the band goes.** A page cannot run
+  Loess.jl. When a reader regroups the points or changes an axis in the channel picker, or the
+  page sends rows (`append_data`, `update_data`), the line is the browser's own fit, as it was
+  before, and the band is removed instead of staying where the old rows put it. The authored
+  pick, and `update_spec`, bring both back. An animated figure, one with `config(select=…)` or
+  `config(transform=…)`, one that follows a click selection, a layer with its own transform, a
+  table the page computes, and a faceted figure of a `by_url` or named table have the browser's
+  line, without a band, from the start.
+- **A `linear()` or `smooth(interval=nothing)` drawn alone in facets has its line in every
+  panel**, also after a pick. It drew one line per colour over all rows, in a panel without a name.
+- A faceted `smooth(interval=nothing)` drawn alone refuses `append_data` and `update_data` with an
+  error in the browser's console, as a faceted `smooth()` with its band already did. Send
+  `update_spec`.
+- After another x or y is picked, the `smooth()` line is fitted over that axis. It vanished.
+- AlgebraOfVega needs Loess.jl from <https://github.com/nsiccha/Loess.jl> (branch `dogfood`)
+  for bands of many points: the registered 0.6.6 needs memory that grows with the square of
+  their number, about 500 MB at 4,000 points, and is inaccurate for x far from zero. An
+  environment on Julia 1.10, which ignores `[sources]`, adds that branch itself.
+
 ## 0.2.205
 
 - **The band of `smooth()` has the level it is given.** The default 95 % band used the
