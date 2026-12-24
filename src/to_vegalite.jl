@@ -1721,9 +1721,34 @@ end
 
 # Recurse the merge into a child spec only when it's actually a Dict.
 _merge_into_child!(args...) = nothing
-_merge_into_child!(child::Dict, config_enc::Dict) = _merge_encoding_config!(child, config_enc)
+_merge_into_child!(child::Dict, config_enc::Dict, settings) = _merge_encoding!(child, config_enc, settings)
+
+# The keys of which Vega-Lite needs one to keep a channel, unless it counts rows
+# (`aggregate = "count"`). It drops any other channel and logs `Dropping … from channel "y"
+# since it does not contain any data field, datum, value, or signal.` on every render.
+const _CHANNEL_SOURCE_KEYS = ("field", "datum", "value", "condition", "signal")
+
+# Whether a channel override only adjusts a channel (`axis`, `scale`, `title`, …) and cannot
+# draw one. A list (`tooltip`) or `nothing` (JSON null) is a whole channel of its own.
+function _only_channel_settings(override)
+    d = _as_dict(override)
+    !isnothing(d) && !any(k -> haskey(d, k), _CHANNEL_SOURCE_KEYS) && get(d, "aggregate", nothing) != "count"
+end
+
+# Whether `spec` or a view inside it has the channel `ch`.
+_has_channel(spec, ch) = _any_view(spec) do view
+    enc = _as_dict(get(view, "encoding", nothing))
+    !isnothing(enc) && !isnothing(get(enc, ch, nothing))
+end
 
 """Merge raw `config(encoding=...)` overrides.
+
+An override that only adjusts its channel (`y = (; axis = …)`) reaches the views that have the
+channel, as the X/Y `scales` keys and the axis limits do: a `VLines` rule beside a scatter has
+no `y`, and a field-less one makes Vega-Lite log a warning on every render (snag
+`config-encoding-1f94e488`). `figure` lists the specs in which to look for the channel. When
+none of them has it, the override is written all the same, so that Vega-Lite's warning still
+names a misspelt or unused channel. An override that defines its channel reaches every view.
 
 A top-level Vega-Lite facet operator *is* the facet encoding: `facet.row` /
 `facet.column` for a grid, `facet` itself (its single-field form) for a
@@ -1733,7 +1758,14 @@ in a sublayer's encoding is silently ignored by Vega-Lite, and AoV's scale model
 (`_vl_scale_model!`) would read it as one more facet. A wrap drawn as a single
 view keeps its facet in `encoding.facet`, which the `encoding` merge reaches.
 """
-function _merge_encoding_config!(spec::Dict, config_enc::Dict)
+function _merge_encoding_config!(spec::Dict, config_enc::Dict; figure=(spec,))
+    settings = [ch for (ch, override) in config_enc
+                if _only_channel_settings(override) && any(s -> _has_channel(s, ch), figure)]
+    _merge_encoding!(spec, config_enc, settings)
+end
+
+# `settings` names the overrides that reach only the views having their channel.
+function _merge_encoding!(spec::Dict, config_enc::Dict, settings)
     if haskey(spec, "facet")
         for config_key in _FACET_ENCODING_CHANNELS
             haskey(config_enc, config_key) || continue
@@ -1746,15 +1778,17 @@ function _merge_encoding_config!(spec::Dict, config_enc::Dict)
                                       if !(string(k) in _FACET_ENCODING_CHANNELS))
     end
     if haskey(spec, "encoding")
-        _deep_merge_dict!(spec["encoding"], config_enc)
+        enc = spec["encoding"]
+        _deep_merge_dict!(enc, filter(((ch, _),) -> !(ch in settings) || !isnothing(get(enc, ch, nothing)),
+                                      config_enc))
     end
     if haskey(spec, "layer")
         for sublayer in spec["layer"]
-            _merge_into_child!(sublayer, config_enc)
+            _merge_into_child!(sublayer, config_enc, settings)
         end
     end
     if haskey(spec, "spec")
-        _merge_into_child!(spec["spec"], config_enc)
+        _merge_into_child!(spec["spec"], config_enc, settings)
     end
 end
 

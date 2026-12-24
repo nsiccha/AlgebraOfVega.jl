@@ -611,10 +611,13 @@ function _apply_layer_encodings!(units::AbstractVector, layer_encodings::Abstrac
     length(layer_encodings) == length(units) || error(
         "AlgebraOfVega: $(length(layer_encodings)) per-layer encoding overrides " *
         "for a drawable with $(length(units)) layers.")
+    # A setting written on a sum, `(rule + points) * config(encoding=…) + b`, comes here once
+    # per layer, so whether a layer has its channel is asked of the whole figure.
+    figure = collect(Iterators.flatten(units))
     for (us, enc) in zip(units, layer_encodings)
         isnothing(enc) && continue
         for u in us
-            _merge_encoding_config!(u, _owned_copy(enc))
+            _merge_encoding_config!(u, _owned_copy(enc); figure)
         end
     end
 end
