@@ -72,6 +72,13 @@ end
             @test split["marks"] == 6
             @test isempty(pooled["legend"])
         end
+        # An ECDF of another column counts that column's known values, in its order.
+        held = [(; x, z, g) for (x, z, g) in [(1.0, 30.0, "a"), (2.0, missing, "a"), (3.0, 10.0, "a"), (missing, 20.0, "a"),
+                                              (1.0, 5.0, "b"), (2.0, 50.0, "b"), (missing, missing, "b")]]
+        ecdf(x) = to_vegalite(data(held) * mapping(x) * g * visual(ECDFPlot))
+        picked, authored = remap([ecdf(:x) => pick(color="g", x="z"), ecdf(:z) => pick(color="g")])
+        @test sort(picked["lines"]) == [3, 4]
+        @test picked["lines"] == authored["lines"] && picked["paths"] == authored["paths"]
         # A fit drawn alone is computed per panel. Vega-Lite ran it before the
         # split into panels, and it lost their column: one line, in a panel
         # without a name.

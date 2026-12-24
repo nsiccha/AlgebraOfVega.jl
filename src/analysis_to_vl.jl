@@ -1553,7 +1553,9 @@ _ecdf_from_plottype(::Type) = nothing
 
 Translate AoG's `visual(ECDFPlot)` to a Vega-Lite spec using window transforms
 for cumulative distribution. Produces a step line of the empirical CDF, which
-rises from 0 at each group's smallest value, as Makie's does.
+rises from 0 at each group's smallest value, as Makie's does. Rows whose value
+is `missing`, `NaN` or infinite are left out, as in `linear()` and `smooth()`
+(`_known_points`), so the shares are those of the known values.
 
 Supports `color=`, `linestyle=`, `group=`, and `detail=` grouping via
 `groupby` on the window transforms (so each group gets its own ECDF
@@ -1578,10 +1580,17 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
     detail_label = isnothing(detail_key) ? nothing : _field_label(layer.named[detail_key])
 
     # Transforms for the ECDF:
-    # 1. Sort by x, count and number the rows (per group)
-    # 2. Count total (per group)
-    # 3. Calculate ecdf = cumulative / total, and for the group's first row 0 before it
-    # 4. Flatten, so that the first row is two points: (x, 0) and (x, ecdf)
+    # 1. Keep the rows with a known x; an unknown one arrives as `null`
+    # 2. Sort by x, count and number the rows (per group)
+    # 3. Count total (per group)
+    # 4. Calculate ecdf = cumulative / total, and a 0 for the curve's foot
+    # 5. Fold the two into rows of their own, and keep the foot of the group's
+    #    first row only, which is then two points: (x, 0) and (x, ecdf)
+    # Not a `flatten` of `[0, ecdf]`: Vega-Lite 5.23 leaves a panel's copy of
+    # that transform on the rows before it, and the y domain then misses the curve.
+    # The browser filters, not Julia, so that this holds for the rows of a
+    # `by_url` source and of `update_data` too. Counted, a `null` sorts first
+    # and lifts the whole curve.
     # Without the point at 0 a curve starts in mid-air at its first share, and a
     # group with one distinct x has no extent and is not drawn at all.
     groupby_fields = String[]
@@ -1589,6 +1598,7 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
     !isnothing(linestyle_field) && push!(groupby_fields, linestyle_field)
     !isnothing(detail_field) && push!(groupby_fields, detail_field)
 
+    known = Dict{String,Any}("filter" => _valid_expr(x_field))
     sort_spec = [Dict{String,Any}("field" => x_field)]
 
     window1 = Dict{String,Any}(
@@ -1606,10 +1616,12 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
     window2["groupby"] = groupby_fields
 
     share = "datum.__cumulative_count__ / datum.__total_count__"
-    calc = Dict{String,Any}(
-        "calculate" => "datum.__ecdf_row__ === 1 ? [0, $share] : [$share]",
-        "as" => "__ecdf__",
-    )
+    points = [
+        Dict{String,Any}("calculate" => share, "as" => "__ecdf__"),
+        Dict{String,Any}("calculate" => "0", "as" => "__ecdf_foot__"),
+        Dict{String,Any}("fold" => ["__ecdf_foot__", "__ecdf__"], "as" => ["__ecdf_end__", "__ecdf__"]),
+        Dict{String,Any}("filter" => "datum.__ecdf_row__ === 1 || datum.__ecdf_end__ === \"__ecdf__\""),
+    ]
 
     x_enc = Dict{String,Any}("field" => x_field, "type" => "quantitative", "sort" => "ascending")
     x_label != x_field && (x_enc["title"] = x_label)
@@ -1645,7 +1657,7 @@ function ecdf_to_vl(layer::Layer; is_sublayer=false)
 
     spec = Dict{String,Any}(
         "mark"      => mark,
-        "transform" => [window1, window2, calc, Dict{String,Any}("flatten" => ["__ecdf__"])],
+        "transform" => [known; window1; window2; points],
         "encoding"  => encoding,
     )
     if !isnothing(table)

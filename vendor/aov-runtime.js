@@ -12717,6 +12717,16 @@ window.AoV = window.AoV || {
                     return;
                 }
                 var oldField = enc.field;
+                // An ECDF's transforms name its column too: they leave out the
+                // rows without a value there and count the others in its order
+                // (`ecdf_to_vl`).
+                if (_markTransforms(l).some(function(t) { return JSON.stringify(t.window || '').indexOf('"__cumulative_count__"') !== -1; })) {
+                    var known = function(f) { return 'isValid(datum[' + JSON.stringify(self._fieldName(f)) + '])'; };
+                    l.transform.forEach(function(t) {
+                        if (t.filter === known(oldField)) t.filter = known(newField);
+                        [].concat(t.sort || []).forEach(function(s) { if (s.field === oldField) s.field = newField; });
+                    });
+                }
                 if (newType) {
                     enc.type = newType;
                     // A log/sqrt/pow scale makes no sense on a category axis, and

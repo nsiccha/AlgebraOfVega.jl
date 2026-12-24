@@ -1621,9 +1621,8 @@ end
 end
 
 """
-The `ECDFPlot` mark lowers to a stepped line with four `transform`s (two window,
-one calculate, one flatten) over the synthesized `__ecdf__` field; a color channel
-adds the matching window `groupby`.
+The `ECDFPlot` mark lowers to a stepped line over the `__ecdf__` field its `transform`s
+compute; a color channel adds the matching window `groupby`.
 """
 @testitem "ECDFPlot" setup=[AoVTestImports] tags=[:translation] begin
     # Basic ECDF
@@ -1633,7 +1632,8 @@ adds the matching window `groupby`.
     @test vl["mark"]["type"] == "line"
     @test vl["mark"]["interpolate"] == "step-after"
     @test haskey(vl, "transform")
-    @test length(vl["transform"]) == 4  # window, window, calculate, flatten
+    @test [only(intersect(keys(t), ("filter", "window", "calculate", "fold"))) for t in vl["transform"]] ==
+        ["filter", "window", "window", "calculate", "calculate", "fold", "filter"]
     @test vl["encoding"]["x"]["field"] == "x"
     @test vl["encoding"]["y"]["field"] == "__ecdf__"
     @test vl["encoding"]["y"]["type"] == "quantitative"
@@ -1645,8 +1645,8 @@ adds the matching window `groupby`.
     @test haskey(vl2["encoding"], "color")
     @test vl2["encoding"]["color"]["field"] == "c"
     # Check that groupby is set on window transforms
-    @test vl2["transform"][1]["groupby"] == ["c"]
     @test vl2["transform"][2]["groupby"] == ["c"]
+    @test vl2["transform"][3]["groupby"] == ["c"]
 end
 
 """
