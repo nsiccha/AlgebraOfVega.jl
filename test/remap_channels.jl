@@ -93,3 +93,26 @@ end
         @test fit["legend"] == ["u", "v", "w"] && !("undefined" in fit["legend"])
     end
 end
+
+# The category axis of an interval has no title of its own (its names say what it
+# holds), which hid the title of a column a reader picked for it as well.
+@testitem "a column picked for an interval's category axis titles it" tags=[:auto_remap, :tidybayes, :regression] begin
+    using AlgebraOfVega, JSON
+    node = Sys.which("node")
+    if isnothing(node)
+        @test_skip "node is not installed"
+    else
+        t = (; g=["a", "b", "c"], dose=["1", "2", "3"], v=[1.0, 2.0, 3.0], lo=[0.0, 1.0, 2.0], hi=[2.0, 3.0, 4.0])
+        spec = to_vegalite(data(t) * mapping(:v => "Value"; y=:g) * pointinterval(bands=[:lo => :hi]))
+        pick(; kw...) = merge(Dict{String,Any}("color" => "", "row" => "", "column" => "", "_dimensions" => String[]),
+            Dict{String,Any}(string(k) => v for (k, v) in kw))
+        kept, picked = mktempdir() do dir
+            input = joinpath(dir, "fixtures.json")
+            write(input, JSON.json([(; spec, mapping=pick()),
+                (; spec, mapping=pick(y="dose", _comboTitles=Dict("dose" => "Dose (mg)")))]))
+            JSON.parse(read(`$node $(joinpath(@__DIR__, "remap_channels.js")) $(joinpath(@__DIR__, "..", "vendor")) $input`, String))
+        end
+        @test kept["axisTitles"] == ["Value"]
+        @test sort(picked["axisTitles"]) == ["Dose (mg)", "Value"]
+    end
+end
