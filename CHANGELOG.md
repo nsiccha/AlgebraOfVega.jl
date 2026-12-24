@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.217
+
+- **An ECDF leaves out rows without a known value.** `visual(ECDFPlot)` in `vdraw` counted a
+  `missing`, `NaN` or infinite value as the smallest one: for `missing, 1, 2` the curve was at 0.67
+  at the value 1, where half of the known values lie. The shares are now those of the known values,
+  as `linear()` and `smooth()` leave such rows out, so **a figure of data with missing values
+  shows different shares**. This also holds for rows from `by_url` and `update_data`. A group
+  without any known value has no curve and no legend entry.
+- **Picking another X column for an ECDF draws that column's curve.** The channel picker kept the
+  order and the shares of the column before.
+
 ## 0.2.216
 
 - **An ECDF curve rises from 0.** `visual(ECDFPlot)` in `vdraw` began each curve in mid-air, at the

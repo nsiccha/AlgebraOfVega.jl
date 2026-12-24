@@ -26,7 +26,14 @@ using TestItemRunner
                 (7.0, "a", "solid", 2), (8.0, "a", "solid", 2),
                 (9.0, "c", "solid", 1), (9.0, "c", "solid", 1),
             ])]
-            for input in (rows, reverse(rows))
+            # Values that are not known: some of a group's, and all of one's.
+            unknown = [(; id=i, x=x, c=c, s=s, d=d) for (i, (x, c, s, d)) in enumerate([
+                (missing, "a", "solid", 1), (1.0, "a", "solid", 1), (2.0, "a", "solid", 1),
+                (3.0, "b", "dashed", 2), (NaN, "b", "dashed", 2), (Inf, "b", "dashed", 2),
+                (-Inf, "b", "dashed", 2), (4.0, "b", "dashed", 2), (4.0, "b", "dashed", 2),
+                (missing, "c", "solid", 2), (NaN, "c", "solid", 2),
+            ])]
+            for input in (rows, reverse(rows), unknown, reverse(unknown))
                 figure = data(input) * mapping(:x; channels...) * visual(ECDFPlot)
                 scatter = data(input) * mapping(:x, :d) * visual(Scatter)
                 for composed in (figure, figure + scatter)
@@ -35,22 +42,25 @@ using TestItemRunner
                 end
             end
         end
-        # Ungrouped and empty inputs, one distinct value and a single row.
-        for xs in ([1.0, 2.0, 2.0], [2.0, 1.0, 1.0], [3.0, 3.0], [4.0], Float64[])
+        # Ungrouped and empty inputs, one distinct value, a single row, and unknown values.
+        for xs in ([1.0, 2.0, 2.0], [2.0, 1.0, 1.0], [3.0, 3.0], [4.0], Float64[],
+                   [missing, 1.0, 2.0], [NaN, 3.0, Inf], [missing, NaN])
             rows = [(; id=i, x=x) for (i, x) in enumerate(xs)]
             spec = to_vegalite(data((; id=collect(eachindex(xs)), x=xs)) * mapping(:x) * visual(ECDFPlot); interactive=false)
             push!(fixtures, (; spec, rows, fields=Symbol[]))
         end
         mktempdir() do dir
             input = joinpath(dir, "fixtures.json")
-            write(input, JSON.json(fixtures))
+            write(input, AlgebraOfVega._vl_json([(; f.spec) for f in fixtures]))
             script = joinpath(@__DIR__, "ecdf_groups.js")
             vendor = joinpath(@__DIR__, "..", "vendor")
             actual = JSON.parse(read(`$node $script $vendor $input`, String))
             @test length(actual) == length(fixtures)
             for (drawn, fixture) in zip(actual, fixtures)
                 key(row) = Tuple(getproperty(row, f) for f in fixture.fields)
-                groups = [filter(r -> key(r) == k, fixture.rows) for k in unique(key.(fixture.rows))]
+                # A share is one of the known values, as in `linear()` and `smooth()`.
+                known = filter(r -> !ismissing(r.x) && isfinite(r.x), fixture.rows)
+                groups = [filter(r -> key(r) == k, known) for k in unique(key.(known))]
                 share(group, x) = count(r -> r.x <= x, group) / length(group)
                 @test drawn["rules"] == 0
                 @test length(drawn["lines"]) == length(groups)
@@ -69,9 +79,14 @@ using TestItemRunner
                 for entries in drawn["readout"], e in entries
                     @test any(g -> minimum(r.x for r in g) == e["x"] && share(g, e["x"]) ≈ e["value"], groups)
                 end
-                @test isempty(fixture.rows) || !isempty(drawn["readout"])
+                @test isempty(known) || !isempty(drawn["readout"])
             end
         end
+        # The browser leaves them out, so rows it loads itself are covered too.
+        rows = [(; x=missing), (; x=1.0), (; x=2.0)]
+        fetched = to_vegalite(data(by_url(rows, "/rows.json")) * mapping(:x) * visual(ECDFPlot); interactive=false)
+        @test !haskey(fetched["data"], "values")
+        @test fetched["transform"] == to_vegalite(data(rows) * mapping(:x) * visual(ECDFPlot); interactive=false)["transform"]
     end
 end
 
