@@ -31,19 +31,20 @@
                     if (cell) out.push(own);
                     walk(it, x, y, own);
                 } else if (panel && /voronoi$/.test(mark.name || '')) panel.overlay.push(it.path);
-                else if (panel && mark.marktype === 'symbol' && mark.role === 'mark') panel.points.push({x, y, datum: it.datum});
+                else if (panel && mark.marktype === 'symbol' && mark.role === 'mark') panel.points.push({x, y, aim: it.x < panel.w / 2 ? 4 : -4, datum: it.datum});
             }));
         })(view.scenegraph().root.items[0], 0, 0, null);
         return out;
     }
-    // Hovers 4 px up and left of each point and counts the points selected.
+    // Hovers 4 px above and beside each point, on the side of the panel's middle,
+    // and counts the points selected.
     async function hovered(root, view, points) {
         const surface = root.querySelector('canvas, svg'), box = surface.getBoundingClientRect();
         const origin = view.origin(), pad = view.padding();
         let hits = 0;
         for (const p of points) {
             const opts = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
-                clientX: box.left + origin[0] + pad.left + p.x - 4, clientY: box.top + origin[1] + pad.top + p.y - 4};
+                clientX: box.left + origin[0] + pad.left + p.x + p.aim, clientY: box.top + origin[1] + pad.top + p.y - 4};
             surface.dispatchEvent(new PointerEvent('pointermove', opts));
             surface.dispatchEvent(new MouseEvent('mousemove', opts));
             await view.runAsync();
@@ -52,13 +53,15 @@
         }
         return hits;
     }
+    // `sizes` counts each panel's categories; null: the page sets one size for all.
     async function checkFigure(id, view, sizes, dim) {
         const root = document.getElementById(id), found = panels(view);
         const got = found.map(p => Math.round(p[dim])).sort((a, b) => a - b);
         const points = found.flatMap(p => p.points);
         const hits = await hovered(root, view, points);
         samples[id] = {got, points: points.length, hits};
-        check(show(got) === show(sizes.map(n => n * STEP).sort((a, b) => a - b)), id + ': panel sizes ' + show(got));
+        check(sizes ? show(got) === show(sizes.map(n => n * STEP).sort((a, b) => a - b))
+                    : got.length === 3 && got[0] > 0 && got[0] === got[2], id + ': panel sizes ' + show(got));
         check(points.length > 0 && hits === points.length, id + ': ' + hits + ' of ' + points.length + ' points hovered');
         found.forEach((p, k) => {
             check(p.overlay.length === p.points.length && p.overlay.every(Boolean),
@@ -73,21 +76,22 @@
         await checkFigure('fcs-row', await runtimeView('fcs-row'), once, 'h');
         await checkFigure('fcs-col', await runtimeView('fcs-col'), once, 'h');
         await checkFigure('fcs-wrap', await runtimeView('fcs-wrap'), once, 'h');
-        await checkFigure('fcs-x', await runtimeView('fcs-x'), once, 'w');
+        // AoV fits the panels' widths to the page, whatever their categories.
+        await checkFigure('fcs-x', await runtimeView('fcs-x'), null, 'w');
         await checkFigure('fcs-linked', await runtimeView('fcs-linked'), [8, 8, 8], 'h');
         await checkFigure('fcs-sized', await runtimeView('fcs-sized'), [4.5, 4.5, 4.5], 'h');
         await checkFigure('fcs-bare', await ready(() => window.aovBareViews && window.aovBareViews['fcs-bare'], 'fcs-bare'), once, 'h');
 
-        // A text layer without a y stands at half its panel's height.
+        // A text layer without a y stands halfway down its panel's categories.
         const texts = [];
-        (function walk(item, h) {
+        (function walk(item) {
             (item.items || []).forEach(mark => (mark.items || []).forEach(it => {
-                if (mark.marktype === 'text' && mark.role === 'mark') texts.push([it.y, h]);
-                if (mark.marktype === 'group') walk(it, /(^|_)cell$/.test(mark.name || '') ? it.height : h);
+                if (mark.marktype === 'text' && mark.role === 'mark') texts.push(it.y);
+                if (mark.marktype === 'group') walk(it);
             }));
-        })((await runtimeView('fcs-text')).scenegraph().root.items[0], null);
+        })((await runtimeView('fcs-text')).scenegraph().root.items[0]);
         samples['fcs-text'] = texts;
-        check(texts.length === 3 && texts.every(([y, h]) => Math.abs(y - h / 2) < 1), 'fcs-text: texts at ' + show(texts));
+        check(show(texts) === show(once.map(n => n * STEP / 2)), 'fcs-text: texts at ' + show(texts));
 
         // Three more lines in panel C: it grows, and its new points answer too.
         const more = [9, 10, 11].map(c => ({name: 'C', season: 'Spring', line: 'line ' + c, x: 0.5}));
