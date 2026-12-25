@@ -54,14 +54,16 @@
         return hits;
     }
     // `sizes` counts each panel's categories; null: the page sets one size for all.
-    async function checkFigure(id, view, sizes, dim) {
+    // Only a figure of one mark has the nearest-point hover (`nearest`).
+    async function checkFigure(id, view, sizes, dim, nearest = true) {
         const root = document.getElementById(id), found = panels(view);
         const got = found.map(p => Math.round(p[dim])).sort((a, b) => a - b);
         const points = found.flatMap(p => p.points);
-        const hits = await hovered(root, view, points);
+        const hits = nearest ? await hovered(root, view, points) : null;
         samples[id] = {got, points: points.length, hits};
         check(sizes ? show(got) === show(sizes.map(n => n * STEP).sort((a, b) => a - b))
                     : got.length === 3 && got[0] > 0 && got[0] === got[2], id + ': panel sizes ' + show(got));
+        if (!nearest) return check(points.length > 0, id + ': no points');
         check(points.length > 0 && hits === points.length, id + ': ' + hits + ' of ' + points.length + ' points hovered');
         found.forEach((p, k) => {
             check(p.overlay.length === p.points.length && p.overlay.every(Boolean),
@@ -79,9 +81,10 @@
         // AoV fits the panels' widths to the page, whatever their categories.
         await checkFigure('fcs-x', await runtimeView('fcs-x'), null, 'w');
         // A reference line, a dot in the column's name and a colour bar change nothing.
-        for (const id of ['fcs-reference', 'fcs-dotted', 'fcs-bar', 'fcs-everything']) {
-            await checkFigure(id, await runtimeView(id), once, 'h');
-        }
+        await checkFigure('fcs-dotted', await runtimeView('fcs-dotted'), once, 'h');
+        await checkFigure('fcs-bar', await runtimeView('fcs-bar'), once, 'h');
+        await checkFigure('fcs-reference', await runtimeView('fcs-reference'), once, 'h', false);
+        await checkFigure('fcs-everything', await runtimeView('fcs-everything'), once, 'h', false);
         await checkFigure('fcs-linked', await runtimeView('fcs-linked'), [8, 8, 8], 'h');
         await checkFigure('fcs-sized', await runtimeView('fcs-sized'), [4.5, 4.5, 4.5], 'h');
         await checkFigure('fcs-bare', await ready(() => window.aovBareViews && window.aovBareViews['fcs-bare'], 'fcs-bare'), once, 'h');

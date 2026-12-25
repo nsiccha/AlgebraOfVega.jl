@@ -1,6 +1,7 @@
 // usage: node facet_cell_size_draw.js <vendor directory> <specs.json>
 // Compiles and draws each spec with the shipped Vega versions and prints, per
-// spec, the size of every panel in drawing order, and any error or warning.
+// spec, the size of every panel in drawing order, and any error or warning. Node
+// has no `window`, which a zoom listens to, so that one warning is expected here.
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const ctx = vm.createContext({console, structuredClone, setTimeout, clearTimeout});
 for (const name of ['vega.min.js', 'vega-lite.min.js']) {
@@ -12,7 +13,11 @@ for (const name of ['vega.min.js', 'vega-lite.min.js']) {
     for (const [key, spec] of Object.entries(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')))) {
         const errors = [], panels = [], logger = {};
         for (const level of ['level', 'info', 'debug']) logger[level] = () => logger;
-        for (const level of ['error', 'warn']) logger[level] = (...text) => { errors.push(text.map(String).join(' ')); return logger; };
+        for (const level of ['error', 'warn']) logger[level] = (...text) => {
+            const message = text.map(String).join(' ');
+            if (message !== 'Can not resolve event source: window') errors.push(message);
+            return logger;
+        };
         try {
             const vg = ctx.vegaLite.compile(spec, {logger}).spec;
             const view = new ctx.vega.View(ctx.vega.parse(vg), {renderer: 'none', logger});

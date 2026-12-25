@@ -46,7 +46,8 @@ end
         @test_skip "node is not installed"
     else
         mktempdir() do dir
-            specs = Dict("$k $interactive" => to_vegalite(fig; interactive)
+            # As every renderer draws them: the reference line and the text in each panel.
+            specs = Dict("$k $interactive" => AlgebraOfVega._broadcast_cross_source_layers!(to_vegalite(fig; interactive))
                 for (k, fig) in figures, interactive in (true, false))
             write(joinpath(dir, "specs.json"), AlgebraOfVega._vl_json(specs))
             script = joinpath(@__DIR__, "facet_cell_size_draw.js")
@@ -111,5 +112,5 @@ end
     page = join(html(vdraw(figures[k]; id="fcs-$k")) for k in sort!(collect(keys(figures))))
     browser_checks("<div style='width:900px'>" * page * bare_capture * bare * "</div>",
         joinpath(@__DIR__, "facet_cell_size.js"), "aov-facet-cell-size-results";
-        min_checks=230, before_head=capture, window_size="1000,5000", budget=40000)
+        min_checks=400, before_head=capture, window_size="1000,5000", budget=40000)
 end
