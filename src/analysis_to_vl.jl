@@ -345,21 +345,25 @@ function _estimate_expr(point, lo, hi; count_bounds=false)
 end
 # The estimate's tooltip row, titled `Level (cm): median (95% interval)`: the
 # value's label, then what the numbers are. `point` is the statistic (`:median`,
-# `:mean`) or, for a `bands=` figure that does not state it, its column's name;
-# `width` the widest interval's (`95%`) or that figure's pair of bound columns,
-# `q50 (q025–q975)`. The parts stay on the row until `_apply_tooltip_titles!`
+# `:mean`) or, for a `bands=` figure that states neither it nor its widths, its
+# column's name; `width` the widest interval's (`95%`) or that figure's pair of
+# bound columns, `q50 (q025–q975)`. The parts stay on the row until `_apply_tooltip_titles!`
 # words them in the figure's locale, the English title standing until then.
 const _AOV_ESTIMATE_PARTS = "_aovEstimate"
 _estimate_tooltip(value, point, width) = Dict{String,Any}("field" => _ESTIMATE_FIELD, "type" => "nominal",
     "title" => _estimate_title(_LOCALE_WORDS[:en], value, point, width), _AOV_ESTIMATE_PARTS => (value, point, width))
 function _estimate_title(words, value, point, width)
     name = point isa Symbol ? words[string(point)] : point
-    string(value, ": ", width isa Tuple ? string(name, " (", width[1], "–", width[2], ")") :
-        replace(words["interval"], "{point}" => name, "{width}" => width))
+    numbers = width isa Tuple ? string(name, " (", width[1], "–", width[2], ")") :
+        replace(words["interval"], "{point}" => name, "{width}" => width)
+    # An axis title left empty (`:q50 => ""`) has nothing to stand before the colon.
+    all(isspace, value) ? numbers : string(value, ": ", numbers)
 end
-# The parts of a `bands=` figure's row, as it states them (`point=`, `probs=`).
-_bands_estimate(point_col, widest, probs, point) =
-    (something(point, point_col), isnothing(probs) ? widest : _estimate_width(probs))
+# The parts of a `bands=` figure's row. Stated widths (`probs=`) read as for raw
+# draws, so the point is a statistic then, as in the summary caption
+# (`_bands_statistic`). Unstated, the row names the columns.
+_bands_estimate(point_col, widest, probs, point) = isnothing(probs) ?
+    (something(point, point_col), widest) : (_bands_statistic(point, point_col), _estimate_width(probs))
 _estimate_width(probs) = string(round(Int, maximum(probs) * 100), "%")
 # Word the estimate rows of a finished tooltip list.
 function _word_estimates!(tooltip::AbstractVector, words)

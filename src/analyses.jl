@@ -64,7 +64,8 @@ end
 
 # A `bands=` figure states what its columns hold, or leaves it unstated
 # (`nothing`): `probs`, the central mass of each band in the bands' order
-# (widest first), and `point`, the statistic its centre column holds. They name
+# (widest first), and `point`, the statistic its centre column holds
+# (`_bands_statistic` when unstated). They name
 # the summary caption's width and point and the tooltip's; no number depends on them.
 struct PrecomputedRibbonAnalysis <: TidybayesAnalysis
     bands::Vector{Pair{Symbol,Symbol}}
@@ -104,6 +105,11 @@ function _point_statistic(point, name)
 end
 _bands_point(::Nothing, name) = nothing
 _bands_point(point, name) = _point_statistic(point, name)
+
+# The statistic a `bands=` figure's words name, in the tooltip and the summary
+# caption: the stated `point`, or else the median, as for raw draws. A column
+# itself called `mean` is never called a median.
+_bands_statistic(point, point_col) = something(point, string(point_col) == "mean" ? :mean : :median)
 
 # `probs=` beside `bands=`: one central mass per band, widest first.
 _bands_probs(::Nothing, bands, name) = nothing
@@ -152,7 +158,10 @@ widest first; the first positional mapping is the center column. Beside
 `bands`, `probs` states each band's central mass (`[0.95, 0.5]`, one per band,
 in the same order) and `point` what the center column holds, so the summary
 caption and tooltip read "Mean (95% credible interval)" as for raw draws.
-Unstated, the caption names the bound columns and the median.
+With `probs` alone the point is the median, or the mean when the center column
+is itself called `mean`; state `point=:mean` for a mean under any other name.
+Without `probs` the caption names the bound columns, and without either the
+tooltip names the center column too.
 
 The default horizontal orientation maps values to x and categories through
 `y`. Vertical orientation requires positional mappings `(category, value)`.

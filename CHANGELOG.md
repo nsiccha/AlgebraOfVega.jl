@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.223
+
+- **A `bands=` figure that states only its widths names its point in the tooltip.** With
+  `lineribbon(bands=[:q025 => :q975], probs=[0.95])` the tooltip read `Stays: q50 (95% interval)`,
+  the centre column's name beside the worded interval. It now reads `Stays: median (95% interval)`,
+  as for raw draws and as the summary caption already did (snag `bands-probs-with-2ad7b879`). The
+  same holds for `pointinterval` and `ribbon`. A centre column that holds anything but a median
+  needs `point=:mean`, or no `probs=`: without it the tooltip names the columns, as before.
+- **A centre column called `mean` is a mean without `point=:mean`,** in the tooltip and in the
+  summary caption, which called it the median. Both follow the locale (`Mittelwert`).
+- **An empty axis title leaves no colon in the tooltip.** `mapping(:month, :q50 => "")` read
+  `: q50 (95% interval)`, and now `median (95% interval)`. Raw draws too.
+
 ## 0.2.222
 
 - **A facet the channel picker leaves alone is drawn as authored.** Every pick, a recolour too,

@@ -42,6 +42,12 @@ using TestItemRunner
     pip = to_vegalite(data(summ) * mapping(:q50 => "Change"; y=:site) *
         pointinterval(bands=[:q025 => :q975, :q25 => :q75], point=:median))
     @test all(r -> last(r.titles) == "Change: median (q025–q975)", estimate_rows(pip))
+    # Stated widths alone read as for raw draws, on every `bands=` form and on both
+    # drawings of a ribbon (snag `bands-probs-with-2ad7b879`: `q50 (95% interval)`).
+    pin = to_vegalite(data(summ) * mapping(:q50 => "Change"; y=:site) *
+        pointinterval(bands=[:q025 => :q975, :q25 => :q75], probs=[0.95, 0.5]))
+    @test !isempty(estimate_rows(pin))
+    @test all(r -> last(r.titles) == "Change: median (95% interval)" && r.calc == 1, estimate_rows(pin))
 
     t = DateTime(2026, 3, 15) .+ Hour.(0:3)
     rib = (; t, q50=[10.0, 11, 12, 13], q025=[8.0, 9, 10, 11], q975=[12.0, 13, 14, 15])
@@ -51,6 +57,13 @@ using TestItemRunner
     rs = estimate_rows(to_vegalite(data(rib) * mapping(:t => "Time", :q50 => "Level (cm)") *
         lineribbon(bands=[:q025 => :q975], probs=[0.95], point=:mean)))
     @test !isempty(rs) && all(r -> r.titles == ["Time", "Level (cm): mean (95% interval)"], rs)
+    for band in (lineribbon, ribbon), (label, want) in (("Level (cm)", "Level (cm): median (95% interval)"),
+            # An emptied axis title leaves no colon behind.
+            ("", "median (95% interval)"), (" ", "median (95% interval)"))
+        local rn = estimate_rows(to_vegalite(data(rib) * mapping(:t => "Time", :q50 => label) *
+            band(bands=[:q025 => :q975], probs=[0.95])))
+        @test !isempty(rn) && all(r -> r.titles == ["Time", want], rn)
+    end
     raw = (; x=repeat(1.0:4, inner=100), y=randn(400))
     @test all(r -> last(r.titles) == "y: median (95% interval)", estimate_rows(to_vegalite(data(raw) * mapping(:x, :y) * lineribbon())))
 
@@ -61,6 +74,11 @@ using TestItemRunner
     for drawing in (vd, vd["_aov"]["ribbonView"]["alt"])
         er = estimate_rows(drawing)
         @test !isempty(er) && all(r -> r.calc == 1, er)
+    end
+    vp = to_vegalite(data(dose) * mapping(:d, :q50 => "Response"; color=:g) * lineribbon(bands=[:q025 => :q975], probs=[0.95]))
+    for drawing in (vp["layer"], vp["_aov"]["ribbonView"]["alt"])
+        er = estimate_rows(drawing)
+        @test !isempty(er) && all(r -> last(r.titles) == "Response: median (95% interval)", er)
     end
 
     # Temporal tooltips: the time of day when the rows have one.
@@ -247,8 +265,8 @@ end
 
 # The estimate row's title follows the figure's locale too: it read `mean (95%
 # interval)` over German numbers (snag `interval-tooltip-ef8f74e8`). The words are
-# `config.locale.words`, beside the units' `compact`; a data column's name is
-# never worded. The parts the lowering leaves on the row are gone from the spec.
+# `config.locale.words`, beside the units' `compact`; a data column's name,
+# shown where the figure states no `probs=`, is never worded. The parts the lowering leaves on the row are gone from the spec.
 @testitem "the estimate row's title follows the figure's locale" tags=[:tooltips, :locale] begin
     using AlgebraOfVega
     titles(vl) = begin
@@ -261,6 +279,8 @@ end
     de, en = locale_config(:de), locale_config(:en)
     summ = (; site=["a", "b"], mean=[0.1, 1.0], lo=[-0.9, 0.4], hi=[0.4, 1.7])
     bands(; kw...) = data(summ) * mapping(:mean => "Change"; y=:site) * pointinterval(bands=[:lo => :hi]; kw...)
+    renamed(; kw...) = data((; summ.site, q50=summ.mean, summ.lo, summ.hi)) * mapping(:q50 => "Change"; y=:site) *
+        pointinterval(bands=[:lo => :hi]; kw...)
     dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), mean=[1.0, 2, 3, 1.5, 2.5, 3.5],
         lo=[0.5, 1.5, 2.5, 1.0, 2.0, 3.0], hi=[1.5, 2.5, 3.5, 2.0, 3.0, 4.0])
     ribbon(; kw...) = data(dose) * mapping(:d, :mean => "Change"; color=:g) * lineribbon(bands=[:lo => :hi]; kw...)
@@ -271,7 +291,10 @@ end
             (bands(; probs=[0.95], point=:mean), "mean (95% interval)", "Mittelwert (95%-Intervall)"),
             (bands(; probs=[0.9], point=:median), "median (90% interval)", "Median (90%-Intervall)"),
             (bands(; point=:mean), "mean (lo–hi)", "Mittelwert (lo–hi)"),
-            (bands(; probs=[0.95]), "mean (95% interval)", "mean (95%-Intervall)"),
+            # A column called `mean` is a mean without `point=`, not the default median.
+            (bands(; probs=[0.95]), "mean (95% interval)", "Mittelwert (95%-Intervall)"),
+            (renamed(; probs=[0.95]), "median (95% interval)", "Median (95%-Intervall)"),
+            (renamed(), "q50 (lo–hi)", "q50 (lo–hi)"),
             (bands(), "mean (lo–hi)", "mean (lo–hi)"),
             (ribbon(; probs=[0.95], point=:mean), "mean (95% interval)", "Mittelwert (95%-Intervall)"),
             (ribbon(), "mean (lo–hi)", "mean (lo–hi)"),
