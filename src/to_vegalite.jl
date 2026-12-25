@@ -500,7 +500,17 @@ end
 # specs at once; a per-encoding `legend.{labelLimit,titleLimit}` /
 # `axis.labelLimit` still wins, and `config(config=Dict("legend"=>Dict("titleLimit"=>180)))`
 # opts a spec back into truncation (snag `continuous-colou-6ebf7c55`, design `14h801u`).
+#
+# An uncut label can be longer than Vega's default `maxExtent` of 200 px, the
+# furthest an axis title may stand from its axis, and the title was then drawn
+# through the label. So `axis.maxExtent` gets a value no label reaches. It is only
+# an upper bound: Vega places the title at
+# `max(minExtent, min(maxExtent, <extent of ticks and labels>))`, so a figure whose
+# labels end within 200 px is drawn as before. An authored `maxExtent` wins, on
+# `config.axis`, `config.axisX`/`axisY`/… or one encoding's `axis` (snag
+# `axis-title-over-441df974`).
 const _NO_TRUNCATE_GUIDES = ("legend", "axis", "header")
+const _AXIS_MAX_EXTENT = 1_000_000
 _apply_no_truncate_default!(_) = nothing
 function _apply_no_truncate_default!(spec::Dict)
     cfg = get!(spec, "config", Dict{String,Any}())
@@ -510,6 +520,7 @@ function _apply_no_truncate_default!(spec::Dict)
         guide isa Dict || continue
         haskey(guide, "labelLimit") || (guide["labelLimit"] = 0)
         g == "legend" && (haskey(guide, "titleLimit") || (guide["titleLimit"] = 0))
+        g == "axis" && (haskey(guide, "maxExtent") || (guide["maxExtent"] = _AXIS_MAX_EXTENT))
     end
     return spec
 end
