@@ -196,6 +196,8 @@ function _standalone_embed_opts(vl)
         ticks && push!(patches, js["_tickRulePatch"])
         zero && push!(patches, js["_zeroLinePatch"])
     end
+    # A cell of an unlinked category axis lacks its own size in Vega-Lite's output.
+    _unlinks_axes(vl) && push!(patches, _vendor_asset(_AOV_RUNTIME_FILE).patches["_facetCellSize"])
     if _uses_pan_zoom(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)

@@ -4014,7 +4014,7 @@ end
     asset = A._vendor_asset("aov-runtime.js")
     @test asset.patches === A._vendor_asset("aov-runtime.js").patches
     @test Set(keys(asset.patches)) ==
-        Set(["_singularDomainPatch", "_tickRulePatch", "_zeroLinePatch", A._TOOLTIP_NUMBER_FUNCTIONS...])
+        Set(["_facetCellSize", "_singularDomainPatch", "_tickRulePatch", "_zeroLinePatch", A._TOOLTIP_NUMBER_FUNCTIONS...])
     @test isempty(A._vendor_asset("vega.min.js").patches)
     # A missing end marker or a repeated name must not silently change a patch.
     block = "/* standalone */ f: function(vg) { return vg; } /* end standalone */"
