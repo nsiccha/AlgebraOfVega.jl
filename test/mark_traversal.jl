@@ -28,10 +28,10 @@ using TestItemRunner
     @test result === nothing
     @test visited == ["area", "point", "rule", "line", "bar", "rect"]
     @test all(u -> u["mark"]["clip"] === true, targets)
-    @test A._interval_unit_counts(spec) == (; intervals=0, others=6)
+    @test A._interval_unit_counts(spec) == (; intervals=0, others=6, fixed=0)
     @test A._tag_interval!(spec) === spec
     @test all(u -> u["_aovInterval"] === true, targets)
-    @test A._interval_unit_counts(spec) == (; intervals=6, others=0)
+    @test A._interval_unit_counts(spec) == (; intervals=6, others=0, fixed=0)
     for key in ("data", "datasets", "config", "_aov")
         @test spec[key] == saved[key]
     end
@@ -43,8 +43,8 @@ using TestItemRunner
         Dict("value" => 0, "condition" => Dict("value" => 1))))
     interval = A._tag_interval!(deepcopy(hidden))
     nodes = Any[hidden, visible, interval, nothing]
-    @test A._interval_unit_counts(nodes) == (; intervals=1, others=1)
+    @test A._interval_unit_counts(nodes) == (; intervals=1, others=1, fixed=0)
     @test A._tag_interval!(nodes) === nodes
-    @test A._interval_unit_counts(nodes) == (; intervals=3, others=0)
+    @test A._interval_unit_counts(nodes) == (; intervals=3, others=0, fixed=0)
     @test A._tag_interval!(nothing) === nothing
 end
