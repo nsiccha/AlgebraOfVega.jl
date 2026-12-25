@@ -3997,7 +3997,7 @@ free of `</script`, so `source=:inline` output stays well-formed HTML.
     @test isdir(dir)
     locked = [
         "vega.min.js" => "8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f",
-        "vega-lite.min.js" => "530462eed69ada260f88543231669e8d61ea03fa31253069bdbf95a0d9d3ef67",
+        "vega-lite.min.js" => "f9d7040d2a13858b9d4392b3691aa6c08d64cc1f4ed750bcbcb26f1f47fa49e7",
         "vega-embed.min.js" => "ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de",
     ]
     for (i, (file, sha)) in enumerate(locked)
@@ -4014,7 +4014,7 @@ end
     asset = A._vendor_asset("aov-runtime.js")
     @test asset.patches === A._vendor_asset("aov-runtime.js").patches
     @test Set(keys(asset.patches)) ==
-        Set(["_facetCellSize", "_singularDomainPatch", "_tickRulePatch", "_zeroLinePatch", A._TOOLTIP_NUMBER_FUNCTIONS...])
+        Set(["_singularDomainPatch", "_tickRulePatch", "_zeroLinePatch", A._TOOLTIP_NUMBER_FUNCTIONS...])
     @test isempty(A._vendor_asset("vega.min.js").patches)
     # A missing end marker or a repeated name must not silently change a patch.
     block = "/* standalone */ f: function(vg) { return vg; } /* end standalone */"

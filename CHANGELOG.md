@@ -15,6 +15,22 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.221
+
+- **Facet panels with their own categories have the size those categories need.** With
+  `config(facet=(; linkyaxes=:none))`, a reference line such as `visual(VLines)` made every panel one
+  empty 20 px step too high, and a category column with a `.`, `[`, `]`, `'`, `"` or `\` in its name
+  made the panels 0 px high. The same held for widths with `linkxaxes=:none`. Both are right now, in
+  `vdraw` and in `vsave` (snag `facet-panel-heig-ae6cca9c`).
+- **Such a facet can have a colour bar.** The figure failed to draw. The bar, which all panels share,
+  has its normal full length.
+- **`vsave` needs the vl-convert build
+  [`aov-legend-35501b45e807`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-35501b45e807)
+  for this.** The repair is in the Vega-Lite compiler, so AoV no longer patches these panels itself. An
+  older build draws the wrong sizes, and fails for such a facet with a layer that has no y.
+- The default title of an `argmax` or `argmin` encoding shows the column's name without the
+  backslashes that escape it.
+
 ## 0.2.220
 
 - **An axis title no longer runs through a long label.** Labels are drawn whole, but Vega puts an

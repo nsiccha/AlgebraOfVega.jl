@@ -6780,55 +6780,6 @@ window.AoV = window.AoV || {
         return vg;
     },
 
-    // --- Each facet cell knows its own size ---
-    // On a category axis the figure unlinks (`linkxaxes`/`linkyaxes=:none`)
-    // and gives no size, a facet cell is as high (or wide) as its own
-    // categories need. Vega-Lite writes that size as an expression over the
-    // cell's facet row, `bandspace(datum["distinct_<field>"], …) * child_y_step`,
-    // which holds for the cell's own `height` alone. It uses the same text
-    // inside the cell, where `datum` is another row or none, and elsewhere the
-    // name `child_height`, which it does not define for such a figure. The
-    // overlay of a nearest-point selection (`hover_nearest`) then failed with
-    // "datum is not defined", and a layer without a y with "Unrecognized
-    // signal name", so that the whole figure stayed blank; a brush had no
-    // bounds. Each such cell now defines `child_height` (`child_width`) itself
-    // and reads it wherever the size stood. It counts the categories of the
-    // cell's own scale, as Vega-Lite does without a facet: Vega's `parent`,
-    // the facet row, keeps its first count when rows are added.
-    // LOCKSTEP: `_facet_cell_size_patch!` (src/facet_cell_size.jl), for files.
-    /* standalone */ _facetCellSize: function(vg) {
-        var SIZE = /^bandspace\(datum\["(?:[^"\\]|\\.)*"\](, .*\) \* (\w+_)([xy])_step)$/;
-        (function walk(group) {
-            (group.marks || []).forEach(function(cell) {
-                if (cell.type !== 'group') return;
-                var update = (cell.from && cell.from.facet && cell.encode && cell.encode.update) || {};
-                ['width', 'height'].forEach(function(dim) {
-                    var size = update[dim] && update[dim].signal, m = typeof size === 'string' && SIZE.exec(size);
-                    if (!m) return;
-                    var step = m[2] + m[3] + '_step', name = m[2] + dim, used = false;
-                    var named = new RegExp('\\b' + name + '\\b');
-                    var scale = (cell.scales || []).filter(function(s) {
-                        return s.range && s.range.step && s.range.step.signal === step;
-                    })[0];
-                    if (!scale || (cell.signals || []).some(function(s) { return s.name === name; })) return;
-                    (function read(node) {
-                        Object.keys(node).forEach(function(k) {
-                            var v = node[k];
-                            if (typeof v === 'string') {
-                                if (v.indexOf(size) !== -1) v = node[k] = v.split(size).join(name);
-                                used = used || named.test(v);
-                            } else if (v && typeof v === 'object') read(v);
-                        });
-                    })([cell.signals, cell.scales, cell.axes, cell.legends, cell.title, cell.marks]);
-                    if (used) cell.signals = [{name: name,
-                        update: 'bandspace(domain(' + JSON.stringify(scale.name) + ').length' + m[1]}].concat(cell.signals || []);
-                });
-                walk(cell);
-            });
-        })(vg || {});
-        return vg;
-    } /* end standalone */,
-
     // --- Each facet cell zooms its own unlinked axes ---
     // Vega-Lite computes AoV's automatic pan/zoom (`grid`, or a composition
     // panel's `grid_p<k>`) inside each facet cell, from that cell's own
@@ -7241,7 +7192,6 @@ window.AoV = window.AoV || {
                 self._tickRulePatch(vg);
                 if (self._zeroLineOn(spec)) self._zeroLinePatch(vg);
             }
-            self._facetCellSize(vg);
             self._panZoomClip(vg);
             self._mapWheelPatch(vg);
             self._facetCellZoom(vg);

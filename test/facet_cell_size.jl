@@ -1,13 +1,12 @@
 using TestItemRunner
 
-# A facet with an unlinked category axis and no size for it was blank: Vega-Lite
-# sizes each cell by its own categories, `bandspace(datum["distinct_line"], …) *
-# child_y_step`, and wrote that text into the nearest-point overlay of
-# `hover_nearest`, where `datum` does not exist (snag `draw-a-facet-wit-6de8ed85`).
-# A layer without a y read `child_height`, which nothing defined, and failed too,
-# in `vsave` files as well. Each cell now defines its own size: `_facetCellSize`
-# (vendor/aov-runtime.js) in the browser, `_facet_cell_size_patch!`
-# (src/facet_cell_size.jl) for files.
+# With an unlinked category axis and no size for it, each facet panel is as high
+# (or wide) as its own categories need, 20 px each. Vega-Lite 6.5.0 did not get
+# there: the figure was blank with `hover_nearest`, a layer without a y failed in
+# files too (snag `draw-a-facet-wit-6de8ed85`), a reference line added an empty
+# step, and a `.` in the column's name left the panels 0 px high (snag
+# `facet-panel-heig-ae6cca9c`). The pinned compilers repair all of it, so AoV
+# patches nothing here.
 @testsnippet AoVFacetCellSizeFixtures begin
     using AlgebraOfVega, JSON
     # Panel A has 8 lines, B has 6 and C has 4, in both seasons.
@@ -16,6 +15,10 @@ using TestItemRunner
             for c in 1:(10 - 2i)]
     own_y = config(facet=(; linkyaxes=:none))
     points(; facet...) = data(rows) * mapping(:x, :line; facet...) * visual(Scatter)
+    # The same rows with a colour value and a category column whose name has a dot.
+    named = [NamedTuple{(:name, :x, Symbol("a.b"), :value)}((r.name, r.x, r.line, 10r.x)) for r in rows]
+    dotted(; aes...) = data(named) * mapping(:x, Symbol("a.b"); row=:name, aes...) * visual(Scatter)
+    reference = data((; x=[1.05])) * mapping(:x) * visual(VLines)
     note = data((; x=[0.5], note=["limit"])) * mapping(:x; text=:note) * visual(AlgebraOfVega.Makie.Text)
     # Figures whose panels size themselves, and two whose panels do not.
     figures = Dict(
@@ -25,44 +28,35 @@ using TestItemRunner
         "wrap" => points(; layout=:name) * own_y,
         "x" => data(rows) * mapping(:line, :x; col=:name) * visual(Scatter) * config(facet=(; linkxaxes=:none)),
         "text" => (points(; row=:name) + note) * own_y,
+        "reference" => (points(; row=:name) + reference) * own_y,
+        "dotted" => dotted() * own_y,
+        "bar" => dotted(; color=:value) * own_y,
+        "everything" => (dotted(; color=:value) + reference) * own_y,
         "linked" => points(; row=:name),
         "sized" => points(; row=:name) * own_y * config(height=90),
     )
-    unsized = ["grid", "row", "col", "wrap", "x", "text"]
+    # Each panel's size along its categories, in drawing order.
+    needed = Dict(k => [160, 120, 80] for k in keys(figures))
+    merge!(needed, Dict("grid" => [160, 160, 120, 120, 80, 80], "linked" => [160, 160, 160], "sized" => [90, 90, 90]))
 end
 
-@testitem "facet cell size: pages and files define it for the figures that lack it" setup=[AoVFacetCellSizeFixtures] tags=[:translation, :interactive] begin
-    has_patch(fig) = occursin(AlgebraOfVega._vendor_asset("aov-runtime.js").patches["_facetCellSize"],
-        AlgebraOfVega._standalone_embed_opts(to_vegalite(fig)))
-    @test all(k -> has_patch(figures[k]), unsized)
-    @test !has_patch(figures["linked"])
-    # The runtime runs it once, on every figure.
-    runtime = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "aov-runtime.js"), String)
-    @test count("self._facetCellSize(vg);", runtime) == 1
-
+@testitem "facet cell size: each panel has the size its categories need" setup=[AoVFacetCellSizeFixtures] tags=[:translation, :facet, :regression] begin
     node = Sys.which("node")
     if isnothing(node)
         @test_skip "node is not installed"
     else
         mktempdir() do dir
-            # Vega-Lite's own output, and the runtime's patch of it.
-            specs = Dict("$k $interactive" => to_vegalite(fig; interactive)
+            # As every renderer draws them: the reference line and the text in each panel.
+            specs = Dict("$k $interactive" => AlgebraOfVega._broadcast_cross_source_layers!(to_vegalite(fig; interactive))
                 for (k, fig) in figures, interactive in (true, false))
             write(joinpath(dir, "specs.json"), AlgebraOfVega._vl_json(specs))
-            script = joinpath(@__DIR__, "facet_cell_size_patch.js")
-            vendor = joinpath(pkgdir(AlgebraOfVega), "vendor")
-            compiled = JSON.parse(read(`$node $script $vendor $(joinpath(dir, "specs.json"))`, String))
-            @test length(compiled) == length(specs)
-            for (k, c) in compiled
-                before = JSON.json(c["vega"])
-                patched = AlgebraOfVega._facet_cell_size_patch!(c["vega"])
-                @test JSON.parse(JSON.json(patched)) == c["patched"]
-                figure, interactive = split(k)
-                changed = figure in unsized && (interactive == "true" || figure == "text")
-                @test (JSON.json(patched) != before) == changed
-                # Vega can draw the patched figure; without it, exactly those fail.
-                @test isnothing(c["patched_error"])
-                @test isnothing(c["error"]) == !changed
+            script = joinpath(@__DIR__, "facet_cell_size_draw.js")
+            drawn = JSON.parse(read(`$node $script $(AlgebraOfVega.vega_vendor_dir()) $(joinpath(dir, "specs.json"))`, String))
+            @test length(drawn) == length(specs)
+            @testset "$k" for (k, d) in drawn
+                figure = first(split(k))
+                @test isempty(d["errors"])
+                @test [p[figure == "x" ? 1 : 2] for p in d["panels"]] == needed[figure]
             end
         end
     end
@@ -76,6 +70,30 @@ end
             svg = read(vsave(figures["text"], joinpath(dir, "text.svg")), String)
             # One text in each of the three panels.
             @test count(">limit<", svg) == 3
+        end
+    end
+end
+
+@testitem "facet cell size: the panels of an exported file have it too" setup=[AoVFacetCellSizeFixtures] tags=[:static, :vsave, :facet, :regression] begin
+    # Older vl-convert builds report the same version but lack this repair, so
+    # compare the compiler commit. CI pins the converter and never skips.
+    exe = something(get(ENV, "AOV_VL_CONVERT", nothing), Sys.which("vl-convert"), "")
+    readme = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "README.md"), String)
+    compiler = match(r"source commit\s+`([0-9a-f]{40})`", readme)[1]
+    build = isempty(exe) ? "" : joinpath(dirname(realpath(exe)), "aov-build.json")
+    current = isfile(build) && JSON.parsefile(build)["compiler_source_commit"] == compiler
+    if !current && !haskey(ENV, "CI")
+        @test_skip "vl-convert with Vega-Lite source $compiler is not installed"
+    else
+        mktempdir() do dir
+            @testset "$k" for (k, fig) in figures
+                svg = read(vsave(fig, joinpath(dir, "panels.svg")), String)
+                # Each panel's frame, the only backgrounds with a width and a height
+                # before the colour bar, which is drawn last and has one too.
+                panels = first(split(svg, "role-legend"))
+                frames = eachmatch(r"class=\"background\"[^>]* d=\"M[\d.,]+h(?!0v)([\d.]+)v(?!0h)([\d.]+)h", panels)
+                @test [parse(Float64, m[k == "x" ? 1 : 2]) for m in frames] == needed[k]
+            end
         end
     end
 end
@@ -96,5 +114,5 @@ end
     page = join(html(vdraw(figures[k]; id="fcs-$k")) for k in sort!(collect(keys(figures))))
     browser_checks("<div style='width:900px'>" * page * bare_capture * bare * "</div>",
         joinpath(@__DIR__, "facet_cell_size.js"), "aov-facet-cell-size-results";
-        min_checks=150, before_head=capture, window_size="1000,5000", budget=40000)
+        min_checks=400, before_head=capture, window_size="1000,5000", budget=40000)
 end
