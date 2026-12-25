@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.218
+
+- **Long row headings no longer run into each other.** In the browser (`vdraw`), the turned heading
+  of a `row=` panel that is longer than the panel and the gap below it now breaks at its spaces into
+  as few lines as fit there. Where a heading would take more than three lines, or one of its words is
+  longer than the panel is high, all of the figure's row headings stand level beside their panels, as
+  with the 20 px panels of a single category. No word is cut, headings that fit are drawn as before,
+  and an authored header `labelAngle` or `labelLimit` is kept (an upright `labelAngle` still breaks).
+  `vsave` files and `sdraw` are unchanged (snag `row-facet-headin-b5e7ed9f`).
+
 ## 0.2.217
 
 - **An ECDF leaves out rows without a known value.** `visual(ECDFPlot)` in `vdraw` counted a
