@@ -1,5 +1,6 @@
 // node remap_channels.js VENDOR FIXTURES : each fixture's spec after the picker's
-// remap (`AoV._remappedSpec`), drawn headless by the vendored Vega.
+// remap (`AoV._remappedSpec`), or as authored where `mapping` is null, drawn
+// headless by the vendored Vega.
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const [vendor, input] = process.argv.slice(2);
 const noop = () => {};
@@ -18,7 +19,7 @@ for (const name of ['vega.min.js', 'vega-lite.min.js', 'aov-runtime.js'])
     const out = [];
     for (const {spec, mapping} of JSON.parse(fs.readFileSync(input, 'utf8'))) {
         ctx.AoV._origSpecs = {t: spec};
-        const s = ctx.AoV._remappedSpec('t', mapping), tooltips = [];
+        const s = mapping ? ctx.AoV._remappedSpec('t', mapping) : spec, tooltips = [];
         (function walk(n) {
             if (!n || typeof n !== 'object') return;
             if (n.encoding && Array.isArray(n.encoding.tooltip)) tooltips.push(n.encoding.tooltip.map(t => t.field));
