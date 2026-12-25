@@ -122,6 +122,18 @@ using TestItemRunner
         ]
     end
 
+    # Two plots in one figure: the ribbon's `x` has a label in the other plot only,
+    # which is the ribbon's too where the two share their x axis.
+    function stacked_figures()
+        line = data(predictions()) * mapping(:x, :y; group=:draw, color=:group) * lineribbon()
+        seen = data(obs) * mapping(:x => "Dose (mg)", :y => "Seen") * visual(Scatter)
+        Pair{String,Any}[
+            "stack-shared-x" => vconcat(line, seen),
+            "stack-own-x" => vconcat(line, seen; linkxaxes=:none),
+            "stack-own-x-second" => vconcat(seen, line; linkxaxes=:none),
+        ]
+    end
+
     # Figures that state the order of a key's values, each way Vega-Lite takes one,
     # with the order of the first key column's values in the chart. `axis` is the
     # scale that draws them, for the browser to compare.
@@ -301,6 +313,28 @@ end
     relabelled = only(plot_summary_table(merged; labels=Dict("_s1" => "Posterior")))
     @test relabelled.label == "Posterior"
 
+    # Two plots side by side: a table goes by the name the page's CSV entries and
+    # "Show data" give it, counted through the figure, and its columns by the labels
+    # of its own plot (snag `side-by-side-plo-e4adf7d9`).
+    side(spec) = Dict{String,Any}(k => v for (k, v) in to_vegalite(spec; interactive=false) if !(k in ("\$schema", "config", "_aov")))
+    cloud = data((; x=[1.0, 2.0], y=[1.0, 2.0], group=["g1", "g2"]))
+    points = cloud * mapping(:x => "Dose (mg)", :y => "Seen"; col=:group) * visual(Scatter) +
+        data((; x=[1.0], y=[2.0], group=["g1"])) * mapping(:x, :y; col=:group) * visual(Lines)
+    curves = data(preds) * mapping(:x, :y => "Response"; group=:draw, col=:group) * lineribbon()
+    other = data((; x=[3.0], y=[4.0], group=["g2"])) * mapping(:x, :y; col=:group) * visual(Scatter)
+    figure = Dict{String,Any}("hconcat" => [side(points), side(curves + other)], "_aovSummary" => to_vegalite(curves)["_aovSummary"])
+    for vl in (figure, roundtrip(figure))
+        t = only(plot_summary_table(vl))
+        @test isnothing(t.label)
+        @test t.columns == [:group => "group", :x => "x", :y => "Response"]
+        @test only(plot_summary_table(vl; labels=Dict("_s3" => "Model"))).label == "Model"
+        @test only(plot_summary_table(vl; labels=Dict("_s1" => "Model"))).label == "Model 2"
+        @test only(plot_summary_table(vl; labels=Dict("_s1" => "Points", "_s3" => "Model"))).label == "Model"
+    end
+    columns_of(name) = only(plot_summary_table(to_vegalite(last(only(filter(f -> first(f) == name, stacked_figures())))))).columns
+    @test columns_of("stack-shared-x") == [:group => "group", :x => "Dose (mg)", :y => "y"]
+    @test columns_of("stack-own-x") == columns_of("stack-own-x-second") == [:group => "group", :x => "x", :y => "y"]
+
     # `columns` heads each column as the figure does, for `render_table(…; columns)`.
     @test only(plot_summary_table(interval(pointinterval()))).columns == [:parameter => "parameter", :value => "value"]
 
@@ -475,8 +509,8 @@ rows read as estimates for a combination without data).
     end
 
     de = plot_texts(:de)
-    asspec(fig) = fig isa AlgebraOfVega.VegaSpec ? fig : vlspec(fig)
-    cases = Any[(; id=name, spec=asspec(fig), kw=(;), cap=(;), lower=(;)) for (name, fig) in vcat(summary_figures(), labelled_figures(),
+    asspec(fig) = fig isa Union{AlgebraOfVega.VegaSpec,AlgebraOfVega.VConcat} ? fig : vlspec(fig)
+    cases = Any[(; id=name, spec=asspec(fig), kw=(;), cap=(;), lower=(;)) for (name, fig) in vcat(summary_figures(), labelled_figures(), stacked_figures(),
         Pair{String,Any}[c.name => c.spec for c in ordered_figures()])]
     two = vlspec(interval(pointinterval(probs=[0.5, 0.8])))
     push!(cases, (; id="inner-3-sigfigs", spec=two, kw=(; ci=:inner, sigfigs=3),

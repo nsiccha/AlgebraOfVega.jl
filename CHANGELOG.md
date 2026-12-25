@@ -15,6 +15,26 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.223
+
+- **Two plots side by side: each ⬇ CSV entry saves its own table.** When a figure held two plots
+  (`hconcat`, `vconcat` or `concat` in one spec) and one had facets, two tables could both be called
+  `_s1`. The second one's entry then saved the first one's rows, under the same file name. Tables are
+  now numbered through the whole figure, as they already were without facets: the first plot's stay
+  `_s1`, `_s2`, and the next plot's are `_s3`, `_s4`. The CSV entries, the file names, "Show data",
+  "Show summary", `layer_labels`, `table_columns` and `plot_summary_table`'s `labels` all use these
+  names (snag `side-by-side-plo-e4adf7d9`).
+- **Breaking for a figure whose faceted plot comes before another table:** that table's number moves
+  up. Tables that were `_s1`, `_s2`, `_s2`, `_s3` are now `_s1` to `_s4`, so an entry `"_s3"` in
+  `layer_labels` or `table_columns` names the third table, not the fourth. Figures of one plot with
+  one dataset, and figures without facets, keep their names.
+- A table that counts on and has no `layer_labels` entry of its own still takes the one for its number
+  within its plot, as before. Two tables that would read alike are told apart by a number:
+  "Prediction" and "Prediction 2", `plot_Prediction.csv` and `plot_Prediction_2.csv`.
+- **A table's columns are headed by the labels of its own plot.** A column without a label was headed
+  by the label the same column had in the plot beside it. It now keeps its name, in the browser and in
+  `plot_summary_table`. Stacked panels that share their x axis still share its title.
+
 ## 0.2.222
 
 - **A facet the channel picker leaves alone is drawn as authored.** Every pick, a recolour too,

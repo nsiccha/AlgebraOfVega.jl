@@ -61,8 +61,9 @@ values.
 
 `ci` selects the outer, inner, or nearest requested probability interval.
 `texts` supplies caption words (left out, in the page's language); `labels` maps source names to headings, the
-`label` of a table (`nothing` for a figure's only summary without one). The
-input may be a drawable or the dictionary returned by `to_vegalite`.
+`label` of a table (`nothing` for a figure's only summary without one), with the
+same names as `with_plot_caption`'s `layer_labels`. The input may be a drawable
+or the dictionary returned by `to_vegalite`.
 """
 function plot_summary_table(vl::AbstractDict; ci=:outer, sigfigs::Union{Nothing,Integer}=nothing,
                             texts::PlotTexts=_page_texts(), labels=nothing)
@@ -72,39 +73,180 @@ function plot_summary_table(vl::AbstractDict; ci=:outer, sigfigs::Union{Nothing,
         throw(ArgumentError("plot_summary_table: `ci` must be :outer, :inner or a probability, got $(repr(ci))"))
     meta = get(vl, "_aovSummary", nothing)
     meta isa AbstractDict || return nothing
-    figure = (; facts=_column_facts(vl), locale=_spec_number_locale(vl), words=_spec_compact_words(vl), sigfigs, texts)
-    for rows in _inline_datasets(vl)
-        tables = _summary_tables(rows, meta, ci, figure, labels)
-        isempty(tables) || return tables
+    facts = Dict{Vector{String},Any}()
+    figure = (; facts=plots -> get!(() -> _column_facts(vl, plots), facts, plots), locale=_spec_number_locale(vl),
+        words=_spec_compact_words(vl), sigfigs, texts)
+    for tables in _figure_tables(vl)
+        summaries = _summary_tables(tables, meta, ci, figure, labels)
+        isempty(summaries) || return summaries
     end
     nothing
 end
 plot_summary_table(spec::Union{VegaSpec,Layer,Layers}; kwargs...) =
     plot_summary_table(to_vegalite(spec); kwargs...)
 
-# Every `data.values` of a Vega-Lite tree, in the order Vega-Lite numbers its
-# sources (`source_0`, `source_1`, …), which is the order the runtime looks
-# through them. `_aov` holds another lowering of the figure, not more data.
-_inline_datasets(vl::AbstractDict) = filter!(!isempty, _inline_row_sets(vl))
+# --- The tables of a figure ---------------------------------------------------
 
-# A dataset's summary tables, one for each source that has a summary. The
-# `__aov_pad` rows are not data: they only keep a sparse facet grid's panels.
+# The datasets of a lowered figure, `(; data, drawn)`, in the order Vega-Lite
+# numbers its sources (`source_0`, `source_1`, …), which is the order the runtime
+# looks through them: a name or equal rows are one dataset, as Vega-Lite merges
+# them. `drawn` has an entry for each layer that draws the dataset: the source its
+# `__src` filter picks (`tag`), its plot (`_plots_beside`), and whether it draws
+# values and is more than context. `_drawnDatasets` (vendor/aov-runtime.js)
+# reads the same off the compiled Vega. `_aov` holds another lowering of the
+# figure, not more data.
+function _figure_datasets(vl::AbstractDict)
+    datasets = NamedTuple{(:data, :drawn)}[]
+    function dataset!(data)
+        k = findfirst(d -> _same_dataset(d.data, data), datasets)
+        isnothing(k) && push!(datasets, (; data, drawn=Any[]))
+        something(k, length(datasets))
+    end
+    function visit(view, k, tag, plot, valued)
+        fit, data, mark = get(view, _AOV_FIT, nothing), get(view, "data", nothing), get(view, "mark", nothing)
+        shown = !(_AOV_CONTEXT in _spec_list(_spec_get(mark, "style")))
+        # A fit drawn from Julia's rows is a drawing of its source rows too.
+        if fit isa AbstractDict && !_is_fit_band(view) && shown
+            source = get(fit, "data", get(vl, "data", nothing))
+            source isa AbstractDict && push!(datasets[dataset!(source)].drawn,
+                (; tag=_source_tag(get(fit, "transform", nothing), nothing), plot, values=true, shown))
+        end
+        data isa AbstractDict && ((k, tag) = (dataset!(data), nothing))
+        tag = _source_tag(get(view, "transform", nothing), tag)
+        valued = valued || _encodes_values(get(view, "encoding", nothing))
+        if !isnothing(mark) && k > 0
+            text = string(something(_spec_get(mark, "type"), mark)) == "text"
+            push!(datasets[k].drawn, (; tag, plot, values=valued && shown && !text, shown))
+        end
+        foreach(v -> visit(v, k, tag, plot, valued), _child_views(view, ("layer", "spec")))
+        foreach(((v, beside),) -> visit(v, k, tag, beside, valued), _plots_beside(view, plot))
+    end
+    visit(vl, 0, nothing, "", false)
+    datasets
+end
+
+_spec_list(::Nothing) = ()
+_spec_list(x::AbstractVector) = x
+_spec_list(x) = (x,)
+
+# Whether Vega-Lite reads two `data` objects as one dataset (its `findSource`).
+function _same_dataset(a, b)
+    names = get(a, "name", nothing), get(b, "name", nothing)
+    any(isnothing, names) || return names[1] == names[2]
+    any(key -> haskey(a, key) && haskey(b, key) && (a[key] === b[key] || isequal(a[key], b[key])), ("values", "url"))
+end
+
+_source_tag(transforms, tag) = foldl(_spec_list(transforms); init=tag) do tag, t
+    filter = _spec_get(t, "filter")
+    m = filter isa AbstractString ? match(r"datum\.__src === '([^']*)'", filter) : nothing
+    isnothing(m) ? tag : String(m[1])
+end
+
+# Whether a channel that shows values reads a column (`_markDrawsValues`).
+const _NOT_VALUE_CHANNELS = ("text", "tooltip", "description", "href", "url", "detail", "order", "key", "row", "column", "facet")
+_encodes_values(enc) = enc isa Union{AbstractDict,NamedTuple} && any(pairs(enc)) do (channel, def)
+    !(string(channel) in _NOT_VALUE_CHANNELS) && any(_spec_list(def)) do d
+        any(x -> !isnothing(_spec_get(x, "field")) || !isnothing(_spec_get(x, "aggregate")),
+            (d, _spec_list(_spec_get(d, "condition"))...))
+    end
+end
+
+# `name`, or with a number after it when it is in `taken`.
+function _unique_name!(taken, name)
+    own, n = name, 1
+    while own in taken
+        own = "$name $(n += 1)"
+    end
+    push!(taken, own)
+    own
+end
+
+# `_figureTables` (vendor/aov-runtime.js), which says how a figure's tables are
+# numbered and what each part is: for each dataset, its tables, `(; tag, label,
+# names, rows, plots, before)`. The `__aov_pad` rows are not data: they only keep
+# a sparse facet grid's panels. A dataset no layer draws has no place among the
+# figure's tables, so its sources keep their own names.
+function _figure_tables(vl::AbstractDict)
+    figure, taken, before, within, place = Any[], Set{String}(), 0, Dict{Vector{String},Int}(), 0
+    for (; data, drawn) in _figure_datasets(vl)
+        values = get(data, "values", nothing)
+        rows = values isa AbstractVector ?
+            [r for r in values if r isa AbstractDict && get(r, "__aov_pad", nothing) !== true] : []
+        groups = Dict{Union{Nothing,String},Vector{Any}}()
+        tags = Union{Nothing,String}[]
+        for (tag, group) in (isempty(rows) ? () : _split_by_source(rows))
+            push!(tags, tag)
+            groups[tag] = group
+        end
+        if isempty(drawn)
+            push!(figure, [(; tag, label=something(tag, ""), names=String[something(tag, "")], rows=groups[tag],
+                plots=[""], values=false, shown=false) for tag in tags])
+            continue
+        end
+        place += 1
+        union!(tags, (d.tag for d in drawn if !isnothing(d.tag)))
+        isempty(tags) && push!(tags, nothing)
+        # Each source's place in its dataset: its own number, and the next free
+        # ones for the others.
+        numbers = [isnothing(m) ? 0 : parse(Int, m[1]) for m in (match(r"^_s([0-9]+)$", something(t, "")) for t in tags)]
+        top = maximum(numbers)
+        places = copy(numbers)
+        for k in findall(iszero, places)
+            places[k] = (top += 1)
+        end
+        plot = sort!(unique(d.plot for d in drawn))
+        in_plot = get(within, plot, 0)
+        name = get(data, "name", nothing)
+        given = name isa AbstractString && !occursin(_RESERVED_TABLE_NAME, name) && !startswith(name, "aov_")
+        push!(figure, map(sortperm(places)) do k
+            tag, number = tags[k], "_s$(before + places[k])"
+            numbered = isnothing(tag) || numbers[k] > 0
+            label = _unique_name!(taken, !numbered ? tag : isnothing(tag) && given ? String(name) : number)
+            names = [label, numbered ? number : tag]
+            numbered && number != something(tag, "_s$place") && push!(names, something(tag, "_s$(in_plot + places[k])"))
+            by = [d for d in drawn if isnothing(d.tag) || d.tag == tag]
+            (; tag, label, names=unique!(names), rows=get(groups, tag, Any[]),
+                plots=sort!(unique!(String[d.plot for d in by])), values=any(d -> d.values, by), shown=any(d -> d.shown, by))
+        end)
+        before += top
+        within[plot] = in_plot + top
+    end
+    listed = any(t -> t.values, Iterators.flatten(figure)) ? :values : :shown
+    earlier = NamedTuple{(:label, :names),Tuple{String,Vector{String}}}[]
+    map(figure) do tables
+        map(tables) do t
+            told = copy(earlier)
+            getproperty(t, listed) && push!(earlier, (; t.label, t.names))
+            (; t.tag, t.label, t.names, t.rows, t.plots, before=told)
+        end
+    end
+end
+
+# `_groupHeading`: a table's entry in `labels`, else its label, numbered when a
+# table before it reads the same.
+function _table_heading(table, labels)
+    taken, words = Set{String}(), table.label
+    for t in (table.before..., table)
+        k = isnothing(labels) ? nothing : findfirst(n -> !isnothing(get(labels, n, nothing)), t.names)
+        words = _unique_name!(taken, isnothing(k) ? t.label : string(labels[t.names[k]]))
+    end
+    words
+end
+
+# A dataset's summary tables, one for each source that has a summary.
 #
 # A figure's only summary needs no heading, so a merged dataset's own `_s1` is not
 # given for one. (The pane heads that summary when it lists another layer's rows
 # below it.)
-function _summary_tables(rows, meta, ci, figure, labels)
-    real = [r for r in rows if r isa AbstractDict && get(r, "__aov_pad", nothing) !== true]
+function _summary_tables(tables, meta, ci, figure, labels)
     out = NamedTuple{(:label, :caption, :table, :columns),
         Tuple{Union{Nothing,String},String,NamedTuple,Vector{Pair{Symbol,String}}}}[]
-    isempty(real) && return out
-    summaries = [source => built for (source, group) in _split_by_source(real)
-                 for built in (_summary_rows(group, meta, ci, figure),) if !isnothing(built)]
-    for (source, built) in summaries
-        given = isnothing(source) || isnothing(labels) ? nothing : get(labels, source, nothing)
-        own = length(summaries) == 1 && !isnothing(source) && occursin(r"^_s[0-9]+$", source)
-        label = !isnothing(given) ? string(given) : own ? nothing : source
-        push!(out, (; label, built.caption, built.table, built.columns))
+    summaries = [t => built for t in tables if !isempty(t.rows)
+                 for built in (_summary_rows(t.rows, meta, ci, merge(figure, (; facts=figure.facts(t.plots)))),) if !isnothing(built)]
+    for (t, built) in summaries
+        words = isnothing(t.tag) ? nothing : _table_heading(t, labels)
+        own = length(summaries) == 1 && words == t.label && occursin(r"^_s[0-9]+$", t.label)
+        push!(out, (; label=own ? nothing : words, built.caption, built.table, built.columns))
     end
     out
 end
@@ -176,11 +318,14 @@ const _COMPUTED_COLUMN = r"^(?:__point__|__median__|(?:lo|hi)_[0-9]+(?:_[0-9]+)?
 
 # `_columnFacts` (vendor/aov-runtime.js), which says what each part is and why
 # an interval's channel names no column: `titles`, `tips`, `axes` and `orders` by
-# column name, the `drawn` columns, and the estimate's label `value`.
-function _column_facts(vl::AbstractDict)
+# column name, the `drawn` columns, the columns `x` on a horizontal axis, and the
+# estimate's label `value`. With `plots`, only what these plots say.
+function _column_facts(vl::AbstractDict, plots=nothing)
+    !isnothing(plots) && "" in plots && (plots = nothing)
     titles, tips, axes = Dict{String,String}(), Dict{String,String}(), Dict{String,String}()
     orders, axis_orders = Dict{String,Any}(), Dict{String,Any}()
-    drawn, transforms = Set{String}(), Any[]
+    drawn, transforms, on_x = Set{String}(), Any[], Set{String}()
+    found, stacked = Ref(false), Any[]
     value = Ref{Union{Nothing,String}}(nothing)
     bands = _spec_get(_spec_get(vl, "_aovSummary"), "bands")
     lower = Set{String}(bands isa AbstractVector ? (string(first(b)) for b in bands) : ())
@@ -191,10 +336,9 @@ function _column_facts(vl::AbstractDict)
         t = words(t)
         isnothing(t) || t == name || get!(into, name, t)
     end
-    parts(x) = isnothing(x) ? () : x isa AbstractVector ? x : (x,)
     names(x) = sort!(String[string(k) for k in keys(x)])
     function channel(enc, ch, def)
-        foreach(c -> channel(nothing, ch, c), parts(_spec_get(def, "condition")))
+        foreach(c -> channel(nothing, ch, c), _spec_list(_spec_get(def, "condition")))
         field = _spec_get(def, "field")
         field isa AbstractString || return
         name = _vl_field_name(field)
@@ -207,10 +351,11 @@ function _column_facts(vl::AbstractDict)
             isnothing(value[]) && (name in lower || occursin(_COMPUTED_COLUMN, name)) && (value[] = words(title))
             return
         end
+        ch == "x" && push!(on_x, name)
         note!(titles, name, title)
         foreach(k -> note!(axes, name, _spec_get(_spec_get(def, k), "title")), ("axis", "legend", "header"))
     end
-    _each_view(vl) do view
+    function visit(view, plot)
         facet, enc = get(view, "facet", nothing), get(view, "encoding", nothing)
         if _spec_get(facet, "field") isa AbstractString
             channel(nothing, "facet", facet)
@@ -223,7 +368,7 @@ function _column_facts(vl::AbstractDict)
                 channel(enc, ch, def)
                 continue
             end
-            for t in parts(def)
+            for t in _spec_list(def)
                 field = _spec_get(t, "field")
                 field isa AbstractString || continue
                 name = _vl_field_name(field)
@@ -231,7 +376,26 @@ function _column_facts(vl::AbstractDict)
                 isnothing(_spec_get(t, "aggregate")) && note!(tips, name, _spec_get(t, "title"))
             end
         end
-        append!(transforms, parts(get(view, "transform", nothing)))
+        append!(transforms, _spec_list(get(view, "transform", nothing)))
+        foreach(v -> visit(v, plot), _child_views(view, ("layer", "spec")))
+        one_x = haskey(view, "vconcat") && _spec_get(_spec_get(_spec_get(view, "resolve"), "scale"), "x") == "shared"
+        for (v, beside) in _plots_beside(view, plot)
+            if isnothing(plots) || any(p -> p == beside || startswith(p, beside * "_concat_") || startswith(beside, p * "_concat_"), plots)
+                found[] = true
+                visit(v, beside)
+            elseif one_x
+                push!(stacked, v)
+            end
+        end
+    end
+    visit(vl, "")
+    isnothing(plots) || found[] || return _column_facts(vl)
+    for view in stacked
+        other = _column_facts(view)
+        for name in intersect(on_x, other.x)
+            note!(titles, name, get(other.titles, name, nothing))
+            note!(axes, name, get(other.axes, name, nothing))
+        end
     end
     panel_order = _spec_get(_spec_get(vl, "_aov"), "panelOrder")
     panel_order isa AbstractDict && foreach(((name, vals),) -> get!(orders, string(name), vals), pairs(panel_order))
@@ -250,7 +414,7 @@ function _column_facts(vl::AbstractDict)
             more = true
         end
     end
-    (; titles, tips, axes, orders=merge(orders, axis_orders), drawn, value=value[])
+    (; titles, tips, axes, orders=merge(orders, axis_orders), drawn, x=on_x, value=value[])
 end
 
 # `_statedOrder`: the order a categorical channel states for its column, as

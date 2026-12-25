@@ -91,6 +91,21 @@ using TestItemRunner
         all_context = two_layers * config(data_export=false)
         faceted_line = data(facet_obs) * mapping(:x, :y; col=:g) * visual(Scatter) + context
 
+        # Snag side-by-side-plo-e4adf7d9: two plots in one figure. A faceted plot
+        # merges its layers' rows and numbers them from `_s1`, so both plots of
+        # the reported figure had an `_s1` and an `_s2`, and the second plot's
+        # entries saved the first plot's rows.
+        side(spec) = Dict{String,Any}(k => v for (k, v) in to_vegalite(spec; interactive=false)
+            if !(k in ("\$schema", "config", "_aov")))
+        beside(specs...) = AlgebraOfVega.VegaSpec(Dict{String,Any}("hconcat" => [side(s) for s in specs]), nothing)
+        two_groups(n; cols...) = merge((; t=repeat(collect(1.0:n), 2), g=repeat(["a", "b"]; inner=n)), values(cols))
+        course = data(two_groups(3; centre=collect(10.0:15.0))) * mapping(:t, :centre; col=:g) * visual(Lines) +
+            data(two_groups(2; seen=collect(11.0:14.0))) * mapping(:t, :seen; col=:g) * visual(Scatter)
+        share = data(two_groups(1; n=[40, 38])) * mapping(:t, :n => "Samples"; col=:g) * visual(Scatter) +
+            data(two_groups(4; centre=collect(0.1:0.1:0.8))) * mapping(:t, :centre => "BLQ fraction"; col=:g) * visual(Lines)
+        side_labels = Dict("_s1" => "Prediction", "_s2" => "Observations")
+        side_card(id, spec; kw...) = with_plot_caption(spec, id; plot_id=id, kw...)
+
         # Twelve layers, each with its own table: more than the ten downloads
         # Chromium lets a page start within a second.
         many = reduce(+, [data((; x=[1.0, 2.0], y=[k, k + 1.0])) * mapping(:x, :y) * visual(Lines) for k in 1:12])
@@ -117,7 +132,13 @@ using TestItemRunner
                 card("x-counted", counted),
                 card("x-names-line", names_and_line),
                 card("x-all-context", all_context),
-                card("x-facet-line", faceted_line))
+                card("x-facet-line", faceted_line),
+                side_card("x-beside", beside(course, share)),
+                side_card("x-beside-labelled", beside(course, share); layer_labels=side_labels),
+                side_card("x-beside-own", beside(course, share); layer_labels=merge(side_labels, Dict("_s3" => "Samples", "_s4" => "Samples!"))),
+                side_card("x-beside-flat", beside(two_layers, share)),
+                side_card("x-flat-beside", beside(share, two_layers)),
+                side_card("x-flat-flat", beside(two_layers, named); layer_labels=side_labels))
             style = sprint(show, MIME"text/html"(), HTMXObjects.caption_style())
             page = to_html(cards; title="Export", source=:inline, head_extra=style)
             driver = read(joinpath(@__DIR__, "plot_data_export.js"), String)
