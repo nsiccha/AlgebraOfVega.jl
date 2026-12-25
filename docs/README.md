@@ -51,20 +51,23 @@ are selected automatically. Review and track the selected lock before a build.
 unregistered dependency closure in one Pkg transaction.
 
 The helper supplies the temporary source-link remote and bootstraps missing
-JavaScript dependencies. CI owns deployment. The VitePress 2 template, MathJax
-adapter and version picker come from the same pinned DocumenterVitepress
-revision; the package's styles and `VegaPlot` component remain local additions.
+JavaScript dependencies. CI owns deployment. The VitePress 2 template, its styles,
+MathJax adapter and version picker come from the same pinned DocumenterVitepress
+revision at build time: a file is kept here only where it differs. Those are
+`config.mts`, `theme/index.ts`, `theme/style.css` and the `VegaPlot` component.
 The VitePress Git pin supplies the maintained DocSearch 5 compatibility release;
-the template's existing custom MathJax adapter and stylesheet stay in use.
+the template's own MathJax adapter and stylesheet stay in use.
 
 The former Getting Started, Translation Guide, FAQ, Gallery, and API pages
 are replaced by this inventory. The separate generated gallery is removed.
 The build emits redirects for the previous public URLs without retaining
 duplicate content or navigation entries.
 
-Local lint checks runnable fences, prose, navigation, and example lengths
-until DocsKit supplies shared checks. A shared VitePress figure adapter is
-also needed; the package's existing component is maintained here meanwhile.
+`lint.jl` runs the lint that all our sites share: executed code blocks, prose,
+navigation, links and page lengths. `docsfits.jl` fetches it from DocsFits at one
+commit, so it needs the network. The CI tests install their dependencies with a
+script from the same commit. `lint.jl` also checks that the reference names every
+export.
 
 `check_site.py` checks local links and writes a generated manifest. After a dev
 deployment, CI waits for that revision and verifies every published file by
