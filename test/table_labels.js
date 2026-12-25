@@ -120,6 +120,28 @@
         const after = detailsOf('tl-picker').querySelector('.aov-data-pretty-body table');
         check(after && after !== before, 'the open table was not drawn again after a pick');
 
+        // Two plots side by side: a column reads as its own plot labels it, and one
+        // its plot does not label keeps its name.
+        same(headings('tl-beside', 'raw'), ['_s1', '_s2', '_s3'], 'side by side: a name each');
+        same(heads('tl-beside', 'raw'), [['t', 'value', 'g'],
+            ['Parameter', 'chain', 'Median', '95% lower', '95% upper', '50% lower', '50% upper'],
+            ['t', 'Effect', 'Group', 'chain']], 'side by side: each its own plot\'s labels');
+        same(heads('tl-beside-chosen', 'raw'), [['Time'], ['Parameter', 'chain', 'Median', '95% lower', '95% upper', '50% lower', '50% upper'],
+            ['Seen']], 'side by side: a list for a table by its name');
+        // The summary of the second plot goes by the same name in both panes. A table
+        // without an entry of its own takes the one for its number within its plot:
+        // `_s3` is the second plot's second table.
+        const summaryOf = labels => {
+            const into = document.createElement('div');
+            AoV.renderPrettySummary('tl-beside', into, {value_label: 'value', labels: labels});
+            return [[...into.querySelectorAll('h6')].map(h => h.textContent), textOf(into.querySelector('table'))[0]];
+        };
+        same(summaryOf({}), [['_s2', '_s3'], ['chain', 'Parameter', 'Effect']], 'side by side: the summary');
+        same(summaryOf({_s2: 'Model', _s1: 'Points'}), [['Model', 'Model 2'], ['chain', 'Parameter', 'Effect']], 'side by side: the labelled summary');
+        // Stacked panels that share their x axis write its title once, for both.
+        same(heads('tl-stack', 'raw').map(h => h.slice(0, 2)), [['Time (h)', 'value'], ['Time (h)', 'Dose']], 'a stack on one x axis');
+        same(heads('tl-stack-own', 'raw').map(h => h.slice(0, 2)), [['t', 'value'], ['Time (h)', 'Dose']], 'a stack with an x axis each');
+
         // A name no table has, where Julia could not check: the console says it once.
         bodyOf('tl-unknown', 'raw');
         const said = warned.filter(w => w.includes('tl-unknown'));

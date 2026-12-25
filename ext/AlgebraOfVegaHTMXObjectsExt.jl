@@ -128,11 +128,14 @@ who don't want that should not set the VL title.
   `false` shows each as its own button in the caption row
 - `share_url=nothing`: when given, append a "Share" clipboard button for this URL
 - `filename_base`: base for downloaded filenames (defaults to `plot_id`)
-- `layer_labels::Union{Nothing,Dict}=nothing`: map from a dataset (the name the
-  page gave its table with `data(rows; name)`, or its source: `_s1`, `_s2`, … in
-  layer order, a merged dataset's raw `__src` value) → human label, used in
-  download filenames, the CSV entries' names and preview headings. A named
-  table is found by its name or by its `_sN` place.
+- `layer_labels::Union{Nothing,Dict}=nothing`: map from a table (the name the
+  page gave it with `data(rows; name)`, else `_s1`, `_s2`, … in layer order
+  through the whole figure) → human label, used in download filenames, the CSV
+  entries' names and preview headings. A named table is found by its name or by
+  its `_sN` place. In a figure of two plots side by side, the second plot's
+  tables count on from the first's (`_s3`, `_s4`). One without an entry of its
+  own takes the entry for its number within its plot (`_s1`, `_s2`); a label that
+  would then read the same twice gets a number, "Prediction 2".
 - `table_columns=nothing`: the columns the "Show data" and "Show summary"
   tables show, in order, each a column name or `name => label`:
   `table_columns=[:year, :effect, :mean => "Mean"]`. Without it "Show summary"

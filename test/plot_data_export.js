@@ -83,7 +83,9 @@
         for (const id of ['x-map', 'x-coloured', 'x-outline', 'x-two', 'x-labelled', 'x-one', 'x-facet', 'x-sparse',
                           'x-many', 'x-plain', 'x-change', 'x-bands', 'x-draws-interval', 'x-draws-ribbon',
                           'x-named', 'x-named-labelled',
-                          'x-counted', 'x-names-line', 'x-all-context', 'x-facet-line']) await ready(id);
+                          'x-counted', 'x-names-line', 'x-all-context', 'x-facet-line',
+                          'x-beside', 'x-beside-labelled', 'x-beside-own', 'x-beside-flat', 'x-flat-beside',
+                          'x-flat-flat']) await ready(id);
 
         // The reported map: its values are the last layer's, in a table of their own.
         same(wordsOf('x-map'), ['⬇ CSV'], 'map: one CSV entry');
@@ -311,6 +313,44 @@
         files = csvOf('x-facet-line');
         same(counts(files), [3], 'faceted context: the points only');
         check(!files[0].header.includes('level'), 'faceted context: not the line: ' + files[0].header);
+
+        // Two plots side by side (snag side-by-side-plo-e4adf7d9): every table has
+        // its own name, entry and file, counted through the figure.
+        const four = ['_s1', '_s2', '_s3', '_s4'];
+        const beside = (id, headings, parts, rows, headers) => {
+            same(wordsOf(id), headings.map(w => '⬇ CSV · ' + w), id + ': the entries');
+            const got = csvOf(id);
+            same(names(got), parts.map(p => id + '_' + p + '.csv'), id + ': file names');
+            same(counts(got), rows, id + ': each entry its own rows');
+            same(got.map(f => f.header.filter(c => c !== 'g')), headers, id + ': each entry its own columns');
+            same(paneOf(id), {headings, rows}, id + ': the pane');
+        };
+        const courseColumns = [['t', 'centre'], ['t', 'seen']], shareColumns = [['t', 'n'], ['t', 'centre']];
+        beside('x-beside', four, four, [6, 4, 2, 8], courseColumns.concat(shareColumns));
+        // An unfaceted plot beside a faceted one, in either order.
+        beside('x-beside-flat', four, four, [3, 4, 2, 8], [['x', 'y'], ['x', 'm']].concat(shareColumns));
+        beside('x-flat-beside', four, four, [2, 8, 3, 4], shareColumns.concat([['x', 'y'], ['x', 'm']]));
+        // A label for the first plot's `_s1` names the second plot's first table too,
+        // as before, with a number so that the two do not read alike.
+        const twice = ['Prediction', 'Observations', 'Prediction 2', 'Observations 2'];
+        beside('x-beside-labelled', twice, twice.map(w => w.replace(' ', '_')), [6, 4, 2, 8], courseColumns.concat(shareColumns));
+        // A table's own label comes first. Two labels that differ only in signs a
+        // file name does not take still give two files.
+        beside('x-beside-own', ['Prediction', 'Observations', 'Samples', 'Samples!'],
+            ['Prediction', 'Observations', 'Samples', 'Samples_'], [6, 4, 2, 8], courseColumns.concat(shareColumns));
+        same(AoV._plotGroups('x-beside-own').map(g => AoV._groupFile(g, {_s1: 'A (b)', _s2: 'A [b]', _s3: 'A', _s4: 'A'})),
+            ['A_b_', 'A_b__2', 'A', 'A_2'], 'files apart where the words are written alike');
+        // Plots without facets were numbered through already: nothing changes.
+        beside('x-flat-flat', ['Prediction', 'Observations', 'R', 'obs', '_s5'], ['Prediction', 'Observations', 'R', 'obs', '_s5'],
+            [3, 4, 3, 2, 2], [['x', 'y'], ['x', 'm'], ['x', 'm'], ['x', 'y'], ['x', 'z']]);
+        same(callOf('x-beside', 'x-beside', {}, '_s3').got, ['x-beside__s3.csv'], 'side by side: a direct call for one table');
+        same(AoV._plotGroups('x-beside').map(g => [g.tag, g.plots]),
+            [['_s1', ['concat_0']], ['_s2', ['concat_0']], ['_s1', ['concat_1']], ['_s2', ['concat_1']]], 'side by side: whose table each is');
+        // A plot that loses its rows renames no table of the other.
+        for (const id of ['x-beside', 'x-beside-labelled']) AoV.updateData(id, [], 'source_0');
+        await sleep(50);
+        beside('x-beside', ['_s3', '_s4'], ['_s3', '_s4'], [2, 8], shareColumns);
+        beside('x-beside-labelled', twice.slice(2), ['Prediction_2', 'Observations_2'], [2, 8], shareColumns);
 
         // A view that is gone gives nothing, and says so.
         const warned = [], warn = console.warn;

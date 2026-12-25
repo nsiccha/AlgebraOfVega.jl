@@ -34,6 +34,17 @@ using TestItemRunner
     # A faceted figure merges its layers' rows under the names `_s1`, `_s2`; the line's come first.
     alone = data(draws) * mapping(:value; y=:parameter, col=:chain) * pointinterval() + mapping([20.0]) * visual(VLines)
     cap(spec, id; kw...) = with_plot_caption(spec, "Figure"; plot_id=id, kw...)
+    # Two plots in one figure (snag `side-by-side-plo-e4adf7d9`): `value` and `t`
+    # have a label in one of them only.
+    side(spec) = Dict{String,Any}(k => v for (k, v) in to_vegalite(spec; interactive=false) if !(k in ("\$schema", "config", "_aov")))
+    beside(specs...) = AlgebraOfVega.VegaSpec(Dict{String,Any}("hconcat" => [side(s) for s in specs]), nothing)
+    marks = (; t=[1.0, 2.0], value=[3.0, 4.0], g=["a", "b"])
+    points_only = data(marks) * mapping(:t, :value; col=:g) * visual(Scatter)
+    effects_beside = data(draws) * mapping(:value => "Effect"; y=:parameter => "Parameter", col=:chain) * pointinterval() +
+        data(merge(marks, (; chain=["c1", "c2"]))) * mapping(:value => "Effect"; y=:g => "Group", col=:chain) * visual(Scatter)
+    # Two plots of the same rows would share one table, so each line has its own.
+    line(value, labels...) = data(merge(marks, (; value))) * mapping(labels...) * visual(Lines) * size
+    lines_stacked(; kw...) = vconcat(line([3.0, 4.0], :t, :value), line([5.0, 6.0], :t => "Time (h)", :value => "Dose"); kw...)
 
     # `table_columns` is checked where it is given.
     ok = [:wert, :q50, :mean => "Mittelwert"]
@@ -82,6 +93,10 @@ using TestItemRunner
                 cap(data(draws) * mapping(:value => "Effect"; y=:parameter, color=:chain) * pointinterval() * size, "tl-picker";
                     auto_remap=(; dims=["chain" => "Chain", "parameter" => "Parameter"], pinned=:row)),
                 cap(to_node(effect; id="tl-unknown"), "tl-unknown"; table_columns=[:wert, :q5]),
+                cap(beside(points_only, effects_beside), "tl-beside"),
+                cap(beside(points_only, effects_beside), "tl-beside-chosen"; table_columns=Dict("_s1" => [:t => "Time"], "_s3" => [:value => "Seen"])),
+                cap(lines_stacked(), "tl-stack"),
+                cap(lines_stacked(linkxaxes=:none), "tl-stack-own"),
             )
             copy_vendorfiles(dir; packages=(:pico,), runtime=false)
             head = html(HTMXObjects.caption_style()) * html(HTMXObjects.sortable_table_js())
@@ -98,7 +113,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] == 35
+                @test report["checks"] == 42
                 @test isempty(report["failures"])
                 @info "table label browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))

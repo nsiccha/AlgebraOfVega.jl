@@ -49,14 +49,21 @@ _as_str(_) = nothing
 # and the `spec` of a facet. Every walk over a figure steps through these, so
 # data, config and AoV's own metadata, which can hold spec-shaped dictionaries
 # too, are never taken for views.
-function _child_views(node::AbstractDict)
+function _child_views(node::AbstractDict, keys=("layer", "spec", "hconcat", "vconcat", "concat"))
     views = Any[]
-    for key in ("layer", "spec", "hconcat", "vconcat", "concat")
+    for key in keys
         inside = get(node, key, nothing)
         append!(views, Iterators.filter(v -> v isa AbstractDict, inside isa AbstractVector ? inside : (inside,)))
     end
     views
 end
+
+# The plots a view puts beside each other, each with the name Vega-Lite gives it
+# inside the plot `plot` ("" for the figure itself): `concat_0`,
+# `concat_1_concat_0`, … LOCKSTEP: `_plotsBeside` (vendor/aov-runtime.js).
+_plots_beside(node::AbstractDict, plot) =
+    [(view, string(isempty(plot) ? "" : plot * "_", "concat_", k - 1))
+     for (k, view) in enumerate(_child_views(node, ("hconcat", "vconcat", "concat")))]
 
 # `f(view)` for `node` and every view inside it, each before its own children.
 _each_view(f, _) = nothing
