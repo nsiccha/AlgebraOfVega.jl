@@ -1,9 +1,7 @@
 using Documenter, DocumenterVitepress, AlgebraOfVega
 include("plots.jl")
 
-include("pages.jl")
-include("lint.jl")
-lint_docs(PAGES)
+include("lint.jl") # checks the sources, and defines PAGES
 
 makedocs(
     sitename="AlgebraOfVega.jl",

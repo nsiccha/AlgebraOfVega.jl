@@ -12,10 +12,9 @@ permissions:
 
 defaults:
   run:
-    # Windows runners default to PowerShell, but the
-    # "Install unregistered dependencies" step below is bash (`$RUNNER_TEMP`,
-    # `mkdir -p`, `DEPS=`). Force bash (Git Bash on Windows) on every platform
-    # so those steps behave identically across the whole matrix.
+    # Windows runners default to PowerShell, but the steps below are bash. Force
+    # it (Git Bash on Windows) on every platform, so that they behave identically
+    # across the whole matrix.
     shell: bash
 
 concurrency:
@@ -53,52 +52,16 @@ jobs:
           version: ${{ matrix.julia-version }}
           arch: default
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
-      - name: Install unregistered dependencies
+      - name: Install pinned dependencies
         run: |
-          # Clone the unregistered deps OUTSIDE the checkout. TestItemRunner
-          # scans the project root recursively, so deps cloned as subdirs of the
-          # checkout would drag their OWN test suites into this run (204 spurious
-          # errors from tests whose deps we don't have). $RUNNER_TEMP is outside
-          # $GITHUB_WORKSPACE, so it is not scanned.
-          DEPS="$RUNNER_TEMP/aov-ci-deps"
-          mkdir -p "$DEPS"
-          # Public maintained lines; resolve the unregistered closure together.
-          git clone -b pre-inference https://github.com/nsiccha/DynamicObjects.jl.git "$DEPS/DynamicObjects.jl"
-          git clone -b dev https://github.com/nsiccha/HTMX.jl.git "$DEPS/HTMX.jl"
-          git clone -b devibe https://github.com/nsiccha/HTMXObjects.jl.git "$DEPS/HTMXObjects.jl"
-          git clone -b main https://github.com/nsiccha/Treebars.jl.git "$DEPS/Treebars.jl"
-          # Current PrecompileTools with the reviewed Julia 1.10 compiler adapter.
-          git clone -b dogfood https://github.com/nsiccha/PrecompileTools.jl.git "$DEPS/PrecompileTools.jl"
-          git -C "$DEPS/PrecompileTools.jl" checkout --detach e1198b45970f68eb507df5088696ce49684c7eff
-          # Confidence bands in linear memory, until JuliaStats has them.
-          git clone -b dogfood https://github.com/nsiccha/Loess.jl.git "$DEPS/Loess.jl"
-          # Released test command line (0.1.2); Julia 1.10 ignores [sources].
-          git clone https://github.com/nsiccha/SelectiveTests.jl.git "$DEPS/SelectiveTests.jl"
-          git -C "$DEPS/SelectiveTests.jl" checkout --detach aee4dfba34623188dc7bb35d0e5fbac83edeaabc
-          julia --project -e '
-            # Julia 1.11+ (setup-julia "1"/"pre") rejects `Pkg.develop(path=...)`
-            # for a package the active project already sources by url/rev
-            # ("`path` and `url` are conflicting specifications"). Strip the
-            # committed [sources] table from this throwaway CI checkout so the
-            # path-develops below are the sole source. No-op on 1.10,
-            # which ignores [sources] anyway.
-            import TOML
-            proj = Base.active_project()
-            d = TOML.parsefile(proj)
-            haskey(d, "sources") && delete!(d, "sources")
-            open(proj, "w") do io; TOML.print(io, d); end
-            using Pkg
-            deps = ENV["RUNNER_TEMP"] * "/aov-ci-deps"
-            Pkg.develop([
-              PackageSpec(path=joinpath(deps, "DynamicObjects.jl")),
-              PackageSpec(path=joinpath(deps, "HTMX.jl")),
-              PackageSpec(path=joinpath(deps, "HTMXObjects.jl")),
-              PackageSpec(path=joinpath(deps, "Treebars.jl")),
-              PackageSpec(path=joinpath(deps, "PrecompileTools.jl")),
-              PackageSpec(path=joinpath(deps, "Loess.jl")),
-              PackageSpec(path=joinpath(deps, "SelectiveTests.jl")),
-            ])
-            Pkg.resolve()
+          # DocsFits' shared installer. It installs the commits that Project.toml and
+          # its dependencies pin, on Julia 1.10 too, and stops if two pins disagree.
+          # It clones them outside the checkout, where TestItemRunner would also run
+          # their tests.
+          julia --startup-file=no --project -e '
+            include("docs/docsfits.jl")
+            include(joinpath(DOCSFITS, ".github", "install.jl"))
+            install()
           '
       - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1 # v1.7.0
       - name: Install vl-convert
