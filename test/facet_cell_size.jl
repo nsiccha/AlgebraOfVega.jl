@@ -88,8 +88,10 @@ end
         mktempdir() do dir
             @testset "$k" for (k, fig) in figures
                 svg = read(vsave(fig, joinpath(dir, "panels.svg")), String)
-                # Each panel's frame, the only backgrounds with a width and a height.
-                frames = eachmatch(r"class=\"background\"[^>]* d=\"M[\d.,]+h(?!0v)([\d.]+)v(?!0h)([\d.]+)h", svg)
+                # Each panel's frame, the only backgrounds with a width and a height
+                # before the colour bar, which is drawn last and has one too.
+                panels = first(split(svg, "role-legend"))
+                frames = eachmatch(r"class=\"background\"[^>]* d=\"M[\d.,]+h(?!0v)([\d.]+)v(?!0h)([\d.]+)h", panels)
                 @test [parse(Float64, m[k == "x" ? 1 : 2]) for m in frames] == needed[k]
             end
         end
