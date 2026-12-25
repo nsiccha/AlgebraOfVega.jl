@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.218
+
+- **A facet with its own categories in each panel is drawn at its default height.** With
+  `config(facet=(; linkyaxes=:none))` and a category y axis, a scatter plot without a `height` was
+  blank in `vdraw` and on a `to_html(spec)` page, and the console said `datum is not defined`. The
+  same held for `linkxaxes=:none` with a category x axis and no `width`. The panels are now drawn,
+  each as high as its categories need, and the pointer finds the nearest point in each.
+- **Such a facet can have a layer without a y.** A text layer with only an x failed with
+  `Unrecognized signal name: "child_height"`, also in `vsave`. Its texts stand at half the panel's
+  height, as in other facets.
+
 ## 0.2.217
 
 - **An ECDF leaves out rows without a known value.** `visual(ECDFPlot)` in `vdraw` counted a
