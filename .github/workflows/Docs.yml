@@ -23,6 +23,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Only `dev` puts the site online. The environment lets no other branch deploy,
+    # and it would refuse a whole pull request run that named it.
+    environment: ${{ github.ref == 'refs/heads/dev' && 'github-pages' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
@@ -45,6 +48,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: julia --project=docs docs/make.jl
+      # Put the site online from this job. GitHub's own deployment of `gh-pages` is a
+      # second run: it waits for a machine again, and the next write to `gh-pages`
+      # cancels it while it waits.
+      - name: Fetch the published site
+        if: github.ref == 'refs/heads/dev'
+        run: git clone --depth 1 --single-branch --branch gh-pages "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/dev'
+        with:
+          path: ${{ runner.temp }}/site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: github.ref == 'refs/heads/dev'
       - name: Verify deployed pages and assets
         if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
         run: python3 docs/check_site.py --url https://nsiccha.github.io/AlgebraOfVega.jl/dev/ --revision "$GITHUB_SHA" --wait 600
