@@ -45,7 +45,7 @@ version = "0.1.46"
 deps = ["Base64", "Colors", "Dates", "Dictionaries", "Downloads", "DynamicObjects", "GLM", "HTMX", "HTMXObjects", "JSON", "Loess", "OrderedCollections", "SHA", "Statistics", "StatsBase", "Tables", "Treebars"]
 path = ".."
 uuid = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
-version = "0.2.206"
+version = "0.2.220"
 
     [deps.AlgebraOfVega.extensions]
     AlgebraOfVegaHTMXObjectsExt = "HTMXObjects"
@@ -542,9 +542,9 @@ uuid = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 version = "1.13.0"
 
 [[deps.Loess]]
-deps = ["Distances", "LinearAlgebra", "SparseArrays", "Statistics", "StatsAPI", "StatsFuns"]
-git-tree-sha1 = "cf634d6df079b910525abf7407380e87ba2ab767"
-repo-rev = "cff3dd8952dd76de22e44449bd075457d96606a5"
+deps = ["Distances", "LinearAlgebra", "Statistics", "StatsAPI", "StatsFuns"]
+git-tree-sha1 = "a4a6ce25522cb18ab226d7e71eca891c5121c935"
+repo-rev = "53796adfcc467d532f2b7df8e90dbf3a1ac353c5"
 repo-url = "https://github.com/nsiccha/Loess.jl.git"
 uuid = "4345ca2d-374a-55d4-8d30-97f9976e7612"
 version = "0.6.6"
