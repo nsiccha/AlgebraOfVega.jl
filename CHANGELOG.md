@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.222
+
+- **A facet the channel picker leaves alone is drawn as authored.** Every pick, a recolour too,
+  rewrote the row and column facets, so they lost their authored header settings
+  (`config(encoding=Dict("row" => Dict("header" => …)))`), their title and their panel order
+  (`sorter(…)`), and each column of a figure with a Y scale per column got row headings of its own.
+  A facet that still shows its authored field, or its authored combination of fields, now keeps all
+  of these. Another field takes its picker label and default headings, as before. An axis title
+  that all panels share, and a heading that `config(facet=(; ylabels, xlabels))` moves to the axes,
+  no longer disappear when a pick changes that facet or axis (snag `remap-repeats-ro-8de07437`).
+
 ## 0.2.221
 
 - **Facet panels with their own categories have the size those categories need.** With

@@ -818,6 +818,10 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
     dim_labels = _vl_json(Dict(dims))
     fixed_js_str = _vl_json(fixed_js)
     channels_json = _vl_json(all_ch_strs)
+    # The fields each combined channel joins as authored: the runtime restores a
+    # facet's authored header and panel order for that combination alone.
+    authored_combos = _vl_json(Dict("__aov_$ch" => _encoded_fields(resolved, ch)
+                                    for ch in (:row, :column) if length(_encoded_fields(resolved, ch)) > 1))
 
     js = _inline_script("""
     var _aovPin_$(js_id)_current = '$(pinned_str)';
@@ -938,6 +942,7 @@ function mapping_controls(id, resolved::NamedTuple; table=nothing, spec=nothing,
             _dimensions: detailFields,
             _comboData: dataClone,
             _comboFields: comboFields,
+            _authoredCombos: $(authored_combos),
             _comboTitles: comboTitles
         };
         if (channels.indexOf('x') !== -1) mapping.x = xField;

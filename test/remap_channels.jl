@@ -123,3 +123,83 @@ end
         @test sort(picked["axisTitles"]) == ["Dose (mg)", "Value"]
     end
 end
+
+# The picker sends every channel on each change, so a recolour replaced the facet
+# too: its authored header, title and panel order went, and each column of a
+# per-column-Y figure got row headings of its own.
+@testitem "a facet the picker leaves alone is drawn as authored" tags=[:auto_remap, :facet, :regression] begin
+    using AlgebraOfVega, JSON
+    node = Sys.which("node")
+    if isnothing(node)
+        @test_skip "node is not installed"
+    else
+        rows = [(; p, r, g, k=g == "a" ? "u" : "v", x, y=x + (r == "R2" ? 1.0 : 0.0) + (g == "b" ? 0.5 : 0.0))
+                for p in ["P1", "P2"] for r in ["R1", "R2"] for g in ["a", "b"] for x in [1.0, 2.0, 3.0]]
+        marks = visual(Lines) + visual(Scatter)
+        xy = data(rows) * mapping(:x => "Time (h)", :y => "Response")
+        grid = xy * mapping(; color=:g, col=:p, row=:r => sorter(["R2", "R1"])) * marks
+        dims = ["g" => "Group", "r" => "Run"]
+        remap = (; dims, fixed=Dict(:column => "p"), pinned=:row)
+        header(ch, d) = config(encoding=Dict(ch => d))
+        run = header("row", Dict("header" => Dict("labelExpr" => "'Run ' + (datum.label)")))
+        labels = Dict("g" => "Group", "r" => "Run", "p" => "Panel", "k" => "Kind", "x" => "Time (h)", "y" => "Response")
+        pick(; kw...) = merge(Dict{String,Any}("color" => "", "row" => "", "column" => "", "_dimensions" => String[], "_comboTitles" => labels),
+            Dict{String,Any}(string(k) => v for (k, v) in kw))
+        draw(spec, mappings...) = mktempdir() do dir
+            input = joinpath(dir, "fixtures.json")
+            write(input, JSON.json([(; spec, mapping) for mapping in mappings]))
+            JSON.parse(read(`$node $(joinpath(@__DIR__, "remap_channels.js")) $(joinpath(@__DIR__, "..", "vendor")) $input`, String))
+        end
+        n(drawn, text) = count(==(text), drawn["headers"])
+        texts(drawn) = (drawn["headers"], drawn["axisTitles"])
+
+        # One facet view per column: the first alone has the row headings.
+        columns = to_vegalite(grid * run * config(scales=scales(Y=(; scale=Dict("P1" => log10)))); auto_remap=remap)
+        @test haskey(columns, "hconcat")
+        first_drawn, back, plain, other = draw(columns, nothing, pick(color="g", row="r", column="p"),
+            pick(row="r", column="p"), pick(color="r", row="g", column="p"))
+        @test n(first_drawn, "Run") == n(first_drawn, "Run R1") == n(first_drawn, "Run R2") == 1
+        @test texts(back) == texts(plain) == texts(first_drawn)
+        # Another field takes its picker label and default headings, in every
+        # column: the browser does not fill a column's missing rows.
+        @test n(other, "Group") == n(other, "a") == n(other, "b") == 2
+
+        # A row and column facet keeps its header and its panel order.
+        first_drawn, plain, other = draw(to_vegalite(grid * run; auto_remap=remap), nothing,
+            pick(row="r", column="p"), pick(row="g", column="p"))
+        @test filter(startswith("Run "), first_drawn["headers"]) == ["Run R2", "Run R1"]
+        @test texts(plain) == texts(first_drawn)
+        @test n(other, "Group") == n(other, "a") == 1
+
+        # Every combination on a channel has one name, so another combination
+        # does not take the authored one's header.
+        both = (; dims=["g" => "Group", "r" => "Run", "k" => "Kind"], fixed=Dict(:column => "p"), pinned=:detail, row=["r", "g"], color=String[])
+        spec = to_vegalite(xy * mapping(col=:p) * marks * run; auto_remap=both)
+        combo(fields) = pick(; row="__aov_row", column="p", _comboFields=Dict("__aov_row" => fields),
+            _authoredCombos=Dict("__aov_row" => ["r", "g"]),
+            _comboData=Dict("values" => [merge(d, Dict("__aov_row" => join((d[f] for f in fields), " / "))) for d in spec["data"]["values"]]))
+        first_drawn, back, other = draw(spec, nothing, combo(["r", "g"]), combo(["r", "k"]))
+        @test n(first_drawn, "Run R1 / a") == 1
+        @test texts(back) == texts(first_drawn)
+        @test n(other, "R1 / u") == 1
+        page = sprint(show, MIME"text/html"(), auto_remap_node("p", xy * mapping(col=:p) * marks; both...))
+        @test occursin("_authoredCombos: {\"__aov_row\":[\"r\",\"g\"]}", page)
+
+        # The x title all panels share stands in the column header. It stays
+        # with that facet and that axis; else each panel's axis has its own.
+        shared = to_vegalite(grid * header("column", Dict("title" => nothing)); auto_remap=merge(remap, (; axes=true)))
+        first_drawn, plain, swapped, flat = draw(shared, nothing, pick(row="r", column="p"),
+            pick(row="r", column="p", x="y"), pick(row="r"))
+        @test n(first_drawn, "Time (h)") == 1 && !("Time (h)" in first_drawn["axisTitles"])
+        @test texts(plain) == texts(first_drawn)
+        @test n(swapped, "Time (h)") == 0 && count(==("Response"), swapped["axisTitles"]) > 2
+        @test "Time (h)" in flat["axisTitles"]
+
+        # A heading each panel's axis says instead comes back with the axes' titles.
+        said = to_vegalite(grid * config(facet=(; ylabels=:r)); auto_remap=(; dims=[dims; "p" => "Panel"], pinned=:detail))
+        first_drawn, plain, flat = draw(said, nothing, pick(row="r", column="p"), pick(row="r"))
+        @test n(first_drawn, "R1") == 0 && "R1" in first_drawn["axisTitles"]
+        @test texts(plain) == texts(first_drawn)
+        @test n(flat, "R1") == n(flat, "R2") == 1 && !("R1" in flat["axisTitles"])
+    end
+end

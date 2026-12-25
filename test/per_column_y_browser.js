@@ -26,6 +26,8 @@
     const uniq = xs => [...new Set(xs)];
     const points = view => items(view, i => i.mark?.marktype === 'symbol' && i.datum && i.datum.p !== undefined);
     const rowLabels = view => uniq(items(view, i => i.mark?.marktype === 'text' && /^R[12]$/.test(i.text)).map(i => i.text)).sort();
+    // Every row heading drawn: one per row beside the first column alone.
+    const headings = view => items(view, i => i.mark?.marktype === 'text' && /^R[12]$/.test(i.text)).length;
     const hlines = view => items(view, i => i.mark?.marktype === 'rule' && i.datum && i.datum.y0 !== undefined);
     function perColumn(marks) {
         const counts = {};
@@ -93,12 +95,14 @@
         view = await ready(rc);
         figure(rc, view, 'embed');
         check(JSON.stringify(rowLabels(view)) === '["R1","R2"]', rc + ': row headers ' + JSON.stringify(rowLabels(view)));
+        check(headings(view) === 2, rc + ': ' + headings(view) + ' row headings, expected 2');
         view = await remap(rc, {row: ''}, view);
         figure(rc, view, 'row cleared');
         check(rowLabels(view).length === 0, rc + ': cleared row still shows headers ' + JSON.stringify(rowLabels(view)));
         view = await remap(rc, {row: 'r'}, view);
         figure(rc, view, 'row restored');
         check(JSON.stringify(rowLabels(view)) === '["R1","R2"]', rc + ': restored row headers ' + JSON.stringify(rowLabels(view)));
+        check(headings(view) === 2, rc + ': ' + headings(view) + ' row headings after the row came back, expected 2');
         view = await remap(rc, {color: 'g'}, view);
         figure(rc, view, 'colour remap');
         check(uniq(points(view).map(i => i.fill)).length === 2,
