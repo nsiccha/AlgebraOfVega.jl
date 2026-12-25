@@ -78,6 +78,10 @@
         await checkFigure('fcs-wrap', await runtimeView('fcs-wrap'), once, 'h');
         // AoV fits the panels' widths to the page, whatever their categories.
         await checkFigure('fcs-x', await runtimeView('fcs-x'), null, 'w');
+        // A reference line, a dot in the column's name and a colour bar change nothing.
+        for (const id of ['fcs-reference', 'fcs-dotted', 'fcs-bar', 'fcs-everything']) {
+            await checkFigure(id, await runtimeView(id), once, 'h');
+        }
         await checkFigure('fcs-linked', await runtimeView('fcs-linked'), [8, 8, 8], 'h');
         await checkFigure('fcs-sized', await runtimeView('fcs-sized'), [4.5, 4.5, 4.5], 'h');
         await checkFigure('fcs-bare', await ready(() => window.aovBareViews && window.aovBareViews['fcs-bare'], 'fcs-bare'), once, 'h');

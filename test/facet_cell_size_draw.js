@@ -1,6 +1,6 @@
-// usage: node facet_panel_size.js <vendor directory> <specs.json>
+// usage: node facet_cell_size_draw.js <vendor directory> <specs.json>
 // Compiles and draws each spec with the shipped Vega versions and prints, per
-// spec, the height of every panel from top to bottom, and any error or warning.
+// spec, the size of every panel in drawing order, and any error or warning.
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const ctx = vm.createContext({console, structuredClone, setTimeout, clearTimeout});
 for (const name of ['vega.min.js', 'vega-lite.min.js']) {
@@ -10,7 +10,7 @@ for (const name of ['vega.min.js', 'vega-lite.min.js']) {
 (async () => {
     const results = {};
     for (const [key, spec] of Object.entries(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')))) {
-        const errors = [], heights = [], logger = {};
+        const errors = [], panels = [], logger = {};
         for (const level of ['level', 'info', 'debug']) logger[level] = () => logger;
         for (const level of ['error', 'warn']) logger[level] = (...text) => { errors.push(text.map(String).join(' ')); return logger; };
         try {
@@ -20,7 +20,7 @@ for (const name of ['vega.min.js', 'vega-lite.min.js']) {
             (function walk(item) {
                 (item.items || []).forEach(mark => (mark.items || []).forEach(it => {
                     if (mark.marktype !== 'group') return;
-                    if (/(^|_)cell$/.test(mark.name || '')) heights.push(it.height);
+                    if (/(^|_)cell$/.test(mark.name || '')) panels.push([it.width, it.height]);
                     walk(it);
                 }));
             })(view.scenegraph().root.items[0]);
@@ -28,7 +28,7 @@ for (const name of ['vega.min.js', 'vega-lite.min.js']) {
         } catch (e) {
             errors.push(String(e));
         }
-        results[key] = {heights, errors};
+        results[key] = {panels, errors};
     }
     console.log(JSON.stringify(results));
 })();

@@ -120,7 +120,6 @@ function _vsave_render(vl, path::AbstractString, cmd::NamedTuple)
         # runtime's order (`_withLiveRows`, vendor/aov-runtime.js).
         vg = _tick_rule_patch!(_singular_domain_patch!(JSON.parse(read(vega, String)), _y_air(vl)))
         _zero_line_on(vl) && _zero_line_patch!(vg)
-        _facet_cell_size_patch!(vg)
         write(vega, JSON.json(vg))
         run_step(cmd.render, vega, path)
     end
