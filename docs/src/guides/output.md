@@ -197,8 +197,8 @@ println() # hide
 | Add to a Makie layout | `sdraw!(position, plot)` | AlgebraOfGraphics and a Makie backend loaded |
 | Save through Makie | `sdraw_file(plot, path)` | AlgebraOfGraphics and a Makie backend loaded |
 
-For `vsave` with AoV 0.2.176, install
-[vl-convert `aov-legend-233307bc0b84`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-233307bc0b84).
+For `vsave` with AoV 0.2.221, install
+[vl-convert `aov-legend-35501b45e807`](https://github.com/nsiccha/vl-convert/releases/tag/aov-legend-35501b45e807).
 Download the archive for your platform, verify its checksum against the release's
 `SHA256SUMS`, and extract it. Add the extracted `bin` directory to `PATH`, or set
 `ENV["AOV_VL_CONVERT"]` to the executable's full path. AoV selects Vega-Lite
