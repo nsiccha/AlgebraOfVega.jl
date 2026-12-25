@@ -8,16 +8,16 @@ subresource-integrity hashes; the three modes render identical output.
 | File              | Package    | Version | sha256                                                           |
 |-------------------|------------|---------|------------------------------------------------------------------|
 | vega.min.js       | vega       | 6.4.0   | 8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f |
-| vega-lite.min.js  | vega-lite  | 6.5.0   | 530462eed69ada260f88543231669e8d61ea03fa31253069bdbf95a0d9d3ef67 |
+| vega-lite.min.js  | vega-lite  | 6.5.0   | f9d7040d2a13858b9d4392b3691aa6c08d64cc1f4ed750bcbcb26f1f47fa49e7 |
 | vega-embed.min.js | vega-embed | 7.4.0   | ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de |
 
 Vega and Vega-Embed provenance: `https://cdn.jsdelivr.net/npm/<pkg>@<version>/build/<file>`,
 byte-identical to their bare npm URLs at these versions (verified 2026-12-02).
 
 Vega-Lite comes from `nsiccha/vega-lite`, source commit
-`96cacea8f2937d40b018c5b8b570fe5458f90764`
+`a01ac3d4e12480d7bf79f9cb928b276e81f16de1`
 (upstream main `3b5f5d4c3f084420d8abbbfc7a8dd5bdbf7b1adc`, version 6.5.0).
-The distribution commit is `b4f801603a16b522856a0f1fd14ff521b33a37ad`.
+The distribution commit is `3d42f2072195af3d6a6c054fe22795175739395c`.
 Its `build/vega-lite.min.js` is served by the commit-pinned jsDelivr GitHub URL
 in `src/js_runtime.jl`. Reproduce with Node 26.14.0 / npm 11.21.3:
 `npm ci --no-audit --no-fund --ignore-scripts`, then `npm run build`.
@@ -29,8 +29,10 @@ channel's guide, merges identical explicit continuous paint scales, preserves
 escaped literal field names, default regression/loess/flatten output keys, and
 quoted tooltip/ARIA labels, and keeps conditional colour rules (`config.scale.invalid`
 and value conditions on field-encoded `color`/`fill`/`stroke`) out of unrelated
-symbol legends. The exact source and distribution commits above identify the
-matching compiler used by the static converter below.
+symbol legends. It writes `argmax` and `argmin` titles without the escapes of a
+field name, and makes a facet panel with its own category axis as high (or wide)
+as the categories on that axis need. The exact source and distribution commits
+above identify the matching compiler used by the static converter below.
 
 Bytes are stored pristine, including trailing `sourceMappingURL` comments
 (a missing `.map` fails silently in devtools; no runtime effect).
@@ -57,7 +59,7 @@ Update recipe (bump the trio):
 Its source commit is `233307bc0b8474cf1e34d24abc3ad8f5910af387`, based on
 upstream `aceea6d5d46b9aeacf3ee824ae2d53a6fd9f9e56` (2.0.0-rc7).
 The embedded compiler is built from the same Vega-Lite source commit
-`96cacea8f2937d40b018c5b8b570fe5458f90764` as the browser bundle above.
+`a01ac3d4e12480d7bf79f9cb928b276e81f16de1` as the browser bundle above.
 The fork's `vl-convert-vendor/LEGEND-PATCH.md` records the build procedure.
 
 The [native build run](https://github.com/nsiccha/vl-convert/actions/runs/50563997131)

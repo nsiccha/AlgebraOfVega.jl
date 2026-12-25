@@ -1,0 +1,34 @@
+// usage: node facet_panel_size.js <vendor directory> <specs.json>
+// Compiles and draws each spec with the shipped Vega versions and prints, per
+// spec, the height of every panel from top to bottom, and any error or warning.
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const ctx = vm.createContext({console, structuredClone, setTimeout, clearTimeout});
+for (const name of ['vega.min.js', 'vega-lite.min.js']) {
+    vm.runInContext(fs.readFileSync(path.join(process.argv[2], name), 'utf8'), ctx);
+}
+
+(async () => {
+    const results = {};
+    for (const [key, spec] of Object.entries(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')))) {
+        const errors = [], heights = [], logger = {};
+        for (const level of ['level', 'info', 'debug']) logger[level] = () => logger;
+        for (const level of ['error', 'warn']) logger[level] = (...text) => { errors.push(text.map(String).join(' ')); return logger; };
+        try {
+            const vg = ctx.vegaLite.compile(spec, {logger}).spec;
+            const view = new ctx.vega.View(ctx.vega.parse(vg), {renderer: 'none', logger});
+            await view.runAsync();
+            (function walk(item) {
+                (item.items || []).forEach(mark => (mark.items || []).forEach(it => {
+                    if (mark.marktype !== 'group') return;
+                    if (/(^|_)cell$/.test(mark.name || '')) heights.push(it.height);
+                    walk(it);
+                }));
+            })(view.scenegraph().root.items[0]);
+            view.finalize();
+        } catch (e) {
+            errors.push(String(e));
+        }
+        results[key] = {heights, errors};
+    }
+    console.log(JSON.stringify(results));
+})();

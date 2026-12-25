@@ -17,13 +17,13 @@ to_json(x; interactive::Bool=true, auto_remap::Union{Nothing,NamedTuple}=nothing
 # repairs. See vendor/README.md for the matching static compiler.
 VEGA_VERSION = "6.4.0"
 VEGALITE_VERSION = "6.5.0"
-VEGALITE_REVISION = "b4f801603a16b522856a0f1fd14ff521b33a37ad"
+VEGALITE_REVISION = "3d42f2072195af3d6a6c054fe22795175739395c"
 VEGA_EMBED_VERSION = "7.4.0"
 
 # Subresource-integrity (sha384) hashes of the exact-pinned jsDelivr builds,
 # byte-identical to `vendor/`. Recompute on every trio bump (vendor/README.md).
 VEGA_SRI = "sha384-VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43"
-VEGALITE_SRI = "sha384-SiIoUGJN7YwbYq6HU15TxfxaBnrE3mP6CDbdCQC2GUiffuGxgtcNOP+gTUT3brPL"
+VEGALITE_SRI = "sha384-WCR2Pog8oC+G/7WhFuTHqvVOEkxFjo7gGTLOe/LmFbYY7dHQI/hjGpdjtnOKWyk2"
 VEGA_EMBED_SRI = "sha384-hiU6oY6F3PF7YveRvOwKIAv7+mSYoOwrAFmJrfrlAyNOwvhqFts9SMptMsznvGz8"
 
 const _VEGA_VENDOR_FILES = ("vega.min.js", "vega-lite.min.js", "vega-embed.min.js")
