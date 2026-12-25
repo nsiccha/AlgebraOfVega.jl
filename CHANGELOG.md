@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.220
+
+- **An axis title no longer runs through a long label.** Labels are drawn whole, but Vega puts an
+  axis title at most 200 px from its axis, so beside a longer category label the title was drawn
+  across the text, in `vdraw` and `vsave`, on every side of the plot. The title now stands beyond
+  the longest label, and such a figure is wider, or higher, by about the title's height. Figures
+  whose labels end within 200 px are unchanged. An authored `maxExtent` is kept, for example
+  `config(config=(; axis=(; maxExtent=200)))` (snag `axis-title-over-441df974`).
+
 ## 0.2.219
 
 - **Long row headings no longer run into each other.** In the browser (`vdraw`), the turned heading
