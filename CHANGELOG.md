@@ -15,7 +15,7 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
-## 0.2.220
+## 0.2.221
 
 - **Facet panels with their own categories have the size those categories need.** With
   `config(facet=(; linkyaxes=:none))`, a reference line such as `visual(VLines)` made every panel one
@@ -30,6 +30,15 @@ failing at run time with a `MethodError`.
   older build draws the wrong sizes, and fails for such a facet with a layer that has no y.
 - The default title of an `argmax` or `argmin` encoding shows the column's name without the
   backslashes that escape it.
+
+## 0.2.220
+
+- **An axis title no longer runs through a long label.** Labels are drawn whole, but Vega puts an
+  axis title at most 200 px from its axis, so beside a longer category label the title was drawn
+  across the text, in `vdraw` and `vsave`, on every side of the plot. The title now stands beyond
+  the longest label, and such a figure is wider, or higher, by about the title's height. Figures
+  whose labels end within 200 px are unchanged. An authored `maxExtent` is kept, for example
+  `config(config=(; axis=(; maxExtent=200)))` (snag `axis-title-over-441df974`).
 
 ## 0.2.219
 
