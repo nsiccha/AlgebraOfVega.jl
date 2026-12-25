@@ -3195,8 +3195,15 @@ window.AoV = window.AoV || {
     // Update the actual link, including for copy and open-in-new-tab. Match
     // the resolved local page, retaining the author's relative path, other
     // query fields and fragment. Disposal removes this plot's keys only.
+    // A link to a place in the open page (#x, or A.html#x on A.html) keeps the
+    // address the page has: with any other query, a click would load it again.
     _writeSharedLinks: function(share, values) {
         var self = this, pages = new Set();
+        function ownQuery(search) {
+            return new URLSearchParams(Array.from(new URLSearchParams(search)).filter(function(field) {
+                return !field[0].startsWith('aov.');
+            })).toString();
+        }
         share.links.forEach(function(path) {
             var page = new URL(path, document.baseURI);
             if (page.protocol === location.protocol && page.host === location.host &&
@@ -3205,14 +3212,18 @@ window.AoV = window.AoV || {
         if (!pages.size) return;
         document.querySelectorAll('a[href]:not([download])').forEach(function(a) {
             if (a.protocol !== location.protocol || a.host !== location.host || !pages.has(a.pathname)) return;
-            var url = new URL(a.href);
-            share.names.forEach(function(name) {
+            var url = new URL(a.href), href = a.getAttribute('href'), at = href.indexOf('#');
+            // url.hash is empty for "#", the link to the top of the page.
+            var fragment = at < 0 ? '' : href.slice(at);
+            if (fragment && a.pathname === location.pathname && ownQuery(url.search) === ownQuery(location.search)) {
+                if (url.search === location.search) return;
+                url.search = location.search;
+            } else share.names.forEach(function(name) {
                 var key = self._sharedKey(share, name);
                 if (values) url.searchParams.set(key, JSON.stringify(values[name]));
                 else url.searchParams.delete(key);
             });
-            var path = a.getAttribute('href').split(/[?#]/)[0];
-            a.setAttribute('href', path + url.search + url.hash);
+            a.setAttribute('href', href.split(/[?#]/)[0] + url.search + fragment);
         });
     },
     _shareBoundInputs: function(id, cur) {
@@ -9504,7 +9515,7 @@ window.AoV = window.AoV || {
             // is drawn as a layer of its own, the mark itself first.
             var base = prefix + (layered ? 'layer_' + i + '_' : '');
             var name = base + (this._readoutOverlaid(markDef, enc, config) ? 'layer_0_marks' : 'marks');
-            plan.units[name] = {mark: mark, x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
+            plan.units[name] = {mark: mark, step: markDef.interpolate === 'step-after', x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
                 title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle ||
                     (yCount ? 'Count of Records' : this._fieldName(y.field)),
                 tip: tipTitle, label: typeof u._aov_label === 'string' ? u._aov_label : this._readoutDatumName(color ? {} : enc),
@@ -10147,7 +10158,9 @@ window.AoV = window.AoV || {
                 // A line's value is its median; one point of a layer is a
                 // value, a cloud of them (single runs) is not read out.
                 if (u.y2) return;
-                if (this._READOUT_PATHS[u.mark]) s.median = +cs[0].datum[u.y];
+                // Where a `step-after` line jumps, its value is the one it
+                // goes on with: an ECDF rises from 0 at its first x.
+                if (this._READOUT_PATHS[u.mark]) s.median = +cs[u.step ? cs.length - 1 : 0].datum[u.y];
                 else if (cs.length === 1) s.single.push(+cs[0].datum[u.y]);
             }, this);
             if (s.median === null && s.single.length) s.median = s.single[0];
@@ -12555,6 +12568,7 @@ window.AoV = window.AoV || {
 
     // The counts AoV's own transforms write for the marks they compute: an
     // ECDF's (`ecdf_to_vl`) and a faceted histogram's (`histogram_to_vl`).
+    // `__ecdf_unique__` is only in specs stored by an earlier version.
     _MARK_COUNTS: ['__cumulative_count__', '__total_count__', '__ecdf_unique__', '__count__'],
 
     // The spec `remapEncoding` embeds: the stored original with `mapping`
