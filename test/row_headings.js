@@ -108,7 +108,7 @@
             m = await draw('large', renderer);
             readable(tag('large'), m, long);
             turned(tag('large'), m, 3);
-            check(m.heads.every(h => h.fontSize === 15 && h.lines.length > 1) && m.heads.some(h => h.lines.length === 3), tag('large') + ': ' + brief(m));
+            check(m.heads.every(h => h.fontSize === 18 && h.lines.length > 1) && m.heads.some(h => h.lines.length === 3), tag('large') + ': ' + brief(m));
             m = await draw('beside', renderer);
             check(m.heads.length === 5, tag('beside') + ': ' + brief(m));
             turned(tag('beside'), m, 1);

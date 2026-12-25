@@ -30,7 +30,6 @@ using TestItemRunner
         "two" => figure(long; categories=2),
         "right" => figure(long) * header(labelOrient="right"),
         "fixed" => figure(long) * config(width=120, height=140),
-        "free" => figure(long; categories=8) * config(facet=(; linkyaxes=:none)),
         "columns" => figure(long) * config(height=140, scales=scales(X=(; scale=identity), Y=(; scale=Dict(seasons[1] => identity)))),
         "large" => figure(long) * config(height=140, font_scale=1.5),
         "letters" => figure(letters),
@@ -41,6 +40,10 @@ using TestItemRunner
         "limit" => figure(long) * config(height=60) * header(labelLimit=60),
         "stack" => stack * config(height=120),
         "stacklow" => stack * config(height=40)])
+    # Panels sized by their own categories. Without the hover selection: with it,
+    # Vega-Lite cannot draw such a facet ("datum is not defined").
+    specs["free"] = AlgebraOfVega._embed_spec(to_vegalite(
+        figure(long; categories=8) * config(facet=(; linkyaxes=:none)); interactive=false))
     # Two charts side by side whose rows do not line up: the headings of one
     # are no neighbours of the other's.
     chart(names, height) = Dict{String,Any}("height" => height, "width" => 200, "mark" => "point",
