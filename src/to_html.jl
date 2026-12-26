@@ -9,9 +9,7 @@ described by [`vega_head`](@ref).
 """
 function to_html(spec; id=nothing, width=nothing, height=nothing,
         source::Symbol=:cdn, base::AbstractString="/vendor")
-    vl = _as_vl_dict(spec)
-    !isnothing(width) && (vl["width"] = width)
-    !isnothing(height) && (vl["height"] = height)
+    vl = _report_size!(_as_vl_dict(spec), width, height)
     id = _sanitize_id(something(id, "vega-" * string(abs(hash(_vl_json(vl))), base=16)))
     # A layer without a facet field (a reference `VLines` with no panel column)
     # is drawn in every panel, as `to_node` draws it; this bare page has no

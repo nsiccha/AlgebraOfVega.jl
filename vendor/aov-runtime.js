@@ -13353,7 +13353,9 @@ window.AoV = window.AoV || {
             }
             if (!scale) return;
             ['x', 'y'].forEach(function(ax) {
-                if (scale[ax] === 'independent') delete scale[ax];
+                if (scale[ax] !== 'independent') return;
+                delete scale[ax];
+                if (scale[ax + 'Offset'] === 'independent') delete scale[ax + 'Offset'];
             });
             if (!Object.keys(scale).length) delete spec.resolve.scale;
             if (!Object.keys(spec.resolve).length) delete spec.resolve;

@@ -171,6 +171,15 @@ end
         @test texts(plain) == texts(first_drawn)
         @test n(other, "Group") == n(other, "a") == 1
 
+        # A dodge shares its category axis's fate when a remap adds or
+        # removes the facet. It must never split the interval's layers.
+        intervals = data(rows) * mapping(:y; y=:r, color=:g) * pointinterval() *
+            config(height=120, facet=(; linkyaxes=:none))
+        faceted, = draw(to_vegalite(intervals), pick(color="g", column="r"))
+        flat, = draw(to_vegalite(intervals * mapping(col=:p)), pick(color="g"))
+        @test faceted["scales"] == Dict("y"=>"independent", "yOffset"=>"independent")
+        @test isempty(flat["scales"])
+
         # Every combination on a channel has one name, so another combination
         # does not take the authored one's header.
         both = (; dims=["g" => "Group", "r" => "Run", "k" => "Kind"], fixed=Dict(:column => "p"), pinned=:detail, row=["r", "g"], color=String[])

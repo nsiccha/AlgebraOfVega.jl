@@ -152,7 +152,7 @@ function _vsave_aspect(vl::AbstractDict)
         haskey(node, "width") || (node["width"] = round(Int, w))
         node["height"] = round(Int, w / r)
     end
-    out
+    _resolve_facet_offsets!(out)
 end
 
 # The ratio of the x domain's span to the y domain's, when every positional

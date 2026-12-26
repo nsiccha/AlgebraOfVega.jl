@@ -46,7 +46,8 @@ for (const name of ['vega.min.js', 'vega-lite.min.js', 'aov-runtime.js'])
             (i.items || []).forEach(walk);
         })(view.scenegraph().root);
         view.finalize();
-        out.push({facet: s.facet || null, columns: s.columns === undefined ? null : s.columns, tooltips, headers, axisTitles, legend, marks, lines, paths, bands, warnings});
+        out.push({facet: s.facet || null, columns: s.columns === undefined ? null : s.columns,
+            scales: s.resolve?.scale || {}, tooltips, headers, axisTitles, legend, marks, lines, paths, bands, warnings});
     }
     process.stdout.write(JSON.stringify(out));
 })().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });

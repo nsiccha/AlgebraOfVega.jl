@@ -3756,6 +3756,34 @@ _apply_facet_sugar!(args...) = nothing
 _apply_facet_sugar!(spec, nt::NamedTuple) =
     _merge_facet_resolve!(spec, _facet_nt_to_resolve_scale(nt))
 
+# With a fixed panel size Vega-Lite fits the dodge into one category's band.
+# Only the panel knows that band's width, so a shared offset puts every group
+# on the same line. With the default step the dependency runs the other way:
+# the *outer* step signal counts the offset groups to size the categories.
+# Moving that scale inside the panel would collapse the categories instead.
+function _resolve_facet_offsets!(spec; fit_aspect=false)
+    key = _is_faceted(spec) ? "resolve" : "_aovFacetResolve"
+    resolve = get(spec, key, nothing)
+    resolve isa AbstractDict || return spec
+    scale = get(resolve, "scale", nothing)
+    scale isa AbstractDict || return spec
+    panel = something(_as_dict(get(spec, "spec", nothing)), spec)
+    view = _spec_get(_spec_get(spec, "config"), "view")
+    for (axis, dim, default) in (("x", "width", "discreteWidth"), ("y", "height", "discreteHeight"))
+        get(scale, axis, nothing) == "independent" || continue
+        offset = axis * "Offset"
+        haskey(scale, offset) && continue
+        size = get(panel, dim, _spec_get(view, default))
+        uses_band = size isa Real || size == "container" || _spec_get(size, "for") == "position"
+        uses_band || (axis == "y" && fit_aspect) || continue
+        _has_channel(panel, offset) || continue
+        # An embed can share these dictionaries with the caller.
+        scale = merge(scale, Dict(offset => "independent"))
+        spec[key] = merge(resolve, Dict("scale" => scale))
+    end
+    spec
+end
+
 _apply_axis_sugar!(args...) = nothing
 # `limits` reach only the encodings drawn through that axis's scale, as the X/Y `scales`
 # keys do (`_apply_scales_sugar!`). Through the raw encoding merge, a `VLines` rule (no `y`)
@@ -4020,6 +4048,8 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
                 spec[sk] = val
             end
         end
+        # Both the panel size and an offset encoding can come from config.
+        _resolve_facet_offsets!(spec)
     end
     if !isnothing(select_fields)
         _browser_fits!(spec)   # they fit the rows a reader selects

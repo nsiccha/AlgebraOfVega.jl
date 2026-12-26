@@ -455,7 +455,7 @@ _report_lowering(spec::Dict, width, height) =
 function _report_size!(vl::Dict, width, height)
     isnothing(width) || (vl["width"] = width)
     isnothing(height) || (vl["height"] = height)
-    vl
+    _resolve_facet_offsets!(vl)
 end
 
 # Every figure source in a plot node, in document order.
@@ -673,6 +673,11 @@ function _embed_spec(spec; width=nothing, height=nothing, fit_width=true)
             end
         end
     end
+    # Fitting the width can turn a stepped category axis into a fixed one.
+    # With a numeric aspect the browser sets the panel height as well.
+    panel = something(inner_spec, vl)
+    aspect = _spec_get(get(vl, "_aov", nothing), "aspect")
+    _resolve_facet_offsets!(vl; fit_aspect=aspect isa Real && (fit || get(panel, "width", nothing) isa Real))
     _broadcast_cross_source_layers!(vl)
     _embed_ribbon_view_alt!(vl; width, height, fit_width)
 end
