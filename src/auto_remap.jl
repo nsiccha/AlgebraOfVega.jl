@@ -89,7 +89,7 @@ function _auto_summary_args(spec)
             value = Symbol(_field_name(layer.positional[2]))
             point_col = string(value)
             return (; kind=:precomputed_ribbon, value, point_col, bands=_summary_band_args(a),
-                    point=something(a.point, :median))
+                    point=_bands_statistic(a.point, value))
         end
         a = extract_transformation(layer, PrecomputedIntervalAnalysis)
         if !isnothing(a)
@@ -98,7 +98,7 @@ function _auto_summary_args(spec)
             value = Symbol(_field_name(layer.positional[point_idx]))
             point_col = string(value)
             return (; kind=:precomputed_ribbon, value, point_col, bands=_summary_band_args(a),
-                    point=something(a.point, :median))
+                    point=_bands_statistic(a.point, value))
         end
     end
     return nothing

@@ -54,8 +54,8 @@ checkPanels(async ({samples, check, sleep, ready, items, axisTitles, pointerAt,
             const shown = await shownCells();
             samples['median tooltip ' + p] = shown;
             const keys = shown ? keysOf(shown) : null;
-            // `bands=` with `probs=` but no `point=` names the median column (aov-use §8).
-            check(!!keys && keys.includes(QUANTITY[p] + ': q50 (95% interval)'),
+            // `bands=` with `probs=` but no `point=` names the median, not its column (aov-use §8).
+            check(!!keys && keys.includes(QUANTITY[p] + ': median (95% interval)'),
                 p + ': the median point shows ' + JSON.stringify(shown));
             check(!!keys && !keys.some(k => k.startsWith('Median')), p + ': a row still reads Median: ' + JSON.stringify(shown));
             leave('pl-tip');

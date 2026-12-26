@@ -241,6 +241,15 @@ end
         lineribbon(bands=[:lo => :hi], probs=[0.9], point=:mean))).caption == "Mean (90% credible interval)"
     @test only(plot_summary_table(data(ribbon_rows) * mapping(:x, :m) * ribbon(bands=[:lo => :hi]))).caption ==
         "Median (lo–hi credible interval)"
+    # Widths alone: the median, as in the tooltip, but a column called `mean` is a mean.
+    for (column, english, german) in ((:m, "Median", "Median"), (:mean, "Mean", "Mittelwert"))
+        local rows = NamedTuple{(:x, column, :lo, :hi)}((ribbon_rows.x, ribbon_rows.m, ribbon_rows.lo, ribbon_rows.hi))
+        local vl = to_vegalite(data(rows) * mapping(:x, column) * lineribbon(bands=[:lo => :hi], probs=[0.9]))
+        @test only(plot_summary_table(vl)).caption == "$english (90% credible interval)"
+        @test only(plot_summary_table(vl; texts=plot_texts(:de))).caption == "$german (90%-Kredibilitätsintervall)"
+        @test only(plot_summary_table(data(rows) * mapping(:x, column) * lineribbon(bands=[:lo => :hi]))).caption ==
+            "$english (lo–hi credible interval)"
+    end
     # A raw-draws summary of means says so.
     @test only(plot_summary_table(interval(pointinterval(point=:mean)))).caption == "Mean (95% credible interval)"
     @test only(plot_summary_table(interval(dotinterval(point=:mean)); texts=plot_texts(:de))).caption ==
