@@ -12,20 +12,21 @@ function render(spec, median) {
     const warnings = [], logger = {warn: x=>warnings.push(x), error: x=>{throw Error(x);}, info(){}, debug(){}};
     const compiled = ctx.vegaLite.compile(spec, {logger}).spec;
     const view = new ctx.vega.View(ctx.vega.parse(compiled), {renderer:'none', logger}).run();
-    const marks = [];
+    const marks = [], labels = new Map();
     function walk(n) {
         const type = n.mark?.marktype;
+        if (n.mark?.role === 'axis-label') labels.set(n.datum.value, n);
         if (n.mark?.role === 'mark' && ['symbol','rule'].includes(type) && n.datum?.[median] != null)
             marks.push({type, datum:n.datum, x:n.x, y:n.y, x2:n.x2, y2:n.y2});
         for (const c of n.items || []) walk(c);
     }
     walk(view.scenegraph().root);
     view.finalize();
-    return {warnings, marks};
+    return {warnings, marks, labels};
 }
 const results = [];
 for (const {spec, vertical, expected, field, median} of JSON.parse(fs.readFileSync(process.argv[3]))) {
-    const {warnings, marks} = render(spec, median);
+    const {warnings, marks, labels} = render(spec, median);
     const points = marks.filter(m=>m.type === 'symbol'), rules = marks.filter(m=>m.type === 'rule');
     const offset = vertical ? 'x' : 'y', value = vertical ? 'y' : 'x', end = `${value}2`;
     const key = d=>JSON.stringify([d.panel, d.category, d.method, d[median]]);
@@ -50,6 +51,13 @@ for (const {spec, vertical, expected, field, median} of JSON.parse(fs.readFileSy
         }
         return steps.every(x=>x > 0 && Math.abs(x-steps[0]) < 1e-8);
     });
+    // The unlinked-axis fixtures have distinct categories in every panel.
+    // Vega aligns labels to half pixels, so allow that rounding at the centre.
+    const centered = [...cells.values()].every(ps => {
+        const label = labels.get(ps[0].datum.category);
+        const middle = (ps[0][offset] + ps[ps.length - 1][offset]) / 2;
+        return ps.length === expected.length && !!label && Math.abs(middle - label[offset]) <= 0.51;
+    });
     // Ordering may move only the categorical coordinate. Compile an ascending
     // control and compare every estimate/bound coordinate and mark count.
     const control = structuredClone(spec);
@@ -59,7 +67,7 @@ for (const {spec, vertical, expected, field, median} of JSON.parse(fs.readFileSy
     });
     const baseline = render(control, median).marks;
     const values = ms=>ms.map(m=>JSON.stringify([key(m.datum), m.type, m[value], m[end]])).sort();
-    results.push({warnings, points:points.length, aligned, ordered, spaced,
+    results.push({warnings, points:points.length, aligned, ordered, spaced, centered,
         values_unchanged:JSON.stringify(values(marks)) === JSON.stringify(values(baseline))});
 }
 process.stdout.write(JSON.stringify(results));

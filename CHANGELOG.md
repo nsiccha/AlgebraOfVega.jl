@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.224
+
+- **Dodged marks stay side by side when each panel has its own category axis.**
+  With `config(facet=(; linkyaxes=:none))` and a fixed panel height, the colours
+  of a horizontal `pointinterval` could land on one line away from the label.
+  Each panel now spaces the groups around its own label. The same applies to
+  `linkxaxes=:none` with a fixed or fitted width and to explicit dodges.
+
 ## 0.2.223
 
 - **Two plots side by side: each ⬇ CSV entry saves its own table.** When a figure held two plots
