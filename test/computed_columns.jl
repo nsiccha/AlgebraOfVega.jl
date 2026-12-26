@@ -1,5 +1,22 @@
 using TestItemRunner
 
+# A table with DataAPI column labels, as on a DataFrame.
+@testmodule AoVLabelledColumns begin
+    using Tables
+    export Labelled
+    struct Labelled{T,L} <: Tables.AbstractColumns
+        columns::T
+        labels::L
+    end
+    Tables.columnnames(t::Labelled) = Tables.columnnames(getfield(t, :columns))
+    Tables.getcolumn(t::Labelled, n::Symbol) = Tables.getcolumn(getfield(t, :columns), n)
+    Tables.getcolumn(t::Labelled, i::Int) = Tables.getcolumn(getfield(t, :columns), i)
+    Tables.schema(t::Labelled) = Tables.schema(getfield(t, :columns))
+    Tables.DataAPI.colmetadatasupport(::Type{<:Labelled}) = (read=true, write=false)
+    Tables.DataAPI.colmetadatakeys(t::Labelled, n) = haskey(getfield(t, :labels), Symbol(n)) ? ("label",) : ()
+    Tables.DataAPI.colmetadata(t::Labelled, n, key::AbstractString; kw...) = getfield(t, :labels)[Symbol(n)]
+end
+
 # `mapping(:x => f)` draws `f` of each row, as AlgebraOfGraphics does. `vdraw` drew
 # the column itself, under the function's label.
 
@@ -93,7 +110,7 @@ end
     @test values(enc(mapping((:x, direct(10)) => (+), :y)), "x") == rows.x .+ 10
     # AoV's own helpers after a function, or composed with it.
     for sel in (:x => nonnumeric ∘ double, :x => double => nonnumeric)
-        s = enc(mapping(sel, :y))
+        local s = enc(mapping(sel, :y))
         @test s["encoding"]["x"]["type"] == "nominal" && values(s, "x") == 2 .* rows.x
     end
     s = enc(mapping(:x, :y; color=:g => sorter("B!", "A!") ∘ shout))
@@ -131,6 +148,26 @@ end
     @test calls[] == length(rows.x)
 end
 
+@testitem "computed columns keep their order and distinguish callable instances" setup=[AoVComputedColumns] tags=[:translation, :regression] begin
+    # Equal keys can still be different callables. Only the same one shares its output.
+    struct Shift
+        by::Int
+    end
+    (s::Shift)(v) = v + s.by
+    Base.isequal(::Shift, ::Shift) = true
+    Base.hash(::Shift, h::UInt) = hash(Shift, h)
+    function first_use(table)
+        plus, minus = Shift(1), Shift(-1)
+        fig = data(table) * mapping(:x => plus, :x => minus; color=:x => plus) * visual(Scatter)
+        cols = AlgebraOfVega.extract_data(AlgebraOfVega._resolve_column_selectors(fig))
+        @test Tables.columnnames(cols) == [:x, :x_computed, :x_computed_3, :x_computed_2, :x_computed_4]
+        @test Tables.getcolumn(cols, 4) == table.x .+ 1
+        @test Tables.getcolumn(cols, :x_computed_4) == table.x .- 1
+        @test Tables.getcolumn(cols, 2) === table.x_computed
+    end
+    first_use((; x=[1, 2], x_computed=[9, 8], x_computed_3=[7, 6]))
+end
+
 @testitem "a function in a mapping that cannot run is refused" setup=[AoVComputedColumns] tags=[:translation, :regression] begin
     message(f) = try f(); "" catch e; e isa ArgumentError ? e.msg : rethrow() end
     fig(d) = d * mapping(:x => double, :y) * visual(Scatter)
@@ -150,7 +187,7 @@ end
     @test occursin("right after its column", message(() -> to_vegalite(data(rows) * mapping(:x => nonnumeric => double, :y) * visual(Scatter))))
 end
 
-@testitem "vdraw and sdraw draw the same values for a mapped function" setup=[AoVComputedColumns] tags=[:static, :translation, :regression] begin
+@testitem "vdraw and sdraw draw the same values for a mapped function" setup=[AoVComputedColumns, AoVLabelledColumns] tags=[:static, :translation, :regression] begin
     import AlgebraOfGraphics, Makie
     function drawn(spec, P)
         fig = Makie.Figure()
@@ -181,18 +218,9 @@ end
     v = to_vegalite(data(rows) * words)
     @test sort(shown) == sort(shout.(rows.g)) == sort([r[v["encoding"]["text"]["field"]] for r in v["data"]["values"]])
     # The title `sdraw` gives a column from its table's metadata stays.
-    # A DataFrame's `colmetadata!(df, :x, "label", "Dose (mg)")`, without the package.
-    struct Labelled <: Tables.AbstractColumns end
-    Tables.columnnames(::Labelled) = keys(rows)
-    Tables.getcolumn(::Labelled, n::Symbol) = rows[n]
-    Tables.getcolumn(::Labelled, i::Int) = rows[i]
-    Tables.schema(::Labelled) = Tables.schema(rows)
-    Tables.DataAPI.colmetadatasupport(::Type{Labelled}) = (read=true, write=false)
-    Tables.DataAPI.colmetadatakeys(::Labelled, n) = Symbol(n) === :x ? ("label",) : ()
-    Tables.DataAPI.colmetadata(::Labelled, n, key::AbstractString; kw...) = "Dose (mg)"
-    frame = Labelled()
+    frame = Labelled(rows, (; x="Dose (mg)"))
     for sel in (:x, :x => double)
-        fig = Makie.Figure()
+        local fig = Makie.Figure()
         sdraw!(fig[1, 1], data(frame) * mapping(sel, :y) * visual(Scatter))
         @test only(c for c in fig.content if c isa Makie.Axis).xlabel[] == "Dose (mg)"
     end

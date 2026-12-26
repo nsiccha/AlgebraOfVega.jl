@@ -74,26 +74,15 @@ end
     end
 end
 
-@testitem "facet cell size: the panels of an exported file have it too" setup=[AoVFacetCellSizeFixtures] tags=[:static, :vsave, :facet, :regression] begin
-    # Older vl-convert builds report the same version but lack this repair, so
-    # compare the compiler commit. CI pins the converter and never skips.
-    exe = something(get(ENV, "AOV_VL_CONVERT", nothing), Sys.which("vl-convert"), "")
-    readme = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "README.md"), String)
-    compiler = match(r"source commit\s+`([0-9a-f]{40})`", readme)[1]
-    build = isempty(exe) ? "" : joinpath(dirname(realpath(exe)), "aov-build.json")
-    current = isfile(build) && JSON.parsefile(build)["compiler_source_commit"] == compiler
-    if !current && !haskey(ENV, "CI")
-        @test_skip "vl-convert with Vega-Lite source $compiler is not installed"
-    else
-        mktempdir() do dir
-            @testset "$k" for (k, fig) in figures
-                svg = read(vsave(fig, joinpath(dir, "panels.svg")), String)
-                # Each panel's frame, the only backgrounds with a width and a height
-                # before the colour bar, which is drawn last and has one too.
-                panels = first(split(svg, "role-legend"))
-                frames = eachmatch(r"class=\"background\"[^>]* d=\"M[\d.,]+h(?!0v)([\d.]+)v(?!0h)([\d.]+)h", panels)
-                @test [parse(Float64, m[k == "x" ? 1 : 2]) for m in frames] == needed[k]
-            end
+@testitem "facet cell size: the panels of an exported file have it too" setup=[AoVFacetCellSizeFixtures, AoVPinnedConverter] tags=[:static, :vsave, :facet, :regression] begin
+    with_pinned_converter() do dir
+        @testset "$k" for (k, fig) in figures
+            svg = read(vsave(fig, joinpath(dir, "panels.svg")), String)
+            # Each panel's frame, the only backgrounds with a width and a height
+            # before the colour bar, which is drawn last and has one too.
+            panels = first(split(svg, "role-legend"))
+            frames = eachmatch(r"class=\"background\"[^>]* d=\"M[\d.,]+h(?!0v)([\d.]+)v(?!0h)([\d.]+)h", panels)
+            @test [parse(Float64, m[k == "x" ? 1 : 2]) for m in frames] == needed[k]
         end
     end
 end

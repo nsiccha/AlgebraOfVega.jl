@@ -23,7 +23,6 @@ using TestItemRunner
 # `embedded-hand-wr-eae60371`).
 @testitem "config(readout=…) and temporal link keys lower to _aov metadata" tags=[:interactivity] begin
     using AlgebraOfVega, Dates
-    import AlgebraOfGraphics
     rows = (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0])
     lines = data(rows) * mapping(:x, :y) * visual(Lines)
     @test !haskey(get(to_vegalite(lines), "_aov", Dict()), "readout")      # the runtime decides
@@ -45,8 +44,7 @@ end
 
 @testitem "readout box, rule and link group in the browser" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, Dates, JSON
-    import AlgebraOfGraphics
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
     size = config(width=360, height=180)
     t = DateTime(2026, 3, 15) .+ Hour.(0:3)
     bands = (; t=vcat(t, t), scenario=repeat(["A", "B"], inner=4),
@@ -244,7 +242,7 @@ end
                 vdraw(hist_sparse; id="ro-hist-sparse"),
                 vdraw(hist_same_color; id="ro-hist-same-color")]
             head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "readout.js"), String)
+            driver = plot_driver("readout.js")
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
             output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu

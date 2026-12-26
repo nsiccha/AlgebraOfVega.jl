@@ -3,45 +3,9 @@ async function checkPanels(run) {
     const failures = [], samples = {};
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    async function ready(id, previous) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && view !== previous && !AoV._inFlight[id]) return view;
-            await sleep(10);
-        }
-        throw new Error(id + ': embed did not complete');
-    }
-    // Scenegraph items matching `pred`, at a line or area point's own x and y,
-    // else their centre, in view coordinates.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds, path = ['line', 'area', 'trail'].includes(item.mark.marktype);
-                out.push({item, x: dx + (path ? item.x : (b.x1 + b.x2) / 2), y: dy + (path ? item.y : (b.y1 + b.y2) / 2)});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
+    const {sleep, ready, items, surface, pointerAt: move, leave, box} = plotBrowser();
+    const pointerAt = (id, at) => move(id, at.x, at.y);
     const axisTitles = view => items(view, it => it.mark.role === 'axis-title').map(t => t.item.text).filter(Boolean);
-    const surface = id => document.querySelector('#' + id + ' canvas, #' + id + ' svg');
-    function pointerAt(id, at) {
-        const view = AoV.views[id], rect = surface(id).getBoundingClientRect();
-        const origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
-            clientX: rect.left + origin[0] + pad.left + at.x, clientY: rect.top + origin[1] + pad.top + at.y};
-        surface(id).dispatchEvent(new PointerEvent('pointermove', opts));
-        surface(id).dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    function leave(id) {
-        surface(id).dispatchEvent(new PointerEvent('pointerout', {bubbles: true, pointerId: 1, pointerType: 'mouse'}));
-        surface(id).dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
-        document.getElementById(id).dispatchEvent(new PointerEvent('pointerleave', {pointerId: 1, pointerType: 'mouse'}));
-    }
     async function shownCells() {
         for (let i = 0; i < 50; i++) {
             const el = document.getElementById('vg-tooltip-element');
@@ -50,10 +14,6 @@ async function checkPanels(run) {
             await sleep(10);
         }
         return null;
-    }
-    function box(id) {
-        const b = document.querySelector('#' + id + ' .aov-readout');
-        return b && b.style.display !== 'none' ? b.innerText.split('\n').map(s => s.trim()).filter(Boolean) : null;
     }
     // The y scale type of each panel, in display order.
     function yTypes(view) {
@@ -68,9 +28,39 @@ async function checkPanels(run) {
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+    // The row and wrap fixtures draw the same scales and interval tooltips.
+    // They differ in layout, readout scope and when resizing has settled.
+    function checkAxes(id, view, expected) {
+        const types = yTypes(view);
+        samples[id + ' y types'] = types;
+        check(same(types, expected), id + ': y scale types ' + JSON.stringify(types));
+        let x = null;
+        try { x = view.scale('x'); } catch (e) { /* none */ }
+        check(!!x && x.type === 'log', id + ': no shared log x scale');
+        const titles = axisTitles(view);
+        samples[id + ' axis titles'] = titles;
+        check(window.AOV_PANELS.every(p => titles.includes(p)), id + ': axis titles ' + JSON.stringify(titles));
+        check(!titles.includes('Exposure'), id + ': an axis still reads the mapping title');
+        return titles;
+    }
+    async function checkMedians(id, view) {
+        for (const p of window.AOV_PANELS) {
+            const pt = items(view, it => it.mark.role === 'mark' && it.mark.marktype === 'symbol' &&
+                it.datum && it.datum.panel === p && +it.datum.dose === 80 && it.datum.__aov_estimate !== undefined)[0];
+            check(!!pt, 'intervals drawing: no median point at 80 mg in ' + p);
+            if (!pt) continue;
+            pointerAt(id, pt);
+            const shown = await shownCells();
+            samples['tooltip ' + p] = shown;
+            check(!!shown && shown.some(c => c === p + ': median (95% interval)'), p + ': tooltip ' + JSON.stringify(shown));
+            leave(id);
+            await sleep(30);
+        }
+    }
+
     try {
         await run({samples, check, sleep, ready, items, axisTitles, surface, pointerAt,
-            leave, shownCells, box, yTypes, same});
+            leave, shownCells, box, yTypes, same, checkAxes, checkMedians});
         if (window.AOV_LOG) {
             samples.errors = window.AOV_ERRORS.slice();
             check(!samples.errors.length, 'console errors or warnings: ' + JSON.stringify(samples.errors));

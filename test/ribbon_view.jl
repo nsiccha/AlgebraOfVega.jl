@@ -19,7 +19,6 @@ are thin (stays a ribbon).
 """
 @testsnippet AoVRibbonViewFixtures begin
     using AlgebraOfVega
-    import AlgebraOfGraphics
     AoV = AlgebraOfVega
     DOSES = [5, 10, 20, 40, 80, 160, 320]
     BANDS = [:q025 => :q975, :q10 => :q90, :q25 => :q75]
@@ -44,6 +43,11 @@ are thin (stays a ribbon).
         lineribbon(; bands=BANDS, kw...)
     view_meta(vl) = get(get(vl, "_aov", Dict()), "ribbonView", nothing)
     other(vl) = view_meta(vl)["alt"]
+    # Bypass the alternate drawing, but run every ordinary finishing pass.
+    function plain_ribbon(spec)
+        v = AoV._resolved_figure(spec isa AoV.VegaSpec ? spec : AoV.vlspec(spec))
+        AoV._finish_vegalite!(AoV._lower_vegaspec(v), v)
+    end
     function x_encodings(vl)
         out = Dict{String,Any}[]
         AoV._each_encoded(vl) do d, _
@@ -131,9 +135,7 @@ end
 
 @testitem "only a ribbon over a few numeric x values gets a point-interval view" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon] begin
     using Dates
-    # The plain lowering plus the last passes every figure gets.
-    plain(spec) = AoV._apply_tooltip_titles!(AoV._record_summary!(AoV._apply_interval_switch!(AoV._apply_legend_swatches!(AoV._apply_legend_frame_default!(AoV._apply_no_zero_default!(AoV._lower_vegaspec(AoV.vlspec(spec)))))), spec))
-    unoffered(spec) = (vl = to_vegalite(spec); isnothing(view_meta(vl)) && vl == plain(spec))
+    unoffered(spec) = (vl = to_vegalite(spec); isnothing(view_meta(vl)) && vl == plain_ribbon(spec))
     # Without colour groups too (the next item).
     @test !isnothing(view_meta(to_vegalite(data(overlapping(; groups=("A",))) * mapping(:dose, :med) *
         lineribbon(bands=BANDS))))
@@ -263,8 +265,7 @@ one colour, and it starts as ribbons: one group has no bands to overlap.
     @test single["pairs"] === false && single["start"] == "ribbons"
     @test !haskey(view_meta(to_vegalite(ribbon_fig(overlapping()))), "pairs")
     # The ribbon drawing is the figure's plain lowering, as before.
-    @test AoV._without_ribbon_view(vl) == AoV._apply_tooltip_titles!(AoV._record_summary!(AoV._apply_interval_switch!(
-        AoV._apply_legend_swatches!(AoV._apply_finish_defaults!(AoV._lower_vegaspec(fig * logx)))), fig * logx))
+    @test AoV._without_ribbon_view(vl) == plain_ribbon(fig * logx)
 end
 
 @testitem "on a log x the intervals keep true positions, dodged around each dose" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon] begin

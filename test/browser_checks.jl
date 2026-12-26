@@ -31,6 +31,9 @@ function browser_checks(body, driver, result_id; min_checks, query="",
     end
 end
 
+# Load the shared scenegraph and pointer helpers before their driver.
+plot_driver(file) = join((read(joinpath(@__DIR__, name), String) for name in ("plot_browser.js", file)), "\n")
+
 # Add the panel interaction helpers to the page. The scale tests also listen
 # for console warnings during the initial embed, before the driver starts.
 function panel_checks(body, driver, panels; min_checks, log_panels=nothing, height=1400)
@@ -42,7 +45,7 @@ function panel_checks(body, driver, panels; min_checks, log_panels=nothing, heig
             "console[k] = function () { window.AOV_ERRORS.push(k + ': ' + [...arguments].map(String).join(' ')); " *
             "return o.apply(console, arguments); }; });</script>"
     end
-    helpers = read(joinpath(@__DIR__, "panel_browser.js"), String)
+    helpers = plot_driver("panel_browser.js")
     browser_checks(body * "<script>" * setup * helpers * "</script>", joinpath(@__DIR__, driver),
         "aov-panel-results"; min_checks, before_head=capture, window_size="1400,$height", budget=30000)
 end

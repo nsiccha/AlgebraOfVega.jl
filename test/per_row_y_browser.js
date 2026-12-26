@@ -7,23 +7,14 @@
 // field reaches every panel, and the channel picker remaps colour in every
 // panel. No console error or warning is logged.
 checkPanels(async ({samples, check, sleep, ready, items, axisTitles, surface,
-    pointerAt, leave, shownCells, box, yTypes, same}) => {
+    pointerAt, leave, box, yTypes, same, checkAxes, checkMedians}) => {
     const PANELS = window.AOV_PANELS, LOG = window.AOV_LOG;
     const expected = PANELS.map(p => LOG.includes(p) ? 'log' : 'linear');
 
     // Both embeds of the exposure figure: captioned, and a bare `vdraw`.
     for (const id of ['pr-caption', 'pr-bare']) {
         const view = await ready(id);
-        const types = yTypes(view);
-        samples[id + ' y types'] = types;
-        check(same(types, expected), id + ': y scale types ' + JSON.stringify(types));
-        let x = null;
-        try { x = view.scale('x'); } catch (e) { /* none */ }
-        check(!!x && x.type === 'log', id + ': no shared log x scale');
-        const titles = axisTitles(view);
-        samples[id + ' axis titles'] = titles;
-        check(PANELS.every(p => titles.includes(p)), id + ': axis titles ' + JSON.stringify(titles));
-        check(!titles.includes('Exposure'), id + ': an axis still reads the mapping title');
+        const titles = checkAxes(id, view, expected);
         check(titles.filter(t => t === 'Dose (mg)').length === 1, id + ': x title drawn ' +
             titles.filter(t => t === 'Dose (mg)').length + ' times');
         const el = document.getElementById(id), drawing = surface(id);
@@ -67,18 +58,7 @@ checkPanels(async ({samples, check, sleep, ready, items, axisTitles, surface,
     check(same(itypes, expected), 'intervals drawing: y types ' + JSON.stringify(itypes));
     const ititles = axisTitles(view);
     check(PANELS.every(p => ititles.includes(p)), 'intervals drawing: axis titles ' + JSON.stringify(ititles));
-    for (const p of PANELS) {
-        const pt = items(view, it => it.mark.role === 'mark' && it.mark.marktype === 'symbol' &&
-            it.datum && it.datum.panel === p && +it.datum.dose === 80 && it.datum.__aov_estimate !== undefined)[0];
-        check(!!pt, 'intervals drawing: no median point at 80 mg in ' + p);
-        if (!pt) continue;
-        pointerAt(id, pt);
-        const shown = await shownCells();
-        samples['tooltip ' + p] = shown;
-        check(!!shown && shown.some(c => c === p + ': median (95% interval)'), p + ': tooltip ' + JSON.stringify(shown));
-        leave(id);
-        await sleep(30);
-    }
+    await checkMedians(id, view);
     AoV.setRibbonView(id, 'ribbons');
     view = await ready(id, view);
     check(same(yTypes(view), expected), 'back to ribbons: y types ' + JSON.stringify(yTypes(view)));

@@ -8,7 +8,7 @@ using TestItemRunner
 # (aov-use §11f), and the tables the figure shows itself took no part.
 @testitem "a figure's own data tables are hover-linked to its marks" setup=[AoVChrome] tags=[:regression, :browser, :interactivity, :caption] begin
     using AlgebraOfVega, HTMXObjects, JSON
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
     size = config(width=240, height=140)
 
     # The tables are built in the browser: the page's bytes carry no keys.
@@ -71,7 +71,7 @@ using TestItemRunner
                 html(HTMXObjects.sortable_table_js())
             page = to_html(cards; title="Show data link", source=:inline,
                 head_extra="<link rel=\"stylesheet\" href=\"pico.min.css\">" * head)
-            driver = read(joinpath(@__DIR__, "show_data_link.js"), String)
+            driver = plot_driver("show_data_link.js")
             cut = first(findlast("</body>", page))
             write(joinpath(dir, "page.html"), page[1:prevind(page, cut)] * "<script>" * driver * "</script>" * page[cut:end])
             output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
