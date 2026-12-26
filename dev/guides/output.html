@@ -9,19 +9,19 @@
     
     <link rel="preload stylesheet" href="/AlgebraOfVega.jl/dev/assets/style.C1okxQLb.css" as="style">
     <link rel="preload stylesheet" href="/AlgebraOfVega.jl/dev/assets/vp-icons.139f4833.css" as="style">
-    <script type="module" src="/AlgebraOfVega.jl/dev/assets/chunks/metadata.6b45610c.js"></script>
-    <script type="module" src="/AlgebraOfVega.jl/dev/assets/app.Dv4sJyvw.js"></script>
+    <script type="module" src="/AlgebraOfVega.jl/dev/assets/chunks/metadata.7829745e.js"></script>
+    <script type="module" src="/AlgebraOfVega.jl/dev/assets/app.B0yc3pvd.js"></script>
     <link rel="preload" href="/AlgebraOfVega.jl/dev/assets/inter-roman-latin.BGqfVNJZ.woff2" as="font" type="font/woff2" crossorigin="">
     <link rel="modulepreload" href="/AlgebraOfVega.jl/dev/assets/chunks/framework.CQLwRySX.js">
-    <link rel="modulepreload" href="/AlgebraOfVega.jl/dev/assets/chunks/theme.yvWCS8g8.js">
-    <link rel="modulepreload" href="/AlgebraOfVega.jl/dev/assets/guides_output.md.BRVCiBjR.lean.js">
+    <link rel="modulepreload" href="/AlgebraOfVega.jl/dev/assets/chunks/theme.BO7HKR6e.js">
+    <link rel="modulepreload" href="/AlgebraOfVega.jl/dev/assets/guides_output.md.uXQvMXH3.lean.js">
     <script src="/AlgebraOfVega.jl/versions.js"></script>
     <script src="/AlgebraOfVega.jl/dev/siteinfo.js"></script>
     <script src="/AlgebraOfVega.jl/dev/aov/vega.min-8f6a3587cf8d4f42.js" data-aov-vendor="vega.min.js"></script>
     <script src="/AlgebraOfVega.jl/dev/aov/vega-lite.min-f9d7040d2a13858b.js" data-aov-vendor="vega-lite.min.js"></script>
     <script src="/AlgebraOfVega.jl/dev/aov/vega-embed.min-ce2af3455101e8c8.js" data-aov-vendor="vega-embed.min.js"></script>
     <link rel="stylesheet" href="/AlgebraOfVega.jl/dev/aov/aov-3c63d76649e31521.css" data-aov-vendor="aov.css">
-    <script src="/AlgebraOfVega.jl/dev/aov/aov-runtime-acd576bb0a87c6dd.js" data-aov-vendor="aov-runtime.js"></script>
+    <script src="/AlgebraOfVega.jl/dev/aov/aov-runtime-b50fa7662421c6b4.js" data-aov-vendor="aov-runtime.js"></script>
     <meta name="robots" content="noindex, nofollow">
     <script id="check-dark-mode">(()=>{let e=localStorage.getItem(`vitepress-theme-appearance`)||`auto`,t=window.matchMedia(`(prefers-color-scheme: dark)`).matches;(!e||e===`auto`?t:e===`dark`)&&document.documentElement.classList.add(`dark`)})();</script>
     <script id="check-mac-os">document.documentElement.classList.toggle(`mac`,/Mac|iPhone|iPod|iPad/i.test(navigator.platform));</script>
@@ -66,7 +66,7 @@
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    [&#39;script&#39;, { src: &quot;https://cdn.jsdelivr.net/gh/nsiccha/vega-lite@3d42f2072195af3d6a6c054fe22795175739395c/build/vega-lite.min.js&quot;, integrity: &quot;sha384-WCR2Pog8oC+G/7WhFuTHqvVOEkxFjo7gGTLOe/LmFbYY7dHQI/hjGpdjtnOKWyk2&quot;, crossorigin: &#39;anonymous&#39; }],</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    [&#39;script&#39;, { src: &quot;https://cdn.jsdelivr.net/npm/vega-embed@7.4.0&quot;, integrity: &quot;sha384-hiU6oY6F3PF7YveRvOwKIAv7+mSYoOwrAFmJrfrlAyNOwvhqFts9SMptMsznvGz8&quot;, crossorigin: &#39;anonymous&#39; }],</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    [&#39;link&#39;, { rel: &#39;stylesheet&#39;, href: assets + &quot;aov-3c63d76649e31521.css&quot;, &#39;data-aov-vendor&#39;: &quot;aov.css&quot; }],</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    [&#39;script&#39;, { src: assets + &quot;aov-runtime-acd576bb0a87c6dd.js&quot;, &#39;data-aov-vendor&#39;: &quot;aov-runtime.js&quot; }],</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    [&#39;script&#39;, { src: assets + &quot;aov-runtime-b50fa7662421c6b4.js&quot;, &#39;data-aov-vendor&#39;: &quot;aov-runtime.js&quot; }],</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  ]</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">}</span></span></code></pre></div><p>Add the entries in <code>config.mts</code>, with the site&#39;s base path:</p><div class="language-ts" dir="ltr"><button title="Copy code" data-copied="Copied" class="copy"></button><span class="lang">ts</span><pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e;" tabindex="0" dir="ltr"><code><span class="line"><span style="--shiki-light:#c62739;--shiki-dark:#F97583;">import</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;"> vegaHead </span><span style="--shiki-light:#c62739;--shiki-dark:#F97583;">from</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF;"> &#39;./vega-head.mts&#39;</span></span>
 <span class="line"></span>
