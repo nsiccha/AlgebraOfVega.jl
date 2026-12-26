@@ -11,34 +11,11 @@
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
     const same = (got, want, message) => check(JSON.stringify(got) === JSON.stringify(want),
         message + ': ' + JSON.stringify(got) + ', not ' + JSON.stringify(want));
-    const pause = ms => new Promise(resolve => setTimeout(resolve, ms || 10));
+    const {sleep: pause, ready, items, pointerAt, leave, box} = plotBrowser();
     const settle = async () => { for (let i = 0; i < 6; i++) await pause(15); };
-    async function ready(id) {
-        for (let i = 0; i < 500; i++) {
-            if (AoV.views && AoV.views[id] && !AoV._inFlight[id]) return AoV.views[id];
-            await pause();
-        }
-        throw new Error(id + ': embed did not complete');
-    }
     const links = [];
     document.addEventListener('htmxo:link', e => links.push(e.detail));
 
-    // Scenegraph items matching `pred`, with their position in view
-    // coordinates: a line point's own x and y (its bounds span the whole
-    // path), the centre of any other item.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds, path = ['line', 'area', 'trail'].includes(item.mark.marktype);
-                out.push({item, x: dx + (path ? item.x : (b.x1 + b.x2) / 2), y: dy + (path ? item.y : (b.y1 + b.y2) / 2)});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
     const markOf = (type, field) => item => item.mark.role === 'mark' && item.mark.marktype === type &&
         item.datum && item.datum[field] !== undefined;
     // The opacity each data mark of a kind is drawn with, by its row's `field`
@@ -51,21 +28,6 @@
         });
         Object.keys(out).forEach(k => { out[k] = Math.max(...out[k]); });
         return out;
-    }
-    function pointerAt(id, x, y) {
-        const view = AoV.views[id];
-        const canvas = document.querySelector('#' + id + ' canvas');
-        const rect = canvas.getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, clientX: rect.left + origin[0] + pad.left + x,
-            clientY: rect.top + origin[1] + pad.top + y, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        canvas.dispatchEvent(new PointerEvent('pointermove', opts));
-        canvas.dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    function leave(id) {
-        const canvas = document.querySelector('#' + id + ' canvas');
-        canvas.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, pointerId: 1, pointerType: 'mouse'}));
-        canvas.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
-        document.getElementById(id).dispatchEvent(new PointerEvent('pointerleave', {pointerId: 1, pointerType: 'mouse'}));
     }
     // A pointer onto a table row and off it, as HTMXObjects' runtime hears it.
     const enterRow = tr => tr.cells[0].dispatchEvent(new PointerEvent('pointerover',
@@ -87,11 +49,6 @@
     const lit = table => bodyRows(table).filter(r => r.hasAttribute('data-htmxo-linked'));
     // The text of a column, for the lit rows of a table.
     const litText = (table, col) => lit(table).map(r => cellText(r, col));
-    const box = id => {
-        const b = document.querySelector('#' + id + ' .aov-readout');
-        return b && b.style.display !== 'none' ? b.innerText.split('\n').map(s => s.trim()).filter(Boolean) : null;
-    };
-
     try {
         for (const id of ['sd-scatter', 'sd-linked', 'sd-summary', 'sd-lines', 'sd-pages', 'sd-count', 'sd-map']) await ready(id);
         check(typeof window.htmxoLinkApply === 'function', 'HTMXObjects\' link runtime is not on the page');

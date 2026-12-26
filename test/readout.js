@@ -7,57 +7,13 @@
     const failures = [];
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const pause = () => new Promise(resolve => setTimeout(resolve, 10));
+    const {sleep: pause, ready, items, pointerAt, leave, box} = plotBrowser({mouseOut: false});
     const settle = async () => { await pause(); await pause(); await pause(); };
-    async function ready(id, previous) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && view !== previous && !AoV._inFlight[id]) return view;
-            await pause();
-        }
-        throw new Error(id + ': embed did not complete');
-    }
     const links = [];
     document.addEventListener('htmxo:link', e => links.push(e.detail));
 
-    // Scenegraph items matching `pred`, with their position in view
-    // coordinates: a line or area point's own x and y (its bounds span the
-    // whole path), the centre of any other item.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds, path = ['line', 'area', 'trail'].includes(item.mark.marktype);
-                out.push({item, x: dx + (path ? item.x : (b.x1 + b.x2) / 2), y: dy + (path ? item.y : (b.y1 + b.y2) / 2)});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
     const mark = (type, field, value) => it => it.mark.role === 'mark' && it.mark.marktype === type &&
         it.datum && +it.datum[field] === +value;
-    // A pointer at view coordinates: through the view origin plus its padding.
-    function pointerAt(id, x, y) {
-        const view = AoV.views[id];
-        const canvas = document.querySelector('#' + id + ' canvas');
-        const rect = canvas.getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, clientX: rect.left + origin[0] + pad.left + x,
-            clientY: rect.top + origin[1] + pad.top + y, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        canvas.dispatchEvent(new PointerEvent('pointermove', opts));
-        canvas.dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    function leave(id) {
-        const canvas = document.querySelector('#' + id + ' canvas');
-        canvas.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, pointerId: 1, pointerType: 'mouse'}));
-        document.getElementById(id).dispatchEvent(new PointerEvent('pointerleave', {pointerId: 1, pointerType: 'mouse'}));
-    }
-    // The box a plot shows: its lines, or null when hidden.
-    function box(id) {
-        const b = document.querySelector('#' + id + ' .aov-readout');
-        return b && b.style.display !== 'none' ? b.innerText.split('\n').map(s => s.trim()).filter(Boolean) : null;
-    }
     function ruleLeft(id) {
         const r = document.querySelector('#' + id + ' .aov-readout-rule');
         return r && r.style.display !== 'none' ? r.getBoundingClientRect().left : null;
