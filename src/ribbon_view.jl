@@ -362,13 +362,20 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
         _is_interval_x(e, src) || return
         dodged = haskey(enc, "xOffset")
         delete!(enc, "xOffset")
-        x = Dict{String,Any}("field" => dodged ? _RIBBON_DODGE_FIELD : _vl_field(src.x_field),
-            "type" => "quantitative", "title" => title)
+        x = Dict{String,Any}("field" => dodged ? _RIBBON_DODGE_FIELD : e["field"],
+            "type" => "quantitative", "title" => dodged ? nothing : title)
         ax = _as_dict(get(e, "axis", nothing))
-        isnothing(ax) || (x["axis"] = copy(ax))
+        isnothing(ax) || (x["axis"] = Dict{String,Any}(ax))
         x["scale"] = deepcopy(xscale)
         enc["x"] = x
         dodged || return
+        # Vega-Lite describes the first field with each title. Title the axis,
+        # leave the display coordinate unnamed and carry the observed x as
+        # detail, even with no tooltip. Authored descriptions still win.
+        axis = get!(Dict{String,Any}, x, "axis")
+        get!(axis, "title", title)
+        _merge_detail!(enc, Dict{String,Any}("field" => e["field"], "type" => "nominal",
+            "title" => title == "" ? src.x_field : title))
         ts = get(d, "transform", nothing)
         d["transform"] = Any[(ts isa AbstractVector ? ts : Any[])...,
             Dict{String,Any}("calculate" => expr, "as" => _RIBBON_DODGE_FIELD)]
@@ -376,7 +383,7 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
     # The lowering zooms only along a quantitative x; the x is one now.
     _add_x_scale_binding!(alt)
     get!(Dict{String,Any}, alt, "_aov")["dodgeX"] = Dict{String,Any}(
-        "field" => src.x_field, "by" => by, "domain" => domain, "span" => span,
+        "field" => src.x_field, "title" => title, "by" => by, "domain" => domain, "span" => span,
         "scale" => string(kind), "as" => _RIBBON_DODGE_FIELD)
     true
 end

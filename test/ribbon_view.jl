@@ -85,7 +85,8 @@ end
     # Uneven doses keep their numeric distances on a linear axis.
     for x in x_encodings(over)
         @test x["type"] == "quantitative" && x["field"] == "__aov_x"
-        @test x["title"] == "Dose (mg)" && !haskey(x["scale"], "domain")
+        @test isnothing(x["title"]) && x["axis"]["title"] == "Dose (mg)"
+        @test !haskey(x["scale"], "domain")
     end
     AoV._each_encoded(over) do d, _
         @test !haskey(d["encoding"], "xOffset")
@@ -93,6 +94,45 @@ end
     @test over["_aov"]["dodgeX"]["span"] == 3.5
     # The same rows in both drawings.
     @test over["data"]["values"] == ribbons["data"]["values"]
+end
+
+@testitem "SVG describes each interval and point at its observed forecast step" tags=[:translation, :ribbon, :regression] begin
+    using AlgebraOfVega
+    horizons = [1, 2, 3, 4, 8, 12]
+    step = repeat(horizons; inner=4)
+    series = repeat(["A", "B", "C", "D"], length(horizons))
+    point = repeat(11:14, length(horizons))
+    fig = data((; step, series, point, lo=point .- 5, hi=point .+ 5)) *
+        mapping(:step => "Quarters ahead", :point; color=:series) * lineribbon(bands=[:lo => :hi])
+    # A caller's extra detail field stays first on each layer.
+    vl = to_vegalite(fig * config(encoding=(; detail=(; field="series", type="nominal"))))
+    AlgebraOfVega._each_encoded(vl) do d, _
+        @test [f["field"] for f in d["encoding"]["detail"]] == ["series", "step"]
+    end
+    if isnothing(Sys.which("vl-convert")) && !haskey(ENV, "AOV_VL_CONVERT")
+        @test_skip "vl-convert is not installed"
+    else
+        mktempdir() do dir
+            svg(plot) = read(vsave(plot, joinpath(dir, "forecast.svg")), String)
+            marks(s) = eachmatch(r"<[^>]*aria-label=\"([^\"]*)\"[^>]*aria-roledescription=\"(rule mark|point)\"[^>]*transform=\"translate\(([^,]+),", s)
+            for plot in (fig, fig * config(encoding=(; tooltip=nothing)))
+                s = svg(plot)
+                @test occursin("X-axis titled 'Quarters ahead'", s)
+                @test !occursin("__aov_x", s)
+                for role in ("rule mark", "point")
+                    drawn = [m for m in marks(s) if m[2] == role]
+                    @test length(drawn) == length(step)
+                    for h in horizons
+                        # The four marks sit apart, but all describe the same horizon.
+                        xs = [m[3] for m in drawn if "Quarters ahead: $h" in split(m[1], "; ")]
+                        @test length(unique(xs)) == length(xs) == 4
+                    end
+                end
+            end
+            custom = svg(fig * config(encoding=(; description=(; value="Forecast interval"))))
+            @test count(m -> m[1] == "Forecast interval", marks(custom)) == 2 * length(step)
+        end
+    end
 end
 
 @testitem "intervals= overrides the starting view" setup=[AoVRibbonViewFixtures] tags=[:translation, :ribbon] begin
@@ -123,6 +163,9 @@ end
     end
     vl = to_vegalite(data(draws) * mapping(:dose, :y; color=:group, group=:draw) * lineribbon())
     @test view_meta(vl)["start"] == "intervals"
+    AoV._each_encoded(vl) do d, _
+        @test d["encoding"]["detail"]["field"] == "dose"
+    end
     # The draws' 2.5/97.5% quantiles sit just inside the table's outer band.
     @test view_meta(vl)["score"] ≈ 0.5 atol=0.03
     # The interval drawing summarises the same draws: same medians and bounds.
@@ -194,7 +237,8 @@ one colour, and it starts as ribbons: one group has no bands to overlap.
     AoV._each_encoded(iv) do d, _
         enc = d["encoding"]
         x = enc["x"]
-        @test x["field"] == "__aov_x" && x["type"] == "quantitative" && x["title"] == "Dose (mg)"
+        @test x["field"] == "__aov_x" && x["type"] == "quantitative" && isnothing(x["title"])
+        @test enc["detail"]["title"] == "Dose (mg)"
         @test x["scale"] == Dict("type" => "log", "padding" => 10, "nice" => false)
         @test !haskey(enc, "xOffset") && !haskey(enc, "color")
         @test d["transform"][end] == Dict("calculate" => AoV._ribbon_dodge_expr("dose", nothing, [], 1.0, :log),
@@ -287,7 +331,8 @@ end
             if x["field"] == "__aov_x"
                 push!(dodged, d)
                 @test x["type"] == "quantitative" && x["scale"]["type"] == "log"
-                @test x["title"] == "Dose (mg)" && !haskey(d["encoding"], "xOffset")
+                @test isnothing(x["title"]) && x["axis"]["title"] == "Dose (mg)"
+                @test !haskey(d["encoding"], "xOffset")
                 @test d["transform"][end]["as"] == "__aov_x"
             else
                 push!(kept, x)

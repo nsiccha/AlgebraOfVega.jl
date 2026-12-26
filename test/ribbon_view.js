@@ -139,7 +139,13 @@
         const lg = 'ribbon-log';
         let lview = await ready(lg);
         const xScale = v => v.scale('x');
+        const describesDoses = v => ['rule', 'symbol'].every(kind => {
+            const marks = items(v, i => i.mark?.marktype === kind && i.datum?.__aov_x != null);
+            return marks.length > 0 && marks.every(i =>
+                (i.description || '').split('; ').includes('Dose (mg): ' + i.datum.dose));
+        });
         check(pressed(lg).join() === 'intervals' && drawsIntervals(lview), 'log: starts as intervals');
+        check(describesDoses(lview), 'log: point and interval descriptions give the dose');
         check(layers(AoV._cur[lg].spec).some(l => l.encoding && l.encoding.x && l.encoding.x.field === '__aov_x' &&
             l.encoding.x.type === 'quantitative' && l.encoding.x.scale && l.encoding.x.scale.type === 'log'),
             'log: intervals on the dodged log x');
@@ -169,6 +175,7 @@
         check(s5.every(x => x !== undefined) && s5[0] < s5[1] && Math.abs(mean(s5) - sc(5)) < 1,
             'log re-facet: two studies centred on the dose: ' + s5 + ' vs ' + (sc && sc(5)));
         check(cells(lview).length === 3 && drawsIntervals(lview), 'log re-facet: intervals per group row');
+        check(describesDoses(lview), 'log re-facet: descriptions keep the dose after recolouring');
         button(lg, 'ribbons').click();
         lview = await ready(lg, lview);
         check(drawsRibbons(lview) && xScale(lview).type === 'log', 'log: the ribbons on the same log axis');
@@ -230,6 +237,7 @@
         check(u5.every(x => x !== undefined) && u5[0] < u5[1] && Math.abs(mean(u5) - usc(5)) < 1,
             'uncoloured picker, study on Colour: two studies centred on the dose: ' + u5 + ' vs ' + usc(5));
         check(drawsIntervals(uview) && pressed(un).join() === 'intervals', 'uncoloured picker, study on Colour: intervals');
+        check(describesDoses(uview), 'uncoloured picker: adding a colour keeps the observed dose');
         colour(un, null);
         uview = await ready(un, uview);
         usc = uview.scale('x');

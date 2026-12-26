@@ -15,6 +15,14 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.227
+
+- **A ribbon's interval view describes each point and interval at its observed x.**
+  On linear and log axes, `lineribbon` and `ribbon` space groups apart for
+  readability. The accessible labels in the browser and in SVG exports now
+  give the same forecast step for every series at that step. The spacing,
+  tooltips and any explicit `description` encoding are unchanged.
+
 ## 0.2.226
 
 - **A figure drawn on approach reserves space for the rows that fit its frame.**
