@@ -118,7 +118,54 @@ await withPage(async ({command, evaluate, waitFor, errors}) => {
         copy.querySelector('script').replaceWith(script)`);
     await visit(42);
     assert.ok(await evaluate('!view(40) && !AoV._els["chart-41"] && !AoV._els["chart-40"]'));
+
+    // At 390 px these six panels will stack. Recalculate before intersection,
+    // including on reveal, without drawing or disturbing the stored spec.
+    await evaluate(`Object.assign(window, {
+        area: id => document.getElementById(id).parentElement,
+        card: id => area(id).closest('article'),
+        initial: id => Number(card(id).dataset.initial),
+        resize: (id, w) => card(id).style.width = w + 'px',
+        reserved: id => area(id).offsetHeight
+    }) && true`);
+    const narrow = await evaluate("reserved('automatic')");
+    assert.ok(narrow > 6 * 120);
+    assert.equal(await evaluate("reserved('authored')"), 0);
+    await evaluate("card('authored').hidden = false; resize('automatic', 1500)");
+    await waitFor("reserved('authored') > 720 && reserved('automatic') < initial('automatic')");
+    // Three authored columns fit at the readable minimum even when an
+    // automatic wrap would use only two. The two rows still need the
+    // second set of labels omitted by plot_size.
+    await evaluate("resize('authored', 530); resize('automatic', 390)");
+    await waitFor("reserved('authored') < initial('authored') + 80 && reserved('automatic') > 720");
+    assert.ok(await evaluate("reserved('authored') > initial('authored')"));
+    assert.equal(await evaluate("reserved('automatic')"), narrow);
+    assert.equal(await evaluate("AoV._cur.authored.spec.columns"), 3);
+    await evaluate("resize('authored', 390)");
+    await waitFor("reserved('authored') > 720");
+
+    const jumps = [];
+    for (const id of ['automatic', 'authored', 'columns', 'fixed', 'panels']) {
+        await evaluate(`window.current = '${id}'; window.target = document.getElementById('after-' + current); true`);
+        assert.ok(await evaluate("!AoV.views[current] && !area(current).querySelector('.marks')"));
+        const before = await evaluate("reserved(current)");
+        await evaluate("location.hash = target.id");
+        await waitFor("!!AoV.views[current] && idle()");
+        const [after, top, cols] = await evaluate(`[reserved(current), target.getBoundingClientRect().top,
+            AoV._computedWidths[current].nCols]`);
+        jumps.push({id, before, after, top, cols});
+        assert.equal(cols, 1, JSON.stringify(jumps));
+        assert.ok(Math.abs(before - after) < 80 && Math.abs(top) < 80, JSON.stringify(jumps));
+        assert.equal(await evaluate("area(current).style.minHeight"), '');
+        await evaluate("go(1)");
+        await waitFor("!AoV.views[current] && !!view(1) && idle()");
+        assert.equal(await evaluate("reserved(current)"), after);
+    }
+    // After a draw, the actual measured height wins over the estimator.
+    await evaluate("resize('automatic', 1500)");
+    await visit(31);
+    assert.equal(await evaluate("reserved('automatic')"), jumps[0].after);
     assert.equal(await evaluate('document.querySelectorAll("[role=alert]").length'), 0);
     assert.deepEqual(errors, []);
-    console.log("viewport checks passed", JSON.stringify(samples));
+    console.log("viewport checks passed", JSON.stringify({samples, jumps}));
 }, ['--js-flags=--expose-gc']);

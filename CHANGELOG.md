@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.226
+
+- **A figure drawn on approach reserves space for the rows that fit its frame.**
+  With `mount=:viewport`, the browser adjusts the initial `plot_size` estimate
+  for panels that wrap or reflow, including when the frame changes width before
+  the first draw. Following a link past a narrow figure could otherwise move
+  the destination by several screens. Labels and legends can still change the
+  final height. Once drawn, the figure keeps its measured space when off screen.
+
 ## 0.2.225
 
 - **A `bands=` figure that states only its widths names its point in the tooltip.** With

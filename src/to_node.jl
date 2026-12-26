@@ -502,7 +502,9 @@ the plot says that a selection there changes only the plot. `fit_width` enables
 fitting to the available container width. Include `vega_head()` in the host.
 
 For long scrolling reports, `mount=:viewport` reserves space and draws the
-figure only near the viewport. Give each figure a distinct `id`. Scrolling
+figure only near the viewport. Before the first draw the browser adjusts
+the initial `plot_size` estimate for the number of panel rows that fit the
+frame width. Give each figure a distinct `id`. Scrolling
 far away releases its Vega view and drawing. Returning restores zoom and
 selections. The default `mount=:eager` draws every figure on page load.
 
