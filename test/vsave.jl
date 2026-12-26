@@ -4,6 +4,24 @@
 # refuses it, and a consumer's own `to_json` + vl-convert call drew an empty
 # map, with exit 0 and no warning, whenever the geometry was a local file.
 
+# Several vl-convert builds report the same version. Tests needing the
+# vendored compiler's fixes check its source commit. CI pins it and never skips.
+@testsnippet AoVPinnedConverter begin
+    using AlgebraOfVega, JSON
+    function with_pinned_converter(f)
+        readme = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "README.md"), String)
+        compiler = match(r"source commit\s+`([0-9a-f]{40})`", readme)[1]
+        exe = something(get(ENV, "AOV_VL_CONVERT", nothing), Sys.which("vl-convert"), "")
+        build = isempty(exe) ? "" : joinpath(dirname(realpath(exe)), "aov-build.json")
+        current = isfile(build) && JSON.parsefile(build)["compiler_source_commit"] == compiler
+        if !current && !haskey(ENV, "CI")
+            @test_skip "vl-convert with Vega-Lite source $compiler is not installed"
+        else
+            mktempdir(f)
+        end
+    end
+end
+
 @testitem "vsave: format, resolution and locale are checked before anything renders" setup=[AoVGeoshapeMapFixtures] tags=[:static, :geoshape, :vsave] begin
     @test_throws ArgumentError vsave(kreis_map, "map.jpg")
     @test_throws ArgumentError vsave(kreis_map, "map")
