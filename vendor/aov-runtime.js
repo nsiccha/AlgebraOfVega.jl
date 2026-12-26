@@ -9810,7 +9810,8 @@ window.AoV = window.AoV || {
             var bin = edges ? null : this._readoutBin(u, inner, spec, x, enc.x2);
             var xf = edges ? edges.field : bin ? bin.source :
                 dodge && x.field === dodge.as ? dodge.field : this._fieldName(x.field);
-            var xt = this._readoutTitleText(x.axis && x.axis.title) || this._readoutTitleText(x.title);
+            var xt = this._readoutTitleText(x.axis && x.axis.title) || this._readoutTitleText(x.title) ||
+                this._readoutTitleText(dodge && x.field === dodge.as && dodge.title);
             if (this._isPassiveStyle(markDef.style)) {
                 if (xt && !passiveTitles[xf]) passiveTitles[xf] = xt;
                 return;
@@ -13055,14 +13056,23 @@ window.AoV = window.AoV || {
             if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return 'temporal';
             return 'nominal';
         }
-        // The picker's detail channel: fields Vega-Lite groups by without
-        // giving them a visual property. `_dimensions` is its full contents.
+        // The picker replaces the grouping fields. A ribbon's interval marks
+        // also carry the observed x for their accessible description.
+        var dx = spec._aov && spec._aov.dodgeX;
+        function _dodgedX(x) { return dx && x && x.field === dx.as && x.title === null; }
         function _remapDetail(layers) {
             if (!mapping._dimensions) return;
             var detail = mapping._dimensions.map(function(f) { return {field: f, type: 'nominal'}; });
             layers.forEach(function(l) {
                 if (!l || !l.encoding) return;
-                if (detail.length) l.encoding.detail = self._cloneSpec(detail.length === 1 ? detail[0] : detail, false);
+                var fields = detail;
+                if (_dodgedX(l.encoding.x) && (!mapping.x || l._no_axis_remap)) {
+                    var source = [].concat(l.encoding.detail || []).find(function(d) {
+                        return d && self._fieldName(d.field) === dx.field;
+                    });
+                    if (source && !mapping._dimensions.includes(source.field)) fields = detail.concat(source);
+                }
+                if (fields.length) l.encoding.detail = self._cloneSpec(fields.length === 1 ? fields[0] : fields, false);
                 else delete l.encoding.detail;
             });
         }
@@ -13173,6 +13183,7 @@ window.AoV = window.AoV || {
                     return;
                 }
                 var oldField = enc.field;
+                if (axis === 'x' && _dodgedX(enc) && enc.axis) delete enc.axis.title;
                 // An ECDF's transforms name its column too: they leave out the
                 // rows without a value there and count the others in its order
                 // (`ecdf_to_vl`).
@@ -13418,7 +13429,6 @@ window.AoV = window.AoV || {
                 // or undone without a colour. A ribbon without a colour
                 // mapping has an undodged recipe (`by` null), which a new
                 // colour dodges.
-                var dx = spec._aov && spec._aov.dodgeX;
                 if (dx && self._fieldName(dodged) === (dx.by || null) && dodged !== (cf || null)) {
                     var dxRows = (spec.data && spec.data.values) || [];
                     var dxDomain = null;
@@ -13593,7 +13603,8 @@ window.AoV = window.AoV || {
             var titles = [];
             self._eachEncoding(spec.spec, axis, function(e) {
                 if (e.field === undefined) return;
-                titles.push(e.axis && e.axis.title === null ? (e.title === undefined ? self._fieldName(e.field) : e.title) : null);
+                var title = _dodgedX(e) ? dx.title : e.title;
+                titles.push(e.axis && e.axis.title === null ? (title === undefined ? self._fieldName(e.field) : title) : null);
             });
             return titles.length > 0 && titles.every(function(t) { return t === def.title; });
         }
@@ -13602,7 +13613,11 @@ window.AoV = window.AoV || {
                 var axis = s[0], def = s[1];
                 if (_spanDef(axis) === def && _spansTitle(axis, def)) return;
                 def.title = null;
-                self._eachEncoding(spec, axis, function(e) { if (e.axis && e.axis.title === null) delete e.axis.title; });
+                self._eachEncoding(spec, axis, function(e) {
+                    if (!e.axis || e.axis.title !== null) return;
+                    if (_dodgedX(e)) e.axis.title = dx.title;
+                    else delete e.axis.title;
+                });
             });
         }
 

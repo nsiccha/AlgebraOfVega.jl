@@ -258,8 +258,16 @@ end
                 ("Axis", to_vegalite(fig * config(axis=(; xlabel="Axis"), scales=sc))),
                 ("Raw", to_vegalite(fig * config(encoding=(; x=(; title="Raw")), scales=sc))))
             views = [vl, vl["_aov"]["ribbonView"]["alt"]]
-            @test all(v -> all(t -> t in ((want, :absent), (:absent, :absent)), axis_titles(v, "x")), views)
-            @test any(v -> axis_titles(v, "x") == [(want, :absent)], views)
+            for v in views
+                titles = axis_titles(v, "x")
+                if haskey(v["_aov"], "dodgeX")
+                    @test titles == [(nothing, want)]
+                elseif v["_aov"]["ribbonView"]["view"] == "intervals"
+                    @test titles == [(want, :absent)]
+                else
+                    @test all(t -> t in ((want, :absent), (:absent, :absent)), titles)
+                end
+            end
         end
     end
 end

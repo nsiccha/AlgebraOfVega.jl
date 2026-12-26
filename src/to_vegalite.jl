@@ -1530,26 +1530,17 @@ while real rows share one `undefined` group whose boxes are byte-identical.
 Runs only on filter-less composite-mark units, and only when pads were added
 (see `_merge_pad_details!`)."""
 function _merge_pad_detail!(enc::Dict)
-    paddef = Dict{String,Any}("field" => _AOV_PAD_FIELD, "type" => "nominal")
-    haskey(enc, "detail") || (enc["detail"] = paddef; return)
-    cur = enc["detail"]
-    if cur isa AbstractVector
-        any(d -> (dd = _as_dict(d); dd isa Dict && get(dd, "field", nothing) == _AOV_PAD_FIELD), cur) && return
-        if !(cur isa Vector{Any})
-            cur = Vector{Any}(cur)
-            enc["detail"] = cur
-        end
-        push!(cur, paddef)
-        return
-    end
-    d = _as_dict(cur)
-    if isnothing(d)
-        # Shorthand field name: keep it as the first group key.
-        enc["detail"] = Any[Dict{String,Any}("field" => cur), paddef]
-        return
-    end
-    get(d, "field", nothing) == _AOV_PAD_FIELD && return
-    enc["detail"] = Any[cur, paddef]
+    _merge_detail!(enc, Dict{String,Any}("field" => _AOV_PAD_FIELD, "type" => "nominal"))
+end
+
+# Preserve authored fields and their order. A layer's detail list can be shared.
+function _merge_detail!(enc, def)
+    cur = get(enc, "detail", nothing)
+    isnothing(cur) && (enc["detail"] = def; return)
+    cur isa AbstractString && (cur = Dict{String,Any}("field" => cur))
+    fields = cur isa AbstractVector ? cur : (cur,)
+    any(d -> d isa AbstractDict && get(d, "field", nothing) == def["field"], fields) && return
+    enc["detail"] = Any[fields..., def]
     return
 end
 
