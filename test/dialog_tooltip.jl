@@ -28,7 +28,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<", "&gt;" => ">", "&amp;" => "&"))
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
-                @test report["checks"] == 21
+                @test report["checks"] == 27
                 @test isempty(report["failures"])
             end
         end
