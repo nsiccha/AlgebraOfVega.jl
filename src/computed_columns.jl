@@ -14,29 +14,43 @@
 # `AoV.updateData` refuses rows that lack a computed column which places a mark
 # (`_refuseRawRows`, vendor/aov-runtime.js).
 
+# Both computed and long tables add columns. Remember the last suffix for each
+# base so that adding many versions of one column never restarts the search.
+_column_names(table) = Dict{Symbol,Int}(Symbol(n) => 1 for n in Tables.columnnames(table))
+function _new_column!(used, base)
+    root = name = Symbol(base)
+    n = get(used, root, 0)
+    while haskey(used, name)
+        name = Symbol(root, "_", n += 1)
+    end
+    used[name] = 1
+    name === root || (used[root] = n)
+    name
+end
+
 struct ComputedColumns{C} <: AnnotatedColumns
     columns::C
-    names::Vector{Symbol}
-    values::Vector{AbstractVector}
-    # The source and function of each computed column: a second use shares it.
-    recipes::Vector{Any}
+    used::Dict{Symbol,Int}
+    # Keep display order, and the source of each column for labels and lists.
+    computed::OrderedDict{Symbol,Tuple{AbstractVector,Any}}
+    # Functions match by identity, selectors by value.
+    recipes::IdDict{Any,Dict{Any,Tuple{Symbol,Any}}}
 end
-ComputedColumns(columns) = ComputedColumns(columns, Symbol[], AbstractVector[], Any[])
+ComputedColumns(columns) = ComputedColumns(columns, _column_names(columns),
+    OrderedDict{Symbol,Tuple{AbstractVector,Any}}(), IdDict{Any,Dict{Any,Tuple{Symbol,Any}}}())
 
-_computed_names(c::ComputedColumns) = getfield(c, :names)
-_computed_values(c::ComputedColumns) = getfield(c, :values)
-_computed_at(c::ComputedColumns, name::Symbol) = findfirst(==(name), _computed_names(c))
+_computed(c::ComputedColumns) = getfield(c, :computed)
 
-Tables.columnnames(c::ComputedColumns) = Symbol[Tables.columnnames(_inner_columns(c))..., _computed_names(c)...]
+Tables.columnnames(c::ComputedColumns) = Symbol[Tables.columnnames(_inner_columns(c))..., keys(_computed(c))...]
 function Tables.getcolumn(c::ComputedColumns, name::Symbol)
-    i = _computed_at(c, name)
-    isnothing(i) ? Tables.getcolumn(_inner_columns(c), name) : _computed_values(c)[i]
+    entry = get(_computed(c), name, nothing)
+    isnothing(entry) ? Tables.getcolumn(_inner_columns(c), name) : first(entry)
 end
 Tables.getcolumn(c::ComputedColumns, i::Int) = Tables.getcolumn(c, Tables.columnnames(c)[i])
 Tables.getcolumn(c::ComputedColumns, ::Type{T}, i::Int, name::Symbol) where {T} = Tables.getcolumn(c, name)
 Tables.schema(c::ComputedColumns) = (names = Tables.columnnames(c);
     Tables.Schema(names, [eltype(Tables.getcolumn(c, n)) for n in names]))
-Base.show(io::IO, c::ComputedColumns) = print(io, "ComputedColumns(", join(_computed_names(c), ", "), "; ", _inner_columns(c), ")")
+Base.show(io::IO, c::ComputedColumns) = print(io, "ComputedColumns(", join(keys(_computed(c)), ", "), "; ", _inner_columns(c), ")")
 
 # The browser's columns lack the computed ones, so these rows are not recorded as
 # bound, and `to_node` refuses the figure (`_bound_dataset`).
@@ -87,7 +101,7 @@ _source_text(s) = string(s)
 _source_text(s::DirectData) = "direct(…)"
 _source_text(s::Tuple) = join(map(_source_text, s), "_")
 
-_source_column(cols, name::Union{Symbol,AbstractString}) = Symbol(name) in Tables.columnnames(cols) ?
+_source_column(cols::ComputedColumns, name::Union{Symbol,AbstractString}) = haskey(getfield(cols, :used), Symbol(name)) ?
     Tables.getcolumn(cols, Symbol(name)) : throw(ArgumentError(
         "mapping: a function is mapped over the column `$name`, which the table does not have. " *
         "Its columns are $(join(("`$n`" for n in Tables.columnnames(cols)), ", "))."))
@@ -113,21 +127,14 @@ _or_missing(f) = x -> ismissing(x) ? missing : f(x)
 
 # The name of the column that holds `f` of `source` in `cols`, computed once.
 function _computed_name!(cols::ComputedColumns, source, f)
-    recipe = (source, f)
-    recipes = getfield(cols, :recipes)
-    known = findfirst(r -> isequal(first(r[1]), source) && last(r[1]) === f, recipes)
-    isnothing(known) || return _computed_names(cols)[known], last(recipes[known])
-    values, modifier = _computed_column(collect(map(f, _source_columns(cols, source)...)))
-    base = _source_text(source)
-    base = (source isa DirectData ? "direct" : base) * "_computed"
-    name, i = Symbol(base), 1
-    while name in Tables.columnnames(cols)
-        name = Symbol(base, "_", i += 1)
+    recipes = get!(Dict{Any,Tuple{Symbol,Any}}, getfield(cols, :recipes), f)
+    get!(recipes, source) do
+        values, modifier = _computed_column(collect(map(f, _source_columns(cols, source)...)))
+        base = (source isa DirectData ? "direct" : _source_text(source)) * "_computed"
+        name = _new_column!(getfield(cols, :used), base)
+        _computed(cols)[name] = (values, source)
+        name, modifier
     end
-    push!(_computed_names(cols), name)
-    push!(_computed_values(cols), values)
-    push!(recipes, (recipe, modifier))
-    name, modifier
 end
 
 _computed_selector!(cols::ComputedColumns, sel) = _has_computation(sel) ? _compute_selector!(cols, sel) : sel
@@ -174,13 +181,7 @@ drawing one. With `page`, a table whose rows a page brings is refused.
 """
 function _compute_selectors(layers::Vector{Layer}; page::Bool=true)
     any(_has_computation, layers) || return layers
-    tables = Tuple{Any,ComputedColumns}[]
-    function computed(table)
-        i = findfirst(t -> first(t) === table, tables)
-        isnothing(i) || return last(tables[i])
-        push!(tables, (table, ComputedColumns(table)))
-        last(last(tables))
-    end
+    tables = IdDict{Any,ComputedColumns}()
     # Compute every layer's columns first, so that layers sharing a table share the
     # finished one, also a layer that maps no function itself.
     selectors = map(layers) do layer
@@ -190,16 +191,15 @@ function _compute_selectors(layers::Vector{Layer}; page::Bool=true)
             "several columns `(:a, :b)` or `direct(values)`)";
             fix="Compute the column in the table, or pass this layer its table without `by_url`.")
         _check_computed_bands(layer)
-        cols = computed(table)
+        cols = get!(() -> ComputedColumns(table), tables, table)
         (Any[_computed_selector!(cols, s) for s in layer.positional],
             NamedArguments(collect(keys(layer.named)), Any[_computed_selector!(cols, s) for s in values(layer.named)]))
     end
     map(layers, selectors) do layer, selector
-        i = isnothing(layer.data) || is_pregrouped(layer) ? nothing :
-            findfirst(t -> first(t) === extract_data(layer), tables)
-        isnothing(i) && return layer
+        cols = get(tables, extract_data(layer), nothing)
+        isnothing(cols) && return layer
         positional, named = something(selector, (layer.positional, layer.named))
-        Layer(layer.transformation, Columns(last(tables[i])), positional, named)
+        Layer(layer.transformation, Columns(cols), positional, named)
     end
 end
 _compute_selectors(l::Layer; kw...) = only(_compute_selectors(Layer[l]; kw...))

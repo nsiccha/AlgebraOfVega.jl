@@ -49,6 +49,8 @@ end
     # Two lists: every combination, or side by side.
     s = to_vegalite(data(wide) * mapping([:x, :a], [:a :b]; row=dims(1), col=dims(2)) * visual(Scatter))
     @test length(s["data"]["values"]) == 12
+    @test [r["x value"] for r in s["data"]["values"]] == repeat([wide.x; wide.a], 2)
+    @test [r["y value"] for r in s["data"]["values"]] == [repeat(wide.a, 2); repeat(wide.b, 2)]
     s = to_vegalite(data(wide) * mapping([:x, :a], [:a, :b]; color=dims(1)) * visual(Scatter))
     @test drawn(s, "x") == [wide.x; wide.a] && drawn(s, "y") == [wide.a; wide.b]
     @test Set(drawn(s, "color")) == Set(["x, a", "a, b"])
@@ -59,6 +61,24 @@ end
     @test t["transform"][1]["groupby"] == [enc(t)["color"]["field"]]
 end
 
+@testitem "listed columns share by input table and retain every layer's other columns" setup=[AoVWideColumns] tags=[:translation, :regression] begin
+    table = merge(wide, (; value=wide.x, value_2=wide.a, column=wide.g))
+    f(v) = v + 1
+    series = [:a => f, :b]
+    fig = mapping(:x, series; color=dims(1)) * visual(Lines) +
+        mapping(:a, copy(series); color=dims(1)) * visual(Scatter)
+    function first_use(t)
+        resolved = AlgebraOfVega._resolve_column_selectors(data(t) * fig + data(deepcopy(t)) * fig)
+        a, b, c, d = map(AlgebraOfVega.extract_data, resolved.layers)
+        @test a === b && c === d && a !== c
+        @test Tables.getcolumn(a, :a) == repeat(t.a, 2)
+        @test Tables.getcolumn(a, :value_3) == [f.(t.a); t.b]
+        @test Tables.getcolumn(a, :column_2) == repeat(["a", "b"]; inner=length(t.x))
+        @test :b ∉ Tables.columnnames(a) && :a_computed ∉ Tables.columnnames(a)
+    end
+    first_use(table)
+end
+
 @testitem "a list of columns that cannot be drawn is refused" setup=[AoVWideColumns] tags=[:translation, :regression] begin
     refused(m, viz=visual(Scatter); d=data(wide)) = message(() -> to_vegalite(d * m * viz))
     @test occursin("numbers and categories", refused(mapping(:x, [:a, :g])))
@@ -66,6 +86,7 @@ end
     @test occursin("is empty", refused(mapping(:x, Symbol[])))
     @test occursin("no list", refused(mapping(:x, :a; color=dims(1))))
     @test occursin("do not have", refused(mapping(:x, [:a, :b]; color=dims(2))))
+    @test occursin("gives two columns", refused(mapping(:x, [:a, :b]; color=dims(1) => renamer(["A", "A"]))))
     @test occursin("do not fit together", refused(mapping([:x, :a, :b], [:a, :b])))
     @test occursin("would mix the columns", refused(mapping([:a, :b]), density()))
     @test occursin("dims(…)", refused(mapping(:x, [:a, :b]; group=:g), visual(Lines)))
@@ -95,19 +116,10 @@ end
     end
 end
 
-@testitem "a column's own label titles it in both renderers" setup=[AoVWideColumns] tags=[:static, :translation, :regression] begin
+@testitem "a column's own label titles it in both renderers" setup=[AoVWideColumns, AoVLabelledColumns] tags=[:static, :translation, :regression] begin
     import AlgebraOfGraphics, Makie
-    # A DataFrame's `colmetadata!(df, :x, "label", "Dose (mg)")`, without the package.
-    struct Labelled <: Tables.AbstractColumns end
-    const LABELS = Dict(:x => "Dose (mg)", :g => "Arm", :a => "First")
-    Tables.columnnames(::Labelled) = keys(wide)
-    Tables.getcolumn(::Labelled, n::Symbol) = wide[n]
-    Tables.getcolumn(::Labelled, i::Int) = wide[i]
-    Tables.schema(::Labelled) = Tables.schema(wide)
-    Tables.DataAPI.colmetadatasupport(::Type{Labelled}) = (read=true, write=false)
-    Tables.DataAPI.colmetadatakeys(::Labelled, n) = haskey(LABELS, Symbol(n)) ? ("label",) : ()
-    Tables.DataAPI.colmetadata(::Labelled, n, key::AbstractString; kw...) = LABELS[Symbol(n)]
-    title(m, ch) = get(enc(to_vegalite(data(Labelled()) * m * visual(Scatter)))[ch], "title", nothing)
+    frame = Labelled(wide, (; x="Dose (mg)", g="Arm", a="First"))
+    title(m, ch) = get(enc(to_vegalite(data(frame) * m * visual(Scatter)))[ch], "title", nothing)
     for sel in (:x, :x => (v -> 2v), 1)
         @test title(mapping(sel, :b), "x") == "Dose (mg)"
     end
@@ -116,18 +128,18 @@ end
     # As with a written label, everywhere: tooltips, panels, analyses.
     for (named, written) in ((mapping(:x, :b; col=:g), mapping(:x => "Dose (mg)", :b; col=:g => "Arm")),
             (mapping(:x, :b; color=:g) * linear(), mapping(:x => "Dose (mg)", :b; color=:g => "Arm") * linear()))
-        @test to_vegalite(data(Labelled()) * named) == to_vegalite(data(wide) * written)
+        @test to_vegalite(data(frame) * named) == to_vegalite(data(wide) * written)
     end
     # A named or addressed table keeps its labels, and so does a list's table.
-    @test enc(to_vegalite(data(Labelled(); name="t") * mapping(:x, :b) * visual(Scatter)))["x"]["title"] == "Dose (mg)"
-    s = to_vegalite(data(Labelled()) * mapping(:x, [:a, :b]; color=dims(1)) * visual(Scatter))
+    @test enc(to_vegalite(data(frame; name="t") * mapping(:x, :b) * visual(Scatter)))["x"]["title"] == "Dose (mg)"
+    s = to_vegalite(data(frame) * mapping(:x, [:a, :b]; color=dims(1)) * visual(Scatter))
     @test enc(s)["x"]["title"] == "Dose (mg)" && enc(s)["color"]["sort"] == ["First", "b"]
     # One label for all names the axis; the columns keep their own names apart.
     for list in ([:a, :b] .=> "Value", [:a => (v -> 2v) => "Value", :b => "Value"])
-        s = to_vegalite(data(Labelled()) * mapping(:x, list; color=dims(1)) * visual(Scatter))
+        local s = to_vegalite(data(frame) * mapping(:x, list; color=dims(1)) * visual(Scatter))
         @test enc(s)["y"]["title"] == "Value" && enc(s)["color"]["sort"] == ["First", "b"]
     end
     fig = Makie.Figure()
-    sdraw!(fig[1, 1], data(Labelled()) * mapping(:x, :b) * visual(Scatter))
+    sdraw!(fig[1, 1], data(frame) * mapping(:x, :b) * visual(Scatter))
     @test only(c for c in fig.content if c isa Makie.Axis).xlabel[] == "Dose (mg)"
 end

@@ -45,9 +45,9 @@ end
 # What a column is called without a label in the mapping; a computed one by its source.
 _own_label(table, name) = something(_column_label(table, name), string(name))
 function _own_label(cols::ComputedColumns, name)
-    i = _computed_at(cols, name)
-    isnothing(i) && return _own_label(_inner_columns(cols), name)
-    source = first(first(getfield(cols, :recipes)[i]))
+    entry = get(_computed(cols), name, nothing)
+    isnothing(entry) && return _own_label(_inner_columns(cols), name)
+    source = last(entry)
     source isa Union{Symbol,AbstractString} ? _own_label(_inner_columns(cols), Symbol(source)) : _source_text(source)
 end
 
@@ -74,8 +74,9 @@ struct _Long
     table::Any
     lists::Vector{Any}
     shape::Any
-    bases::Vector{String}
     names::Vector{Symbol}
+    used::Dict{Symbol,Int}
+    keep::Set{Symbol}
     columns::OrderedDict{Symbol,AbstractVector}
     dims::Dict{Any,Any}
 end
@@ -88,7 +89,13 @@ function _Long(table, lists::Vector{Any}, bases::Vector{String})
             "A second list is a row, `[:y1 :y2]`, to draw every combination, or as long as the first."))
     end
     cols = Tables.columns(table)
-    long = _Long(table, lists, shape, bases, Symbol[], OrderedDict{Symbol,AbstractVector}(), Dict{Any,Any}())
+    # Validate against the input before reserving any output names.
+    used = _column_names(cols)
+    for l in lists, e in l
+        haskey(used, e.name) || throw(ArgumentError("mapping: the table has no column `$(e.name)`; " *
+            "its columns are $(join(("`$c`" for c in Tables.columnnames(cols)), ", "))."))
+    end
+    long = _Long(table, lists, shape, Symbol[], used, Set{Symbol}(), OrderedDict{Symbol,AbstractVector}(), Dict{Any,Any}())
     for (b, l) in zip(bases, lists)
         push!(long.names, _add_long!(long, b, _list_values(cols, l, shape)))
     end
@@ -96,33 +103,55 @@ function _Long(table, lists::Vector{Any}, bases::Vector{String})
 end
 _entry_names(l) = join(("`$(e.name)`" for e in l), ", ")
 function _list_values(cols, l, shape)
-    for e in l
-        e.name in Tables.columnnames(cols) || throw(ArgumentError("mapping: the table has no column `$(e.name)`; " *
-            "its columns are $(join(("`$c`" for c in Tables.columnnames(cols)), ", "))."))
-    end
     allequal(e.rest for e in l) || throw(ArgumentError(
         "mapping: the columns of one list take the same modifiers, such as `nonnumeric` or `scale(:id)`; " *
         "those of $(_entry_names(l)) differ. $_WIDE_HELP"))
     allequal(nonmissingtype(eltype(Tables.getcolumn(cols, e.name))) <: Number for e in l) || throw(ArgumentError(
         "mapping: a list of columns shares one scale, but $(_entry_names(l)) hold numbers and categories. $_WIDE_HELP"))
-    reduce(vcat, [Tables.getcolumn(cols, _entry_at(l, at).name) for at in shape])
+    # Use the vector-of-vectors reduction also for multidimensional broadcasts.
+    reduce(vcat, vec([Tables.getcolumn(cols, _entry_at(l, at).name) for at in shape]))
 end
 # As broadcasting reads it: a list of length one along a dimension serves all of it.
 _entry_at(l, at::CartesianIndex) = l[ntuple(n -> size(l, n) == 1 ? 1 : at[n], ndims(l))...]
 function _add_long!(long, base, values)
-    name, i = Symbol(base), 1
-    while haskey(long.columns, name) || name in Tables.columnnames(long.table)
-        name = Symbol(base, "_", i += 1)
-    end
+    name = _new_column!(long.used, base)
     long.columns[name] = values
     name
 end
 # The finished table: the rows of the table's own columns once per entry, without
 # those in `dropped`, and the added ones.
-function _finished(long::_Long, dropped)
+function _finished(long::_Long)
+    # Omit columns already stacked, unless some layer also reads them directly.
+    listed = _note_computed_from!(Set{Symbol}(e.name for l in long.lists for e in l), long.table)
+    dropped = setdiff!(listed, long.keep)
     own = (name => repeat(Tables.getcolumn(long.table, name), length(long.shape))
         for name in Tables.columnnames(long.table) if !(name in dropped))
     LongColumns(NamedTuple(Iterators.flatten((own, pairs(long.columns)))), long.table)
+end
+
+# Stop at the first set of names that tells the entries apart.
+function _dims_labels(long, positional, d, kinds, ::Nothing)
+    for (lists, field) in ((positional, :label), (positional, :own), (positional, :name), (long.lists, :name))
+        texts = OrderedSet{String}()
+        for i in kinds
+            t = _dims_label(d, i, lists, long.shape, field)
+            t in texts && break
+            push!(texts, t)
+        end
+        length(texts) == length(kinds) && return collect(texts)
+    end
+    string.(eachindex(kinds))
+end
+function _dims_labels(long, positional, d, kinds, f::Renamer)
+    seen = Set{String}()
+    map(kinds) do i
+        v = f(i)
+        t = string(something(v isa Sorted ? v.value : v))
+        t in seen && throw(ArgumentError(
+            "mapping: `dims($(join(d.dims, ", ")))` gives two columns the name $(repr(t)). Give each its own with `renamer`."))
+        push!(seen, t)
+        t
+    end
 end
 
 # The column that tells the entries apart along `d`, and the order of its
@@ -132,22 +161,12 @@ _dims_column!(long::_Long, positional, d::DimsSelector, f) = get!(long.dims, (d.
         "mapping: `dims($(join(d.dims, ", ")))` names a dimension that the lists of columns do not have."))
     at = [_dims_index(d, i) for i in long.shape]
     kinds = sort!(unique(vec(at)))
-    texts = if isnothing(f)
-        # Two entries with one label would be one group here, so the next best names them.
-        tries = ((positional, :label), (positional, :own), (positional, :name), (long.lists, :name))
-        named = ([_dims_label(d, i, lists, long.shape, field) for i in kinds] for (lists, field) in tries)
-        something(Iterators.filter(allunique, named)..., string.(eachindex(kinds)))
-    else
-        [string(something(_renamed(f, i))) for i in kinds]
-    end
-    allunique(texts) || throw(ArgumentError(
-        "mapping: `dims($(join(d.dims, ", ")))` gives two columns the name $(repr(first(t for t in texts if count(==(t), texts) > 1))). Give each its own with `renamer`."))
+    texts = _dims_labels(long, positional, d, kinds, f)
     text = Dict(zip(kinds, texts))
     n = isempty(long.shape) ? 0 : length(first(values(long.columns))) ÷ length(long.shape)
     name = _add_long!(long, "column", repeat([text[i] for i in vec(at)]; inner=n))
     name => sorter(texts)
 end
-_renamed(r::Renamer, i) = r(i) isa Sorted ? r(i).value : r(i)
 
 function _dims_selector(long, positional, sel)
     source, mods = _selector_parts(sel)
@@ -166,21 +185,14 @@ end
 # functions of the lists' entries are resolved before, integer columns too.
 function _widen_selectors(layers::Vector{Layer}; page::Bool=true)
     page && any(_is_wide, layers) || return layers
-    longs = _Long[]
+    longs = IdDict{Any,Dict{Any,_Long}}()
     wide = map(l -> _is_wide(l) ? _widen!(longs, l) : nothing, layers)
     # Every layer's columns first: layers of one long table share the finished one.
-    tables = map(enumerate(longs)) do (k, long)
-        used = Set{Symbol}()
-        for w in wide
-            isnothing(w) || w.long != k || _note_names!(used, w)
-        end
-        # The listed columns are in the long one; repeating them too would make
-        # the table grow with the square of the list.
-        listed = _note_computed_from!(Set{Symbol}(e.name for l in long.lists for e in l), long.table)
-        _finished(long, setdiff(listed, used))
-    end
+    tables = IdDict{_Long,LongColumns}()
     map(layers, wide) do layer, w
-        isnothing(w) ? layer : Layer(layer.transformation, Columns(tables[w.long]), w.positional, w.named)
+        isnothing(w) && return layer
+        table = get!(() -> _finished(w.long), tables, w.long)
+        Layer(layer.transformation, Columns(table), w.positional, w.named)
     end
 end
 _widen_selectors(l::Layer; kw...) = only(_widen_selectors(Layer[l]; kw...))
@@ -189,9 +201,8 @@ _widen_selectors(l::Layers; kw...) = any(_is_wide, l.layers) ? Layers(_widen_sel
 # A listed function's column stands for the ones it was computed from, too.
 _note_computed_from!(listed, _) = listed
 function _note_computed_from!(listed, cols::ComputedColumns)
-    for (name, recipe) in zip(_computed_names(cols), getfield(cols, :recipes))
+    for (name, (_, source)) in _computed(cols)
         name in listed || continue
-        source = first(first(recipe))
         for s in (source isa Tuple ? source : (source,))
             s isa Union{Symbol,AbstractString} && push!(listed, Symbol(s))
         end
@@ -217,12 +228,11 @@ function _widen!(longs, layer)
         "mapping: a `bands=` summary has one centre column, not a list; its bands are columns of their own. $_WIDE_HELP"))
     any(l -> _is_list(l) && isempty(l), selectors) && throw(ArgumentError("mapping: a list of columns is empty."))
     lists = Any[map(s -> _list_entry(table, s), l) for l in selectors if _is_list(l)]
-    positional = Any[map(s -> _list_entry(table, s), l) for l in layer.positional if _is_list(l)]
+    positional = lists[1:count(_is_list, layer.positional)]
     channels = [[get(("x", "y"), i, "z") for i in eachindex(layer.positional)]; string.(keys(layer.named))]
     bases = length(lists) == 1 ? ["value"] : String["$c value" for (c, s) in zip(channels, selectors) if _is_list(s)]
-    k = findfirst(l -> l.table === table && isequal(l.lists, lists) && l.bases == bases, longs)
-    isnothing(k) && (push!(longs, _Long(table, lists, bases)); k = length(longs))
-    long = longs[k]
+    by_list = get!(Dict{Any,_Long}, longs, table)
+    long = get!(() -> _Long(table, lists, bases), by_list, (lists, bases))
     i = 0
     function widened(sel)
         isnothing(_dims_of(sel)) || return _dims_selector(long, positional, sel)
@@ -235,7 +245,9 @@ function _widen!(longs, layer)
     newpos = Any[widened(s) for s in layer.positional]
     named = Pair{Symbol,Any}[key => widened(s) for (key, s) in zip(keys(layer.named), values(layer.named))]
     _group_entries!(named, long, positional, layer)
-    (; long=k, positional=newpos, named=NamedArguments(first.(named), Any[last(p) for p in named]))
+    w = (; long, positional=newpos, named=NamedArguments(first.(named), Any[last(p) for p in named]))
+    _note_names!(long.keep, w)
+    w
 end
 
 # Entries that no `dims(…)` tells apart are still groups of their own.
