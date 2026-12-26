@@ -209,11 +209,13 @@ window.AoV = window.AoV || {
     // scrambling them, and neither can a per-column-Y `hconcat` (its rows
     // align across the children). Without inline rows the panels cannot be
     // counted, and the row stays as written.
-    _reflowRow: function(spec) {
+    // Reservation also needs a wrap authored as one column: it cannot
+    // reflow, but every panel still repeats its labels.
+    _reflowRow: function(spec, includeSingle) {
         if (!spec || typeof spec !== 'object' || this._autoColumns(spec)) return null;
-        var f = spec.facet, enc = spec.encoding, col = null;
+        var f = spec.facet, enc = spec.encoding, col = null, min = includeSingle ? 1 : 2;
         if (this._isPanelWrap(spec)) {
-            return spec.columns > 1 && spec.concat.length > 1 ? {n: spec.columns, count: spec.concat.length} : null;
+            return spec.columns >= min && spec.concat.length > 1 ? {n: spec.columns, count: spec.concat.length} : null;
         } else if (f && spec.spec) {
             if (f.column && !f.row && !f.field) col = f.column;
             else if (!f.field) return null;
@@ -226,7 +228,7 @@ window.AoV = window.AoV || {
         var n = this._distinctCount(spec.data && spec.data.values, col ? col.field : this._wrapField(spec));
         if (n < 2) return null;
         if (col) return {n: n, count: n, column: col};
-        return typeof spec.columns === 'number' && spec.columns > 1 ? {n: spec.columns, count: n} : null;
+        return typeof spec.columns === 'number' && spec.columns >= min ? {n: spec.columns, count: n} : null;
     },
 
     // A reflowing panel row (_reflowRow) as the wrap facet `layout=` +
@@ -2404,7 +2406,7 @@ window.AoV = window.AoV || {
     // Keep that initial estimate as the baseline, including for a resize
     // back to the original grid. No Vega view or fit pass is needed here.
     _viewportPlan: function(spec, initial) {
-        var row = this._reflowRow(spec);
+        var row = this._reflowRow(spec, true);
         if (!row && !this._autoColumns(spec)) return null;
         var fit = this._fitSized(spec);
         var wrap = row ? this._reflowed(spec, row) : spec;
@@ -2419,7 +2421,7 @@ window.AoV = window.AoV || {
         // and (usually) an independent x axis. Count both at default size.
         var panel = layout.concat ? spec.concat[0] : spec.spec || spec;
         var gap = layout.rowGap, titleHeight = spec.title ? 30 : 0;
-        var step = (base - titleHeight + gap) / rows, repeat = 0;
+        var step = (base - titleHeight + gap) / rows, repeat = 0, labels = null;
         // With stepped heights plot_size already includes each concat
         // child's own axes and title. Keep that pitch in this case.
         if (!layout.concat || typeof panel.height === 'number') {
@@ -2436,6 +2438,19 @@ window.AoV = window.AoV || {
                 repeat += 21;
                 var title = x.axis && x.axis.title !== undefined ? x.axis.title : x.title;
                 if (title !== null && title !== '') repeat += 16;
+                // _fitLabelAngles leaves category labels upright when they
+                // cannot fit level. Estimate only explicit string domains,
+                // without measuring text or scanning the data again.
+                var domain = x.scale && x.scale.domain;
+                if ((x.type === 'nominal' || x.type === 'ordinal') && Array.isArray(domain) &&
+                        (!x.axis || x.axis.labels !== false) && !this._xLabelAngleAuthored(spec)) {
+                    var chars = domain.reduce(function(n, d) {
+                        return typeof d === 'string' ? Math.max(n, d.length) : n;
+                    }, 0);
+                    // About half a 12px em per character and a 4px gap.
+                    var width = Math.min(180, chars * 6);
+                    if (width > 12) labels = {across: (width + 4) * domain.length, extra: width - 12};
+                }
             }
             // A facet's plot_size counts a single header and axis (60px)
             // across the grid. Recover the panel height for stepped scales.
@@ -2452,7 +2467,7 @@ window.AoV = window.AoV || {
                 if (c.field && c.legend !== null && c.scale !== null) key = 30;
             });
         }
-        return {layout: layout, authored: !!row, fit: fit, first: first + key, step: step + repeat};
+        return {layout: layout, authored: !!row, fit: fit, first: first + key, step: step + repeat, labels: labels};
     },
     _reserveViewport: function(id, slot) {
         var plan = slot.plan;
@@ -2469,6 +2484,10 @@ window.AoV = window.AoV || {
             cols = layout.max;
         var rows = Math.ceil(layout.count / cols);
         var height = plan.first + (rows - 1) * plan.step;
+        if (plan.labels) {
+            var cell = plan.fit ? Math.max(this._readableMin(id), Math.floor((budget - 30) / cols) - 30) : layout.cell;
+            if (plan.labels.across > cell) height += rows * plan.labels.extra;
+        }
         slot.height = Math.max(1, Math.ceil(height * (this.zoom || 1))) + 'px';
         slot.area.style.minHeight = slot.height;
     },

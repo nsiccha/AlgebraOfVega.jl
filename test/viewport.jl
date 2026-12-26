@@ -44,6 +44,10 @@ using TestItemRunner
     wrap = points * mapping(:x, :y; layout=:panel => "") * (visual(Scatter) + visual(Lines)) *
         config(height=120)
     column = points * mapping(:x, :y; col=:panel) * visual(Scatter) * config(height=120)
+    labels = ["Item 100$i" for i in 1:8]
+    categories = data([(; panel="Group $i", x=labels[j], y=i+j) for i in 1:6 for j in 1:8]) *
+        mapping(:x, :y; layout=:panel => "") * visual(Scatter) *
+        config(height=120, columns=1, scales=scales(X=(; categories=labels)))
     function destination(id, figure; hidden=false)
         plot = html(vdraw(figure; id, mount=:viewport))
         initial = ceil(Int, plot_size(figure).height)
@@ -54,6 +58,7 @@ using TestItemRunner
             destination("authored", wrap * config(columns=3); hidden=true) *
             destination("columns", column) *
             destination("fixed", column * config(width=220)) *
+            destination("categories", categories) *
             destination("panels", wrap * config(scales=scales(Y=(; scale=Dict("Group 1" => log10)))))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)

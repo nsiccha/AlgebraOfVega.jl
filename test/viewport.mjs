@@ -144,8 +144,15 @@ await withPage(async ({command, evaluate, waitFor, errors}) => {
     await evaluate("resize('authored', 390)");
     await waitFor("reserved('authored') > 720");
 
+    // Even in one column, category labels can turn upright on every row.
+    const upright = await evaluate("reserved('categories')");
+    await evaluate("resize('categories', 800)");
+    await waitFor("reserved('categories') < " + (upright - 100));
+    await evaluate("resize('categories', 390)");
+    await waitFor("reserved('categories') === " + upright);
+
     const jumps = [];
-    for (const id of ['automatic', 'authored', 'columns', 'fixed', 'panels']) {
+    for (const id of ['automatic', 'authored', 'columns', 'fixed', 'categories', 'panels']) {
         await evaluate(`window.current = '${id}'; window.target = document.getElementById('after-' + current); true`);
         assert.ok(await evaluate("!AoV.views[current] && !area(current).querySelector('.marks')"));
         const before = await evaluate("reserved(current)");
