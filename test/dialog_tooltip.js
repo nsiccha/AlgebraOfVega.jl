@@ -92,6 +92,26 @@
         const again = await hover('dt-page', 100, 100);
         check(again.shown && !again.raised && again.box === plain[0], 'page again: ' + JSON.stringify(again));
         await leave('dt-page');
+
+        // Force a tooltip that fits the window but neither side of the
+        // pointer, independent of the test machine's fonts. Move it again
+        // while visible, close to the top edge.
+        tip().style.minWidth = '55vw';
+        for (const id of ['dt-page', 'dt-one']) {
+            if (id === 'dt-one') el('one').showModal();
+            for (const y of [innerHeight / 2, 5]) {
+                const h = await hover(id, innerWidth / 2, y);
+                const r = tip().getBoundingClientRect();
+                check(h.shown && h.raised === (id === 'dt-one') && r.width > innerWidth / 2 &&
+                    r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+                    id + ' wide tooltip at y=' + y + ': ' + JSON.stringify(h));
+            }
+            if (id === 'dt-one') await closed('one');
+            else await leave(id);
+            gone(id + ' wide tooltip');
+        }
+        tip().style.minWidth = '';
+
         // A page that makes the element a popover itself keeps it as it is.
         tip().setAttribute('popover', 'manual');
         el('one').showModal();

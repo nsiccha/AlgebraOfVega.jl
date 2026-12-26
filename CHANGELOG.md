@@ -15,6 +15,12 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.228
+
+- **Wide tooltips stay in view.** When a plot's default tooltip fits the
+  window but neither side of the pointer, the runtime shifts it inside the
+  visible area. This works on the page and in an open dialog.
+
 ## 0.2.227
 
 - **A ribbon's interval view describes each point and interval at its observed x.**

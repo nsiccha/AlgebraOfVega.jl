@@ -4780,7 +4780,7 @@ window.AoV = window.AoV || {
         }
     },
 
-    // --- The tooltip over an open dialog ---
+    // --- The shared tooltip ---
     // All plots share one tooltip element, which vega-tooltip appends to the
     // page's body. A dialog opened with `showModal()`, a popover and a
     // full-screen element are drawn in the browser's top layer, above the
@@ -4788,17 +4788,31 @@ window.AoV = window.AoV || {
     // lay behind it. While any is open, the shown tooltip is a popover of its
     // own: the top layer draws what entered it last on top.
     _watchTip: function() {
-        if (typeof MutationObserver === 'undefined' || !document.body || !document.body.showPopover) return;
+        if (typeof MutationObserver === 'undefined' || !document.body) return;
         var self = this, tip = null;
-        // vega-tooltip shows and hides the tooltip by its class.
-        var shown = new MutationObserver(function() { self._raiseTip(tip); });
+        var update = function() {
+            if (!tip._aovOver && tip.hasAttribute('popover')) return;
+            if (tip.showPopover) self._raiseTip(tip);
+            if (!tip.isConnected || !tip.classList.contains('visible')) return;
+            // When none of the four corners fits beside the pointer,
+            // vega-tooltip falls back to the upper left, even offscreen.
+            // Keep its placement on each axis where it already fits.
+            var b = tip.getBoundingClientRect(), v = self._visibleArea();
+            var left = Math.max(v.left, Math.min(v.right - b.width, b.left));
+            var top = Math.max(v.top, Math.min(v.bottom - b.height, b.top));
+            if (left !== b.left) tip.style.left = left + 'px';
+            if (top !== b.top) tip.style.top = top + 'px';
+        };
+        // Vega replaces the contents on each move and toggles visibility by
+        // class. Watching those lets us adjust the style without a feedback loop.
+        var shown = new MutationObserver(update);
         var find = function() {
             var now = document.getElementById('vg-tooltip-element');
             if (!now || now === tip) return;
             shown.disconnect();
             tip = now;
-            shown.observe(tip, {attributes: true, attributeFilter: ['class']});
-            self._raiseTip(tip);
+            shown.observe(tip, {childList: true, attributeFilter: ['class']});
+            update();
         };
         new MutationObserver(find).observe(document.body, {childList: true});
         find();
@@ -4814,7 +4828,6 @@ window.AoV = window.AoV || {
     // the page made a popover is the page's.
     _raiseTip: function(tip) {
         var was = tip._aovOver;
-        if (!was && tip.hasAttribute('popover')) return;
         var over = !tip.isConnected || !tip.classList.contains('visible') ? [] :
             Array.from(document.querySelectorAll(':modal, :popover-open, :fullscreen')).filter(function(e) { return e !== tip; });
         if (was && over.length && over.every(function(e) { return was.indexOf(e) !== -1; })) return;
