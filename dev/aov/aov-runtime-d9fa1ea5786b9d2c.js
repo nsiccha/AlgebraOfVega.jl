@@ -3142,8 +3142,7 @@ window.AoV = window.AoV || {
             var map = {};
             urls.forEach(function(url, i) { map[url] = texts[i]; });
             var body = (urls.length ? 'AoV._preload(' + JSON.stringify(map) + ');' : '') + seed;
-            // The same closing-tag rule as `_inlineVendored`.
-            return '<script>' + body.replace(/<\/(?=(?:script|style|head|body|html)\b)/gi, '<\\/') + '<\/script>';
+            return '<script>' + self._inlineText(body, true) + '<\/script>';
         });
     },
 
@@ -11690,24 +11689,26 @@ window.AoV = window.AoV || {
         });
     },
 
+    // Match Julia's _inline_text for both fetched data and vendored files.
+    // Keep regex delimiters intact and break up HTML comment openers only
+    // in scripts. This runtime is itself inlined, so split the opener here too.
+    _inlineText: function(text, isScript) {
+        var inline = text.replace(/<\/(?=(?:script|style|head|body|html)\b)/gi, '<\\/');
+        return isScript ? inline.replace(/<(?=!--)/g, '\\u003c') : inline;
+    },
+
     // A same-origin vendored <script src> / <link href> (`data-aov-vendor`,
     // emitted by `vega_head(source=:vendor)`) as a promise of the inline
     // <script> / <style> carrying its bytes, for a self-contained page. The
     // copy keeps its marker, so a saved page exports again like an inline one.
     _inlineVendored: function(el) {
-        var url = el.src || el.href, isScript = el.tagName === 'SCRIPT';
+        var self = this, url = el.src || el.href, isScript = el.tagName === 'SCRIPT';
         var mark = ' data-aov-vendor="' + el.getAttribute('data-aov-vendor').replace(/"/g, '&quot;') + '"';
         return fetch(url).then(function(r) {
             if (!r.ok) throw new Error('AoV.downloadPlotHtml: ' + url + ' answered HTTP ' + r.status);
             return r.text();
         }).then(function(text) {
-            // Inline element text must not spell a closing tag that ends the
-            // element early or that a text-substituting proxy keys on — the
-            // rule of the Julia side's `_inline_text`: `<\/` reads the same as
-            // `</` inside JS and CSS strings, and only `</` before those tag
-            // names is rewritten (a bare `</` can be a regex's `<` and its `/`).
-            // This runtime is itself inlined, so it never spells such a tag.
-            var inline = text.replace(/<\/(?=(?:script|style|head|body|html)\b)/gi, '<\\/');
+            var inline = self._inlineText(text, isScript);
             return isScript ? '<script' + mark + '>' + inline + '<\/script>'
                 : '<style' + mark + '>' + inline + '<\/style>';
         });
