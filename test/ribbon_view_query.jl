@@ -54,6 +54,13 @@ end
     # A typed-empty table, before the first rows stream in.
     empty_rows = (; (k => similar(getproperty(t, k), 0) for k in keys(t))...)
     @test why(ribbon_fig(empty_rows)) === :no_x_values
+    forced = ribbon_fig(empty_rows; intervals=true)
+    @test why(forced) === :no_x_values
+    pending = view_meta(to_vegalite(forced))
+    @test pending["view"] == "ribbons" && pending["live"]["empty"]
+    @test pending["live"]["start"] == "intervals"
+    @test isempty(pending["alt"]["data"]["values"])
+    @test isnothing(view_meta(to_vegalite(ribbon_fig(merge(empty_rows, (; dose=String[]))))))
     # A dense x grid (a time course).
     @test why(ribbon_fig(overlapping(; doses=1:13))) === :too_many_x
     @test why(data(overlapping(; groups=("A",), doses=1:13)) * mapping(:dose, :med) * lineribbon(bands=BANDS)) === :too_many_x

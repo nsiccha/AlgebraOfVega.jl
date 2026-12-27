@@ -26,7 +26,7 @@
 # panel, colour group, x), which the overlap score reads; `slots` the x values
 # in ascending order. A figure that misses one of these gets the condition it
 # misses, as the Symbol `ribbon_view` reports.
-function _ribbon_view_source(v)
+function _ribbon_view_source(v; prepare_empty=false)
     layers = _spec_layers_or_nothing(_spec_drawable(v))
     isnothing(layers) && return :no_ribbon
     found = [(i, l, a) for (i, l) in enumerate(layers)
@@ -45,7 +45,7 @@ function _ribbon_view_source(v)
     _ribbon_x_type(x_col) == "quantitative" || return :not_numeric_x
     color_field = haskey(layer.named, :color) ? _field_name(layer.named[:color]) : nothing
     _, facet_fields = _extract_facet_info(layer)
-    outer = _ribbon_outer_rows(a, layer, table, x_field, x_col, color_field, facet_fields)
+    outer = _ribbon_outer_rows(a, layer, table, x_field, x_col, color_field, facet_fields; prepare_empty)
     outer isa Symbol && return outer
     rows, lo, hi, slots = outer
     cells = NamedTuple{(:panel, :color, :x, :lo, :hi),Tuple{Tuple,Any,Float64,Float64,Float64}}[]
@@ -81,12 +81,20 @@ end
 # With bands= the column already holds the summary x values. Reject a dense
 # grid before copying its rows for the interval view. Raw draws instead use
 # the x values in their grouped summary, as before.
-function _ribbon_outer_rows(a::PrecomputedRibbonAnalysis, layer, table, x_field, x_col, color_field, facet_fields)
+function _ribbon_outer_rows(a::PrecomputedRibbonAnalysis, layer, table, x_field, x_col, color_field, facet_fields;
+                            prepare_empty=false)
     slots = _ribbon_slots(x_col)
+    # A browser can fill a typed bands= table directly. Keep the empty
+    # slot list distinct from a populated table with no usable positions.
+    T = Base.nonmissingtype(eltype(x_col))
+    if prepare_empty && slots === :no_x_values && isempty(x_col) && T <: Real && T !== Bool && T !== Union{}
+        slots = Any[]
+    end
     slots isa Symbol && return slots
     table_to_rows(table), string(first(a.bands[1])), string(last(a.bands[1])), slots
 end
-function _ribbon_outer_rows(a::LineRibbonAnalysis, layer, table, x_field, x_col, color_field, facet_fields)
+function _ribbon_outer_rows(a::LineRibbonAnalysis, layer, table, x_field, x_col, color_field, facet_fields;
+                            prepare_empty=false)
     p = maximum(a.probs)
     group_field = haskey(layer.named, :group) ? _field_name(layer.named[:group]) : "draw"
     rows = compute_ribbon_summary(table, x_field, _field_name(layer.positional[2]), group_field, [p];
@@ -138,7 +146,7 @@ _interval_view_analysis(a::PrecomputedRibbonAnalysis) = PrecomputedIntervalAnaly
 # interval lowering pending in `_aov.ribbonView` (see the top of this file).
 function _vegaspec_views(v::VegaSpec; interactive::Bool=true)
     vl = _lower_vegaspec(v; interactive)
-    src = _ribbon_view_source(v)
+    src = _ribbon_view_source(v; prepare_empty=true)
     src isa Symbol && return vl
     alt = _lower_vegaspec(_ribbon_intervals_spec(v, src); interactive)
     get!(Dict{String,Any}, vl, "_aov")["ribbonView"] = Dict{String,Any}("pending" => alt, "source" => src)
@@ -190,13 +198,16 @@ function _finish_ribbon_views!(vl::Dict)
     isempty(aov) && delete!(vl, "_aov")
     uncoloured = isnothing(src.color_field)
     uncoloured && _one_colour_intervals!(alt, src)
+    y, panels = _ribbon_y_scale(vl, src), _panel_y_scales(vl, src)
+    live = src.analysis isa PrecomputedRibbonAnalysis ? _live_ribbon_recipe(vl, alt, src, y, panels) : nothing
     if !_true_x_axis!(alt, vl, src)
         _slot_x_axis!(alt, src) || return vl
         uncoloured && _slot_undodged!(alt, src)
     end
-    (; score, pairs) = _ribbon_overlap(vl, src)
+    (; score, pairs) = _ribbon_overlap(src, y, panels)
     iv = src.analysis.intervals
     start = iv.start === :auto ? (score > iv.threshold ? "intervals" : "ribbons") : string(iv.start)
+    isempty(src.slots) && (start = "ribbons")
     # `pairs => false`: no two colour groups share an x in a facet panel (one
     # group, as without a colour mapping), so the score compared nothing and
     # the switch's tooltip leaves it out.
@@ -205,9 +216,46 @@ function _finish_ribbon_views!(vl::Dict)
     shown, other = start == "ribbons" ? (vl, alt) : (alt, vl)
     get!(Dict{String,Any}, other, "_aov")["ribbonView"] = meta(start == "ribbons" ? "intervals" : "ribbons")
     shown_meta = meta(start)
+    isnothing(live) || (shown_meta["live"] = live)
     shown_meta["alt"] = other
     get!(Dict{String,Any}, shown, "_aov")["ribbonView"] = shown_meta
     shown
+end
+
+# Only the summary's field names, scale settings and drawing policy travel
+# with the alternate spec. The browser reads the addressed table of the
+# finished drawing and derives the cells and slots from each batch of rows.
+function _live_ribbon_recipe(vl, alt, src, y, panels)
+    scale = _ribbon_x_scale(vl, src)
+    kind = _ribbon_dodge_kind(scale)
+    live = Dict{String,Any}(
+        "empty" => isempty(src.slots), "start" => string(src.analysis.intervals.start),
+        "maxX" => _RIBBON_INTERVAL_MAX_X, "span" => _RIBBON_DODGE_SPAN,
+        "x" => src.x_field, "color" => src.color_field, "lo" => src.lo, "hi" => src.hi,
+        "facets" => src.facet_fields, "y" => y,
+        "panels" => [(; key, y=sy) for (key, sy) in panels])
+    if !isnothing(kind)
+        live["scale"] = _dodged_x_scale(scale, alt, src, kind, 0.0)
+        live["as"] = _RIBBON_DODGE_FIELD
+        live["title"] = _interval_x_title(alt, src)
+    end
+    _each_encoded(alt) do d, _
+        enc = d["encoding"]
+        (_is_interval_x(get(enc, "x", nothing), src) && haskey(enc, "xOffset")) || return
+        axis = something(_as_dict(get(enc["x"], "axis", nothing)), Dict{String,Any}())
+        live["slotAxis"] = copy(axis)
+        _x_label_angle_configured(alt) || get!(live["slotAxis"], "labelAngle", 0)
+        if kind === :log && !haskey(axis, "values") && !haskey(axis, "tickCount") && get(scale, "clamp", false) !== true
+            live["ticks"] = _LOG_TICKS_125
+            xs = src.slots
+            live["wide"] = !isempty(xs) && first(xs) > 0 && log10(last(xs)) - log10(first(xs)) > 2
+        end
+        isnothing(src.color_field) && return
+        live["offset"] = enc["xOffset"]
+        c = _as_dict(get(enc, "color", nothing))
+        !isnothing(c) && haskey(c, "sort") && (live["sort"] = c["sort"])
+    end
+    live
 end
 
 # The interval layers of a ribbon without a colour mapping, in the ribbon's one
@@ -337,7 +385,9 @@ function _true_x_axis!(alt::Dict, vl::Dict, src)
     scale = _ribbon_x_scale(vl, src)
     kind = _ribbon_dodge_kind(scale)
     isnothing(kind) && return false
-    gap = _ribbon_dodge_gap(src.slots, kind)
+    # A deferred drawing gets the same quantitative axis and observed-x
+    # detail as a populated one. No group can move until its rows arrive.
+    gap = isempty(src.slots) ? 0.0 : _ribbon_dodge_gap(src.slots, kind)
     isnothing(gap) && return false
     color = Ref{Any}(nothing)
     marked = Ref(false)
@@ -584,9 +634,7 @@ end
 # at its edge, so the bands are measured as drawn, cut to the domain.
 # `pairs`: whether some pair of groups shared an x in a panel; without one (one
 # group, as without a colour mapping) the score is 0.0 and compared nothing.
-function _ribbon_overlap(vl::Dict, src)
-    y = _ribbon_y_scale(vl, src)
-    panels = _panel_y_scales(vl, src)
+function _ribbon_overlap(src, y, panels)
     scale_of(panel) = get(panels, panel, y)
     tr(v, panel) = scale_of(panel).log ? (v > 0 ? log10(v) : NaN) : v
     function cut(v, panel)
@@ -733,6 +781,11 @@ picker). Returns `(; offered, why_not, start, score, threshold)`:
   `nothing` when `intervals=true`/`false` fixes the start.
 
 `start`, `score` and `threshold` are `nothing` when the switch is not offered.
+An empty numeric `bands=` table reports `:no_x_values` at export. In the
+browser, filling it can enable the switch. Row updates recalculate spacing
+and overlap and apply the starting rule until the reader chooses a drawing.
+While there are no usable x values or more than $(_RIBBON_INTERVAL_MAX_X),
+only ribbons are available. The reader's choice resumes when the switch returns.
 """
 ribbon_view(spec::Union{Layer,Layers,VegaSpec};
             auto_remap::Union{Nothing,NamedTuple}=nothing) =
@@ -747,7 +800,7 @@ ribbon_view(spec::Union{Layer,Layers,VegaSpec}, sc::Scales;
 # checks last — another layer's x values miss the slots.
 function _ribbon_view_facts(vl, spec, auto_remap)
     rv = _ribbon_view_meta(vl)
-    if !isnothing(rv)
+    if !isnothing(rv) && !get(get(rv, "live", Dict()), "empty", false)
         threshold = rv["threshold"]
         return (; offered=true, why_not=nothing, start=Symbol(rv["start"]), score=Float64(rv["score"]),
                   threshold=isnothing(threshold) ? nothing : Float64(threshold))

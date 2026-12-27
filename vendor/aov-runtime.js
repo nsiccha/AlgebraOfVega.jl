@@ -2700,9 +2700,27 @@ window.AoV = window.AoV || {
         var specs = {};
         specs[rv.view] = this._withoutRibbonView(spec);
         specs[rv.alt._aov.ribbonView.view] = this._withoutRibbonView(rv.alt);
-        var view = keep && prev && specs[prev.view] ? prev.view : rv.view;
-        this._ribbonViews[id] = {view: view, specs: specs, score: rv.score, threshold: rv.threshold,
-                                 pairs: rv.pairs !== false};
+        var available = !(rv.live && rv.live.empty);
+        var choice = keep && prev && prev.choice;
+        var view = available && keep && prev ? choice || (prev.available ? prev.view : rv.view) : rv.view;
+        var st = this._ribbonViews[id] = {view: view, specs: specs, score: rv.score, threshold: rv.threshold,
+                                        pairs: rv.pairs !== false, available: available, choice: choice};
+        if (rv.live) {
+            st.live = rv.live;
+            st.template = specs.intervals;
+            var dx = specs.intervals._aov && specs.intervals._aov.dodgeX;
+            if (dx && !rv.live.empty) {
+                st.geometry = JSON.stringify([dx.span, dx.domain]);
+                if (rv.live.wide) st.geometry += 'wide';
+            }
+            // Read the name *after* table naming, including a ribbon next to
+            // an independently updated layer. A merged source has a row tag.
+            this._ribbonNodes(specs.ribbons, function(node, data, tag) {
+                if (!node._lr_layer || st.source) return;
+                st.source = data && data.name || 'source_0';
+                st.tag = tag;
+            });
+        }
         return specs[view];
     },
     _withoutRibbonView: function(spec) {
@@ -2719,8 +2737,14 @@ window.AoV = window.AoV || {
     setRibbonView: function(id, view) {
         this._settleWaiting(id);
         var st = this._ribbonViews[id];
-        if (!st || !st.specs[view]) return false;
+        if (!st || !st.available || (view !== 'ribbons' && view !== 'intervals')) return false;
+        st.choice = view; // Clicking the already pressed button also pins it.
         if (st.view === view) return true;
+        this._showRibbonView(id, st, view);
+        return true;
+    },
+    _showRibbonView: function(id, st, view) {
+        var viewport = view === st.view && this._results[id] ? this._viewportState(this._results[id]) : null;
         st.view = view;
         var pristine = this._cloneSpec(st.specs[view], true);
         // Rows sent since the first render: as `_refitRows` left the plot.
@@ -2738,10 +2762,9 @@ window.AoV = window.AoV || {
         }
         var live = (this._liveRows[id] || {})[this._topDataset(pristine)];
         if (live) shown = this._withRibbonGroups(shown, live) || shown;
-        this._embed(id, shown, this._embedOpts[id], true);
+        this._embed(id, shown, this._embedOpts[id], true, null, viewport);
         this._origSpecs[id] = pristine;
         this._dataChanged(id);
-        return true;
     },
 
     // The switch of a plot with two drawings: a pressed/unpressed pair of
@@ -2756,7 +2779,7 @@ window.AoV = window.AoV || {
         var self = this, st = this._ribbonViews[id];
         var sel = '[data-aov-ribbon-view-for="' + id + '"]';
         var buttons = this._ownRibbonButtons(el, sel);
-        if (!st) {
+        if (!st || !st.available) {
             buttons.forEach(function(b) {
                 var group = b.parentElement;
                 b.remove();
@@ -5556,6 +5579,7 @@ window.AoV = window.AoV || {
         if (!changeset) rows = this._freshRows(rows);
         var live = this._liveRows[id] = this._liveRows[id] || {};
         live[name] = rows;
+        if (this._refreshRibbonView(id, name, rows)) return;
         var refit = this._refitRows(id, name);
         if (!this._regroupRibbons(id, name) && !refit) {
             var cur = this._cur[id];
@@ -5590,6 +5614,318 @@ window.AoV = window.AoV || {
                 return k !== 'data' && k !== 'datasets' && k !== 'values' && walk(x[k]);
             });
         })(spec);
+    },
+
+    // Visit views, carrying the inline table and any merged-layer filter
+    // down to the actual marks. Never walk into the data or metadata.
+    _ribbonNodes: function(spec, visit) {
+        var filter = this._LAYER_FILTER;
+        (function walk(node, data, tag) {
+            if (!node) return;
+            data = node.data || data;
+            (node.transform || []).forEach(function(t) {
+                var match = t && typeof t.filter === 'string' && filter.exec(t.filter);
+                if (match) tag = match[1];
+            });
+            visit(node, data, tag);
+            ['layer', 'hconcat', 'vconcat', 'concat'].forEach(function(key) {
+                (node[key] || []).forEach(function(child) { walk(child, data, tag); });
+            });
+            walk(node.spec, data, tag);
+        })(spec);
+    },
+
+    // As in _ribbon_slots and _ribbon_view_source, count x even if the
+    // outer band is missing. Stop on the first position over the limit.
+    _ribbonBatch: function(id, st, rows) {
+        var r = st.live, xs = new Set(), cells = [];
+        st.onSlots = false;
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (!row || row.__aov_pad === true || (st.tag !== undefined && row.__src !== st.tag)) continue;
+            if (!Number.isFinite(row[r.x])) continue;
+            xs.add(row[r.x]);
+            if (xs.size > r.maxX) return null;
+            if (Number.isFinite(row[r.lo]) && Number.isFinite(row[r.hi])) cells.push(row);
+        }
+        if (!xs.size) return null;
+        var slots = Array.from(xs).sort(function(a, b) { return a - b; });
+        var log = r.scale && r.scale.type === 'log', gap = Infinity;
+        if (r.scale && (!log || slots[0] > 0)) {
+            for (var j = 1; j < slots.length; j++) {
+                gap = Math.min(gap, log ? Math.log(slots[j]) - Math.log(slots[j-1]) : slots[j] - slots[j-1]);
+            }
+        }
+        st.onSlots = !Number.isFinite(gap);
+        if (st.onSlots && !this._ribbonOnSlots(id, st, xs)) return null;
+        var groups = r.color ? this._rowGroups(cells, this._fieldRef(r.color), r.sort === null) : [];
+        if (Array.isArray(r.sort)) {
+            var rest = new Set(groups);
+            groups = r.sort.filter(function(g) { return rest.delete(g); }).concat(Array.from(rest));
+        }
+        var wide = r.ticks && Math.log10(slots[slots.length - 1]) - Math.log10(slots[0]) > 2;
+        return {cells: cells, slots: slots, groups: groups, wide: wide, span: Number.isFinite(gap) ? gap * r.span : null};
+    },
+
+    // A nominal axis cannot place an observation or a reference line
+    // between slots. Check every layer, as _x_on_slots does at export.
+    _ribbonOnSlots: function(id, st, xs) {
+        var self = this, ok = true;
+        self._ribbonNodes(st.template, function(node, data, tag) {
+            if (!node.encoding || !ok) return;
+            ['x', 'x2'].forEach(function(ch) {
+                var e = node.encoding[ch];
+                if (!e) return;
+                if ('datum' in e || e.aggregate || e.bin || e.timeUnit) { ok = false; return; }
+                if (!e.field) return;
+                var f = e.field === st.live.as ? st.live.x : self._fieldName(e.field);
+                var name = data && data.name || 'source_0';
+                var rows = self._liveRows[id][name] || (data && self._rowsFromColumns(data.values));
+                if (!rows || rows.some(function(row) {
+                    return row.__aov_pad !== true && (tag === undefined || row.__src === tag) &&
+                        row[f] != null && !xs.has(row[f]);
+                })) ok = false;
+            });
+        });
+        return ok;
+    },
+
+    // _ribbon_overlap in src/ribbon_view.jl. Each pair compares only its
+    // shared positions within one panel. Clamp before taking logs and use
+    // the outer-band extent unless a scale fixes the range.
+    _ribbonOverlap: function(r, cells) {
+        if (!r.color) return {score: 0, pairs: false};
+        var scales = new Map(), panels = new Map(), lo = Infinity, hi = -Infinity;
+        r.panels.forEach(function(p) { scales.set(JSON.stringify(p.key), p.y); });
+        function coordinate(y, v) {
+            if (y.clamp && y.domain) {
+                var a = y.domain[0], b = y.domain[1];
+                v = Math.max(Math.min(a, b), Math.min(v, Math.max(a, b)));
+            }
+            return y.log ? Math.log10(v) : v;
+        }
+        cells.forEach(function(row) {
+            var key = JSON.stringify(r.facets.map(function(f) { return row[f]; }));
+            var y = scales.get(key) || r.y, a = coordinate(y, row[r.lo]), b = coordinate(y, row[r.hi]);
+            if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+            var p = panels.get(key), group = row[r.color];
+            if (!p) panels.set(key, p = {y: y, lo: Infinity, hi: -Infinity, bands: new Map()});
+            p.lo = Math.min(p.lo, a, b);
+            p.hi = Math.max(p.hi, a, b);
+            lo = Math.min(lo, p.lo);
+            hi = Math.max(hi, p.hi);
+            if (!p.bands.has(group)) p.bands.set(group, new Map());
+            p.bands.get(group).set(row[r.x], [Math.min(a, b), Math.max(a, b)]);
+        });
+        var self = this, score = 0, pairs = false;
+        panels.forEach(function(p) {
+            var dom = p.y.domain, groups = Array.from(p.bands.values());
+            var range = dom ? coordinate(p.y, dom[1]) - coordinate(p.y, dom[0]) :
+                r.y.per_panel ? p.hi - p.lo : hi - lo;
+            if (!Number.isFinite(range) || range <= 0) return;
+            var best = self._maxRibbonOverlap(groups, range);
+            if (best !== null) { pairs = true; score = Math.max(score, best); }
+        });
+        return {score: score, pairs: pairs};
+    },
+
+    // Find the best distinct pair without enumerating all colour pairs.
+    // For two sets of groups on the same shared grid, once the order of
+    // their endpoints is fixed, each intersection is zero or a difference
+    // of two known endpoints. The sum then separates into a term per side:
+    // each side can pick its best group against any member of the other.
+    _maxRibbonOverlap: function(groups, range) {
+        var best = -1, xs = new Set();
+        groups.forEach(function(g) { g.forEach(function(_, x) { xs.add(x); }); });
+        var slots = Array.from(xs);
+        function overlap(a, b) {
+            var sum = 0, n = 0;
+            a.forEach(function(v, x) {
+                var w = b.get(x);
+                if (!w) return;
+                sum += Math.max(0, Math.min(v[1], w[1]) - Math.max(v[0], w[0])) / range;
+                n++;
+            });
+            if (!n) return -1;
+            best = Math.max(best, sum / n);
+            return sum / n;
+        }
+        function winner(side, other) {
+            var group, score = -1;
+            side.forEach(function(g) {
+                var s = overlap(g, other);
+                if (s > score) { score = s; group = g; }
+            });
+            return group;
+        }
+        function bounds(side, x) {
+            var low = [Infinity, Infinity], high = [-Infinity, -Infinity], width = 0, count = 0;
+            side.forEach(function(g) {
+                var v = g.get(x);
+                if (!v) return;
+                count++;
+                width = Math.max(width, v[1] - v[0]);
+                for (var k = 0; k < 2; k++) {
+                    low[k] = Math.min(low[k], v[k]);
+                    high[k] = Math.max(high[k], v[k]);
+                }
+            });
+            return {low: low, high: high, width: width, count: count};
+        }
+        function cross(a, b) {
+            if (!a.length || !b.length) return;
+            if (a.length === 1) { winner(b, a[0]); return; }
+            if (b.length === 1) { winner(a, b[0]); return; }
+            var split, upper = 0, n = 0;
+            for (var k = 0; k < slots.length; k++) {
+                var x = slots[k];
+                var l = bounds(a, x), r = bounds(b, x);
+                if (!l.count || !r.count) continue;
+                if (l.count < a.length || r.count < b.length) {
+                    var side = l.count < a.length ? a : b, other = side === a ? b : a;
+                    cross(side.filter(function(g) { return g.has(x); }), other);
+                    cross(side.filter(function(g) { return !g.has(x); }), other);
+                    return;
+                }
+                n++;
+                var extent = Math.min(l.high[1], r.high[1]) - Math.max(l.low[0], r.low[0]);
+                if (extent <= 0) continue;
+                upper += Math.min(l.width, r.width, extent) / range;
+                for (var i = 0; !split && i < 2; i++) for (var j = 0; j < 2; j++) {
+                    if (l.high[i] > r.low[j] && r.high[j] > l.low[i]) split = [x, i, j];
+                }
+            }
+            if (!n) return;
+            best = Math.max(0, best);
+            if (upper / n <= best) return;
+            if (!split) {
+                overlap(winner(a, b[0]), winner(b, a[0]));
+                return;
+            }
+            // Split one unresolved endpoint comparison at its median.
+            // Opposite halves settle that comparison, same-side halves
+            // halve the input. There are at most four comparisons per x.
+            function endpoints(side, k) { return side.map(function(g) { return g.get(split[0])[k]; }); }
+            var values = endpoints(a, split[1]).concat(endpoints(b, split[2]));
+            var mid = Math.floor(values.length / 2), pivot = values.sort(function(u, v) { return u - v; })[mid];
+            var ties = mid - values.indexOf(pivot);
+            function partition(side, k) {
+                var halves = [[], []];
+                side.forEach(function(g) {
+                    var v = g.get(split[0])[k];
+                    halves[v < pivot || (v === pivot && ties-- > 0) ? 0 : 1].push(g);
+                });
+                return halves;
+            }
+            var left = partition(a, split[1]), right = partition(b, split[2]);
+            left.forEach(function(u) { right.forEach(function(v) { cross(u, v); }); });
+        }
+        function within(side) {
+            if (side.length < 2) return;
+            var mid = Math.floor(side.length / 2), a = side.slice(0, mid), b = side.slice(mid);
+            within(a);
+            within(b);
+            cross(a, b);
+        }
+        within(groups);
+        return best < 0 ? null : best;
+    },
+
+    // Rebuild from the Julia template, never from an already padded scale.
+    // With no usable gap, the x values become ordered slots as in _slot_x_axis!.
+    _liveIntervalSpec: function(st, batch) {
+        var self = this, r = st.live, spec = self._cloneSpec(st.template, false);
+        var numeric = batch.span !== null, scale = Object.assign({}, r.scale), dom = scale.domain;
+        var log = scale.type === 'log', half = batch.span / 2, field = self._fieldRef(r.x);
+        if (Array.isArray(dom) && dom.length === 2 && dom.every(Number.isFinite) && dom[0] < dom[1]) {
+            scale.domain = log ? [dom[0] * Math.exp(-half), dom[1] * Math.exp(half)] : [dom[0] - half, dom[1] + half];
+        }
+        var dx = {field: r.x, title: r.title, by: r.color, domain: batch.groups, span: batch.span,
+                  scale: log ? 'log' : 'linear', as: r.as};
+        if (numeric) (spec._aov || (spec._aov = {})).dodgeX = dx;
+        else if (spec._aov) delete spec._aov.dodgeX;
+        // Empty tables gave _apply_log_ticks! no span to measure. Use
+        // Julia's 1-2-5 ticks up to two decades and powers of ten beyond.
+        var ticks = batch.wide ? r.ticks.filter(function(_, i) { return i % 3 === 0; }) : r.ticks;
+        self._ribbonNodes(spec, function(node) {
+            (node.params || []).forEach(function(p) {
+                var channels = p.select && p.select.encodings;
+                if (p.bind !== 'scales' || !Array.isArray(channels)) return;
+                if (numeric && !channels.includes('x')) channels.unshift('x');
+                if (!numeric) p.select.encodings = channels.filter(function(c) { return c !== 'x'; });
+            });
+            var enc = node.encoding, x = enc && enc.x;
+            if (!x || !x.field) return;
+            var wasNumeric = x.field === r.as, interval = wasNumeric || (x.field === field && (enc.xOffset || node._undodged));
+            if (wasNumeric) node.transform = node.transform.filter(function(t) { return t.as !== r.as; });
+            if (!numeric) {
+                if (wasNumeric) {
+                    x.field = field;
+                    x.title = r.title;
+                    x.axis = Object.assign({}, r.slotAxis);
+                    if (r.offset) enc.xOffset = r.offset; else node._undodged = true;
+                }
+                x.type = 'nominal';
+                x.scale = {domain: batch.slots};
+                delete x.sort;
+                return;
+            }
+            if (!interval && x.field !== field) return;
+            x.type = 'quantitative';
+            x.scale = scale;
+            if (ticks && x.axis !== null) x.axis = Object.assign({}, x.axis, {values: ticks, tickCount: ticks.length});
+            if (!interval) return;
+            if (!wasNumeric) {
+                delete enc.xOffset;
+                delete node._undodged;
+                x.field = r.as;
+                x.title = null;
+                x.axis = Object.assign({}, x.axis, {title: r.title});
+                var detail = {field: field, type: 'nominal', title: r.title || r.x};
+                enc.detail = enc.detail ? [].concat(enc.detail, detail) : detail;
+            }
+            var expr = self._dodgeXExpr(dx.field, dx.by, dx.domain, dx.span, dx.scale);
+            node.transform = (node.transform || []).concat([{as: dx.as, calculate: expr}]);
+        });
+        return spec;
+    },
+
+    // The automatic start follows each batch until the reader picks a
+    // drawing. A temporarily unavailable switch never forgets that choice.
+    // Return true only if a new embed has already taken the changed rows.
+    _refreshRibbonView: function(id, name, rows) {
+        var st = this._ribbonViews[id];
+        if (!st || !st.live || !st.source) return false;
+        if (name !== st.source) {
+            // Only a slot axis depends on the other layers' positions.
+            if (!st.onSlots) return false;
+            rows = this._currentRows(id, st.source);
+        }
+        var batch = this._ribbonBatch(id, st, rows), view = 'ribbons', changed = false;
+        st.available = !!batch;
+        if (batch) {
+            var result = this._ribbonOverlap(st.live, batch.cells);
+            // Match Julia's ties-to-even tooltip, retaining the unrounded
+            // value for the strict threshold comparison.
+            var scaled = result.score * 1000, rounded = Math.round(scaled);
+            st.score = (rounded - scaled === 0.5 && rounded % 2 ? rounded - 1 : rounded) / 1000;
+            st.pairs = result.pairs;
+            view = st.choice || (st.live.start === 'auto' ?
+                (result.score > st.threshold ? 'intervals' : 'ribbons') : st.live.start);
+            var key = JSON.stringify(batch.span === null ? batch.slots : [batch.span, batch.groups]);
+            if (batch.wide) key += 'wide';
+            if (st.geometry !== key) {
+                st.specs.intervals = this._liveIntervalSpec(st, batch);
+                st.geometry = key;
+                changed = true;
+            }
+        }
+        if (view !== st.view || (changed && view === 'intervals')) {
+            this._showRibbonView(id, st, view);
+            return true;
+        }
+        this._ribbonViewControls(id, this._els[id]);
+        return false;
     },
 
     // A coloured lineribbon/ribbon draws each colour group as its own
