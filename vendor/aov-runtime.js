@@ -3941,6 +3941,7 @@ window.AoV = window.AoV || {
                         if (slot) slot.area.style.minHeight = '';
                         self._watchScrollFrame(id);
                         self._syncCsvEntries(id);
+                        self._readoutReopen(id);
                     }
                     return result;
                 };
@@ -9782,6 +9783,15 @@ window.AoV = window.AoV || {
     // It needs no mouse: a finger slides it sideways or taps it open
     // (_attachTouch), and the plot is a tab stop whose arrow keys step it from
     // x to x (_readoutKey).
+    // Options (`config(readout=(; hold, stops, focus, note))`, an object in
+    // `_aov.readout`; none of them changes a figure that sets none):
+    // - `hold`: a line or band that steps after its rows (`step-after`) has a
+    //   value between them, so at any x it lists the row it holds there
+    //   (_readoutHeld). Where every line of a panel does, the pointer reads at
+    //   its own x instead of at the nearest row's (_readoutPlace);
+    // - `stops`: the x values the arrow keys stop at, instead of every row's;
+    // - `focus`: the x the readout opens at when the keyboard reaches the plot;
+    // - `note`: the column whose text follows a series' value.
     // The plan is read from the spec as embedded, the values from the
     // scenegraph, so picker remaps, data updates and drawings switches are
     // read as drawn. Listeners on the element look the view up by id (R3).
@@ -9793,7 +9803,7 @@ window.AoV = window.AoV || {
     // one), y and y2 fields, colour field, y title, and any x-bin specification
     // for histograms. Null when the figure gets no readout.
     _readoutPlan: function(spec, namePrefix) {
-        var aov = (spec && spec._aov) || {};
+        var aov = (spec && spec._aov) || {}, opts = this._readoutOptions(aov.readout);
         if (!spec || aov.readout === false || spec.hconcat || spec.repeat) return null;
         if (spec.concat) return namePrefix === undefined && this._isPanelWrap(spec) ? this._readoutStackPlan(spec, aov) : null;
         if (spec.vconcat) return namePrefix === undefined ? this._readoutStackPlan(spec, aov) : null;
@@ -9805,7 +9815,7 @@ window.AoV = window.AoV || {
             (inner.resolve && inner.resolve.scale && inner.resolve.scale.x === 'independent'));
         var plan = {units: {}, order: [], x: null, xFields: [], xType: null, xTitle: null, xTitled: false,
             faceted: faceted, series: null, panel: this._panelLabelsOf(spec)};
-        var paths = false, config = spec.config || {}, passiveTitles = {};
+        var paths = false, step, config = spec.config || {}, passiveTitles = {};
         units.forEach(function(u, i) {
             if (!u || u.layer) return;
             var enc = layered ? Object.assign({}, top, u.encoding || {}) : (u.encoding || {});
@@ -9849,7 +9859,8 @@ window.AoV = window.AoV || {
             // is drawn as a layer of its own, the mark itself first.
             var base = prefix + (layered ? 'layer_' + i + '_' : '');
             var name = base + (this._readoutOverlaid(markDef, enc, config) ? 'layer_0_marks' : 'marks');
-            plan.units[name] = {mark: mark, step: markDef.interpolate === 'step-after', x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
+            step = markDef.interpolate === 'step-after';
+            plan.units[name] = {mark: mark, step: step, hold: step && !!opts.hold, note: opts.note || null, x: xf, edges: edges, bin: bin, y: yf, y2: enc.y2 && this._fieldName(enc.y2.field), color: color,
                 title: this._readoutTitleText(y.axis && y.axis.title) || this._readoutTitleText(y.title) || tipTitle ||
                     (yCount ? 'Count of Records' : this._fieldName(y.field)),
                 tip: tipTitle, label: typeof u._aov_label === 'string' ? u._aov_label : this._readoutDatumName(color ? {} : enc),
@@ -9862,10 +9873,24 @@ window.AoV = window.AoV || {
                 if (pt) { plan.xTitle = pt; plan.xTitled = true; break; }
             }
         }
-        if (!plan.order.length || !(paths || dodge || aov.readout === true)) return null;
+        if (!plan.order.length || !(paths || dodge || aov.readout)) return null;
         plan.paths = paths;
+        plan.keys = this._readoutKeysOf(opts, plan.xType);
         return plan;
     },
+    // The options object of a `readout` setting; none for `true` or `false`.
+    _readoutOptions: function(readout) { return readout && typeof readout === 'object' ? readout : {}; },
+    // Where the keyboard reads: the `stops` and `focus` options as x values.
+    // A date or time is written as the rows write theirs, so it parses alike.
+    _readoutKeysOf: function(opts, xType) {
+        var value = function(v) { return xType === 'temporal' && typeof v === 'string' ? +new Date(v) : +v; };
+        var given = function(v) { return v !== null && v !== undefined; };
+        return {stops: given(opts.stops) ? [].concat(opts.stops).map(value).filter(isFinite) : null,
+            focus: given(opts.focus) && isFinite(value(opts.focus)) ? value(opts.focus) : null};
+    },
+    // The `stops` and `focus` of a panel: its own in a stack whose panels keep
+    // their own x, else the figure's.
+    _readoutKeys: function(plan, scope) { return (plan.panelKeys && plan.panelKeys[scope.k]) || plan.keys; },
     // Describe a binned x encoding so `_readoutItems` can recover `[lo, hi]`
     // from either Vega-Lite's generated `bin_*` fields (unfaceted/wrapped
     // histograms) or explicit `x`/`x2` edge fields (faceted `col=`/`row=`
@@ -9963,12 +9988,19 @@ window.AoV = window.AoV || {
         var ownX = !!(spec.resolve && spec.resolve.scale && spec.resolve.scale.x === 'independent');
         var self = this, panels = aov.panels || [], paths = false, wrapped = !!spec.concat || ownX;
         var plan = {units: {}, order: [], x: null, xFields: [], xType: null, xTitle: null, xTitled: false,
-            faceted: false, stacked: !wrapped, wrapped: wrapped, series: null, panelTitles: {}};
+            faceted: false, stacked: !wrapped, wrapped: wrapped, series: null, panelTitles: {},
+            keys: {stops: null, focus: null}, panelKeys: ownX ? {} : null};
         (spec.concat || spec.vconcat).forEach(function(child, k) {
             if ((panels[k] || {}).readout === false) return;
-            var sub = self._readoutPlan(Object.assign({}, child, {_aov: {readout: true}},
+            var opts = Object.assign({}, self._readoutOptions(aov.readout), self._readoutOptions((panels[k] || {}).readout));
+            var sub = self._readoutPlan(Object.assign({}, child, {_aov: {readout: opts}},
                 spec.config ? {config: spec.config} : {}), 'concat_' + k + '_');
             if (!sub) return;
+            // On one x, the first panel that sets the stops or the focus sets
+            // them for the stack.
+            if (ownX) plan.panelKeys[k] = sub.keys;
+            else plan.keys = {stops: plan.keys.stops || sub.keys.stops,
+                focus: plan.keys.focus === null ? sub.keys.focus : plan.keys.focus};
             if (plan.x === null) { plan.x = sub.x; plan.xType = sub.xType; plan.xTitle = sub.xTitle; plan.xTitled = sub.xTitled; }
             else if (!plan.xTitled && sub.xTitled) { plan.xTitle = sub.xTitle; plan.xTitled = true; }
             (sub.xFields || [sub.x]).forEach(function(f) { if (f && plan.xFields.indexOf(f) < 0) plan.xFields.push(f); });
@@ -9985,7 +10017,7 @@ window.AoV = window.AoV || {
             });
             if (!wrapped) plan.panelTitles[k] = titles.join(', ');
         });
-        if (!plan.order.length || !(paths || aov.readout === true)) return null;
+        if (!plan.order.length || !(paths || aov.readout)) return null;
         return plan;
     },
     // The plot area a stack's readout spans: from its top panel's to its
@@ -9997,7 +10029,7 @@ window.AoV = window.AoV || {
             x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y);
             x1 = Math.max(x1, s.x + s.width); y1 = Math.max(y1, s.y + s.height);
         });
-        return {group: null, x: x0, y: y0, width: x1 - x0, height: y1 - y0};
+        return {group: null, k: 0, x: x0, y: y0, width: x1 - x0, height: y1 - y0};
     },
     _readoutAllItems: function(plan, scopes) {
         var self = this;
@@ -10005,7 +10037,7 @@ window.AoV = window.AoV || {
     },
     _readoutState: function(id) {
         return this._readouts[id] || (this._readouts[id] = {plan: null, box: null, rule: null, key: null, tip: false,
-            at: null, held: false, slides: false});
+            at: null, keyed: false, held: false, slides: false});
     },
     _readoutOwnsLink: function(id) {
         var st = this._readouts[id], link = this._link(id);
@@ -10045,6 +10077,8 @@ window.AoV = window.AoV || {
         // The browser took the swipe over, to scroll.
         el.addEventListener('pointercancel', function() { if (mine()) self._slideEnd(id); });
         el.addEventListener('keydown', function(ev) { if (mine() && ev.target === el) self._readoutKey(id, ev); });
+        // By the keyboard only: a click or tap reads where it points.
+        el.addEventListener('focus', function() { if (mine() && el.matches(':focus-visible')) self._readoutFocus(id); });
         el.addEventListener('blur', function() { if (mine()) self._readoutHide(id, true); });
     },
     // What lets a finger and the keyboard reach the readout: the plot element
@@ -10108,9 +10142,11 @@ window.AoV = window.AoV || {
     // and previous x that has data, on into the neighbouring panel at a
     // panel's end, Home and End go to its first and last x, Escape hides it.
     // With no readout shown, → starts at the figure's first x and ← at its
-    // last. A plot wider than its frame scrolls along.
+    // last. A plot wider than its frame scrolls along. With `stops` (see the
+    // section's head) the keys go from stop to stop, and ↑ and ↓ do as → and
+    // ← do, as on a slider; with `focus` the readout opens there.
     _readoutKey: function(id, ev) {
-        var st = this._readouts[id], view = this.views[id], self = this;
+        var st = this._readouts[id], view = this.views[id];
         if (!st || !st.plan || !view || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
         if (ev.key === 'Escape') {
             if (!st.at) return;
@@ -10120,36 +10156,99 @@ window.AoV = window.AoV || {
             this._readoutHide(id, true);
             return;
         }
-        var step = {ArrowRight: 1, ArrowLeft: -1, Home: 1, End: -1}[ev.key];
+        var step = {ArrowRight: 1, ArrowLeft: -1, ArrowUp: 1, ArrowDown: -1, Home: 1, End: -1}[ev.key];
         if (!step) return;
-        var scopes = this._readoutScopes(view, st.plan);
-        var panels = (st.plan.stacked ? [this._readoutSpan(scopes)] : scopes).filter(Boolean).map(function(scope) {
-            var items = st.plan.stacked ? self._readoutAllItems(st.plan, scopes) : self._readoutItems(st.plan, scope);
-            return {scope: scope, items: items, stops: self._readoutStops(items, scope)};
-        }).filter(function(p) { return p.stops.length; });
+        var plan = st.plan, panels = this._readoutPanels(view, plan);
+        if (/^Arrow(Up|Down)$/.test(ev.key) && !panels.some(function(p) { return p.keys.stops; })) return;
         if (!panels.length) return;
         ev.preventDefault();
-        var at = st.at, k = at ? panels.findIndex(function(p) { return p.scope.x === at.x && p.scope.y === at.y; }) : -1;
+        var at = st.at, k = at ? panels.findIndex(function(p) { return p.scope.k === at.k; }) : -1;
         var i;
         if (ev.key === 'Home' || ev.key === 'End') {
             k = Math.max(k, 0);
             i = step > 0 ? 0 : panels[k].stops.length - 1;
         } else if (k < 0) {
+            if (this._readoutFocus(id)) return;
             k = step > 0 ? 0 : panels.length - 1;
             i = step > 0 ? 0 : panels[k].stops.length - 1;
         } else {
-            i = this._stopNear(panels[k].stops, at.value) + step;
+            i = this._stopBeyond(panels[k].stops, at.value, step);
         }
         // An x that has nothing to list (a cloud of points) is passed over.
         for (; panels[k]; k += step, i = panels[k] && step < 0 ? panels[k].stops.length - 1 : 0) {
             for (; i >= 0 && i < panels[k].stops.length; i += step) {
-                var hits = this._readoutHits(panels[k].items, panels[k].stops[i]);
-                if (!this._readoutEntries(view, st.plan, hits).length) continue;
-                this._readoutReveal(id, view, panels[k].stops[i].x);
-                this._readoutShow(id, view, this._readoutFrame(view), panels[k].scope, hits, panels[k].items, true);
-                return;
+                if (this._readoutStop(id, view, panels[k], panels[k].stops[i])) return;
             }
         }
+    },
+    // The panels the keyboard reads, left to right and top to bottom: each
+    // with its items, its `stops` and `focus` options and the x positions the
+    // arrow keys stop at. One without a position is left out.
+    _readoutPanels: function(view, plan) {
+        var self = this, scopes = this._readoutScopes(view, plan);
+        return (plan.stacked ? [this._readoutSpan(scopes)] : scopes).filter(Boolean).map(function(scope) {
+            var items = plan.stacked ? self._readoutAllItems(plan, scopes) : self._readoutItems(plan, scope);
+            var p = {scope: scope, items: items, keys: self._readoutKeys(plan, scope), stops: self._readoutStops(items, scope)};
+            if (p.keys.stops) p.stops = self._readoutGivenStops(view, p, p.keys.stops);
+            return p;
+        }).filter(function(p) { return p.stops.length; });
+    },
+    // The keyboard reaching a plot opens its readout at the `focus` option's
+    // x, in the first panel that shows it. Returns whether it did.
+    _readoutFocus: function(id) {
+        var self = this, st = this._readouts[id], view = this.views[id];
+        if (!st || !st.plan || !view || st.at) return false;
+        return this._readoutPanels(view, st.plan).some(function(p) {
+            var stop = p.keys.focus === null ? null : self._readoutGivenStops(view, p, [p.keys.focus])[0];
+            return !!stop && self._readoutStop(id, view, p, stop);
+        });
+    },
+    // A new drawing of the focused plot (a resize, a theme) shows the x the
+    // keyboard had open again, on a figure that sets where the keyboard reads.
+    _readoutReopen: function(id) {
+        var st = this._readouts[id], view = this.views[id], el = this._els[id], at = st && st.at;
+        if (!at || !st.keyed || !st.plan || !view || document.activeElement !== el || (st.box && st.box.isConnected)) return;
+        var p = this._readoutPanels(view, st.plan).filter(function(p) { return p.scope.k === at.k; })[0];
+        if (!p || !(p.keys.stops || p.keys.focus !== null)) return;
+        var stop = this._readoutGivenStops(view, p, [at.value])[0];
+        if (stop) this._readoutStop(id, view, p, stop);
+    },
+    // Show the readout at a keyboard stop. Returns whether it lists anything.
+    _readoutStop: function(id, view, panel, stop) {
+        var st = this._readouts[id], hits = this._readoutHits(panel.items, stop);
+        if (!this._readoutEntries(view, st.plan, hits).length) return false;
+        this._readoutReveal(id, view, stop.x);
+        this._readoutShow(id, view, this._readoutFrame(view), panel.scope, hits, panel.items, true);
+        st.keyed = true;
+        return true;
+    },
+    // The x values `given` as positions in a panel, left to right: as they
+    // are where every line holds its value, else at the nearest x that has
+    // data, as the pointer reads there. One outside the plot area is left out.
+    _readoutGivenStops: function(view, panel, given) {
+        var self = this, scope = panel.scope, scale = this._readoutScale(view, scope), seen = new Set();
+        if (!scale) return [];
+        var rows = this._readoutHoldsAll(panel.items) ? null : this._readoutStops(panel.items, scope);
+        return given.map(function(v) {
+            var x = scope.x + scale(v);
+            if (!(x >= scope.x - 0.5 && x <= scope.x + scope.width + 0.5)) return null;
+            return rows ? self._readoutNearest(rows, x) : {value: v, x: x};
+        }).filter(function(s) {
+            if (!s || seen.has(s.value)) return false;
+            seen.add(s.value);
+            return true;
+        }).sort(function(a, b) { return a.x - b.x; });
+    },
+    // The x scale a panel is drawn on: a facet cell's or stack panel's own,
+    // else the figure's. Null for a figure that names it otherwise.
+    _readoutScale: function(view, scope) {
+        var own = scope.group && scope.group.context && scope.group.context.scales;
+        if (own && own.child_x) return own.child_x.value;
+        var names = ['concat_' + scope.k + '_x', 'x'];
+        for (var i = 0; i < names.length; i++) {
+            try { var s = view.scale(names[i]); if (s) return s; } catch (e) { /* the next name */ }
+        }
+        return null;
     },
     // The x positions the arrow keys stop at in a panel, left to right: each x
     // value drawn inside it, and each histogram bin that holds none of them.
@@ -10171,18 +10270,75 @@ window.AoV = window.AoV || {
         });
         return stops.sort(function(a, b) { return a.x - b.x; });
     },
-    // The stop at x value `v`, or the nearest one when its rows have gone.
-    _stopNear: function(stops, v) {
-        var best = 0;
-        stops.forEach(function(s, i) { if (Math.abs(s.value - v) < Math.abs(stops[best].value - v)) best = i; });
-        return best;
+    // The index of the next stop from x value `v` in direction `step`, whether
+    // or not a stop is at `v` (the pointer was, or its rows have gone); past
+    // the end when there is none.
+    _stopBeyond: function(stops, v, step) {
+        var n = stops.length, sign = stops[n - 1].value < stops[0].value ? -step : step;
+        for (var i = step > 0 ? 0 : n - 1; i >= 0 && i < n; i += step) {
+            if ((stops[i].value - v) * sign > 0) return i;
+        }
+        return step > 0 ? n : -1;
+    },
+    // Of `list`, the one whose x is nearest to view x `px`.
+    _readoutNearest: function(list, px) {
+        var b = list[0];
+        for (var i = 1; i < list.length; i++) if (Math.abs(list[i].x - px) < Math.abs(b.x - px)) b = list[i];
+        return b;
     },
     // The items a readout lists at an x value, or at a histogram bin.
     _readoutHits: function(items, at) {
-        var bins = items.filter(function(c) { return c.binned; }), b = at.bin;
-        if (!b) return items.filter(function(c) { return !c.binned && c.value === at.value; }).concat(this._readoutBinsAt(bins, at.value));
-        return bins.filter(function(c) { return c.unit === b.unit && c.lo === b.lo && c.hi === b.hi; })
-            .concat(this._readoutBinsAt(bins.filter(function(c) { return c.unit !== b.unit; }), b.value));
+        var bins = items.filter(function(c) { return c.binned; }), b = at.bin, held = this._readoutHeld(items, at);
+        if (!b) {
+            return items.filter(function(c) { return !c.binned && !c.ended && c.value === at.value; })
+                .concat(held, this._readoutBinsAt(bins, at.value));
+        }
+        return held.concat(bins.filter(function(c) { return c.unit === b.unit && c.lo === b.lo && c.hi === b.hi; }),
+            this._readoutBinsAt(bins.filter(function(c) { return c.unit !== b.unit; }), b.value));
+    },
+    // The rows the lines and bands with `hold` have in force at x value
+    // `at.value`, as items standing there: per line, the row of the greatest x
+    // before it (of several at that x the last, as the line goes on). A line
+    // with a row at the value itself is read there. A row without a y
+    // (`ended`) ends the line's value until its next row; the last row holds on.
+    _readoutHeld: function(items, at) {
+        var last = new Map(), out = [];
+        items.forEach(function(c) {
+            if (!c.unit.hold || c.value > at.value) return;
+            var l = last.get(c.item.mark);
+            if (!l || c.value >= l.value) last.set(c.item.mark, c);
+        });
+        last.forEach(function(c) {
+            if (c.value < at.value && !c.ended) out.push(Object.assign({}, c, {value: at.value, x: at.x, held: true}));
+        });
+        return out;
+    },
+    // Whether every line, band and bar among `items` holds its value, so that
+    // each x between two rows reads as well as a row's. Points and rules
+    // stand at their own x and have no value elsewhere.
+    _readoutHoldsAll: function(items) {
+        var held = false;
+        for (var i = 0; i < items.length; i++) {
+            var u = items[i].unit;
+            if (u.hold) held = true;
+            else if (!items[i].binned && (this._READOUT_PATHS[u.mark] || u.mark === 'bar')) return false;
+        }
+        return held;
+    },
+    // Where the pointer at view x `px` reads in a panel whose lines all hold
+    // their value: at a row within three pixels, so that a jump can be hit,
+    // else at `px` itself, its value written no finer than a pixel tells
+    // apart. Null in every other panel.
+    _readoutPlace: function(view, scope, items, px) {
+        var scale = this._readoutHoldsAll(items) ? this._readoutScale(view, scope) : null;
+        if (!scale || !scale.invert) return null;
+        var near = this._readoutNearest(items.filter(function(c) { return !c.binned; }), px);
+        if (Math.abs(near.x - px) <= 3) return {value: near.value, x: near.x};
+        var v = scale.invert(px - scope.x), a = +scale.invert(px - scope.x - 0.5), b = +scale.invert(px - scope.x + 0.5);
+        var width = Math.abs(b - a), step = Math.pow(10, Math.floor(Math.log10(width)));
+        if (!(width > 0 && isFinite(width))) return {value: near.value, x: near.x};
+        if (v instanceof Date) step = [3600000, 60000, 1000, 1].filter(function(t) { return t <= width || t === 1; })[0];
+        return {value: +(Math.round(+v / step) * step).toPrecision(15), x: px};
     },
     // Scroll the plot's frame until view coordinate `x` is clear of its edges.
     _readoutReveal: function(id, view, x) {
@@ -10202,24 +10358,26 @@ window.AoV = window.AoV || {
         var r = d.getBoundingClientRect(), o = view.origin(), p = view.padding();
         return {left: r.left + o[0] + (p.left || 0), top: r.top + o[1] + (p.top || 0)};
     },
-    // The plot areas a readout can show in: each facet cell, or the one view.
+    // The plot areas a readout can show in: each facet cell, or the one view,
+    // each with its place `k` among them.
     _readoutScopes: function(view, plan) {
         var root = view.scenegraph().root, frame = root && root.items && root.items[0];
         if (!frame) return [];
         if (plan.stacked || plan.wrapped) {
             var panels = [];
             (frame.items || []).forEach(function(m) {
-                if (m.marktype === 'group' && /^concat_\d+_group$/.test(m.name || '')) (m.items || []).forEach(function(g) {
-                    panels.push({group: g, x: g.x || 0, y: g.y || 0, width: g.width || 0, height: g.height || 0});
+                var k = m.marktype === 'group' && /^concat_(\d+)_group$/.exec(m.name || '');
+                if (k) (m.items || []).forEach(function(g) {
+                    panels.push({group: g, k: +k[1], x: g.x || 0, y: g.y || 0, width: g.width || 0, height: g.height || 0});
                 });
             });
             return panels;
         }
-        if (!plan.faceted) return [{group: frame, x: 0, y: 0, width: view.width(), height: view.height()}];
+        if (!plan.faceted) return [{group: frame, k: 0, x: 0, y: 0, width: view.width(), height: view.height()}];
         var out = [];
         (frame.items || []).forEach(function(m) {
             if (m.marktype === 'group' && m.name === 'cell') (m.items || []).forEach(function(g) {
-                out.push({group: g, x: g.x || 0, y: g.y || 0, width: g.width || 0, height: g.height || 0});
+                out.push({group: g, k: out.length, x: g.x || 0, y: g.y || 0, width: g.width || 0, height: g.height || 0});
             });
         });
         return out;
@@ -10227,7 +10385,9 @@ window.AoV = window.AoV || {
     // Every drawn item of the plan's units in a scope, with its x in view
     // coordinates and its row's x value (a number: Vega holds dates as
     // epoch milliseconds). Binned histogram bars also carry `[lo, hi]` and
-    // their horizontal pixel span `[x1, x2]`.
+    // their horizontal pixel span `[x1, x2]`. A line's row without a y, where
+    // the line breaks, has no value to list: only a line that holds its value
+    // keeps it, as the x where that value ends (`ended`).
     _readoutItems: function(plan, scope) {
         var self = this, out = [];
         (function walk(group, dx) {
@@ -10256,9 +10416,11 @@ window.AoV = window.AoV || {
                     // edges are epoch milliseconds either way.
                     if (u.edges && d && typeof v !== 'number') v = (+d[u.edges.lo] + +d[u.edges.hi]) / 2;
                     if (typeof v !== 'number' || !isFinite(v)) return;
+                    var ended = it.defined === false;
+                    if (ended && !u.hold) return;
                     // An edged bar stands at its middle, not its left edge.
                     var ix = it.x + (u.edges && typeof it.width === 'number' ? it.width / 2 : 0);
-                    out.push({unit: u, item: it, datum: d, x: dx + ix, value: v});
+                    out.push({unit: u, item: it, datum: d, x: dx + ix, value: v, ended: ended});
                 });
             });
         })(scope.group, scope.x);
@@ -10304,18 +10466,13 @@ window.AoV = window.AoV || {
         if (!items.length) { this._readoutHide(id, true); return; }
         var pts = [], bins = [];
         for (var k = 0; k < items.length; k++) (items[k].binned ? bins : pts).push(items[k]);
-        var nearest = function(arr) {
-            var b = arr[0];
-            for (var i = 1; i < arr.length; i++) if (Math.abs(arr[i].x - px) < Math.abs(b.x - px)) b = arr[i];
-            return b;
-        };
+        var self = this, nearest = function(arr) { return self._readoutNearest(arr, px); };
         // 1. Direct hit on a scatter observation: pin its exact x (0.2.162).
         for (var i = 0; i < pts.length; i++) {
             var c = pts[i];
             if (c.item === hit && hit.mark.marktype === 'symbol' && !c.unit.y2) {
                 c.hovered = true;
-                var atPt = pts.filter(function(p) { return p.value === c.value; }).concat(this._readoutBinsAt(bins, c.value));
-                this._readoutShow(id, view, f, scope, atPt, items, true);
+                this._readoutShow(id, view, f, scope, this._readoutHits(items, c), items, true);
                 return;
             }
         }
@@ -10325,8 +10482,15 @@ window.AoV = window.AoV || {
         for (var bi = 0; bi < bins.length; bi++) {
             if (bins[bi].item === hit) { hitBar = bins[bi]; break; }
         }
+        if (hitBar) hitBar.hovered = true;
+        var place = this._readoutPlace(view, scope, items, px);
+        if (place) {
+            var there = this._readoutHits(items, place);
+            // Before a line's first row it has no value.
+            if (there.length) this._readoutShow(id, view, f, scope, there, items, true); else this._readoutHide(id, true);
+            return;
+        }
         if (hitBar) {
-            hitBar.hovered = true;
             var maxHi = hitBar.hi;
             bins.forEach(function(b) { if (b.unit === hitBar.unit && b.hi > maxHi) maxHi = b.hi; });
             var inBin = pts.filter(function(p) {
@@ -10338,10 +10502,10 @@ window.AoV = window.AoV || {
             var atBar;
             if (inBin.length) {
                 var bp = nearest(inBin);
-                atBar = pts.filter(function(p) { return p.value === bp.value; })
-                    .concat(sameBins, this._readoutBinsAt(otherBins, bp.value));
+                atBar = pts.filter(function(p) { return p.value === bp.value && !p.ended; })
+                    .concat(this._readoutHeld(pts, bp), sameBins, this._readoutBinsAt(otherBins, bp.value));
             } else {
-                atBar = sameBins.concat(this._readoutBinsAt(otherBins, hitBar.value));
+                atBar = this._readoutHeld(pts, hitBar).concat(sameBins, this._readoutBinsAt(otherBins, hitBar.value));
             }
             this._readoutShow(id, view, f, scope, atBar, items, true);
             return;
@@ -10372,8 +10536,11 @@ window.AoV = window.AoV || {
             if (!f) return;
             var scopes = self._readoutScopes(view, st.plan);
             var matchKey = function(all) {
-                var pts = all.filter(function(c) { return !c.binned && self._linkKeyText(link, c.value) === key; });
-                if (pts.length) return pts.concat(self._readoutBinsAt(all.filter(function(c) { return c.binned; }), pts[0].value));
+                var pts = all.filter(function(c) { return !c.binned && !c.ended && self._linkKeyText(link, c.value) === key; });
+                if (pts.length) {
+                    return pts.concat(self._readoutHeld(all, pts[0]),
+                        self._readoutBinsAt(all.filter(function(c) { return c.binned; }), pts[0].value));
+                }
                 return all.filter(function(c) { return self._linkKeyText(link, c.value) === key; });
             };
             if (st.plan.stacked) {
@@ -10457,6 +10624,12 @@ window.AoV = window.AoV || {
             }
             rows.forEach(function(r) { list.push(r); });
         });
+        // Where a line steps after its rows, the row it goes on with.
+        var rowOf = function(cs) { return cs[cs[0].unit.step ? cs.length - 1 : 0].datum; };
+        var noteOf = function(u, d) {
+            var t = u.note === null ? null : d[u.note];
+            return t === null || t === undefined || t === '' ? null : t;
+        };
         var point = null;
         list.forEach(function(s) {
             // The series' colour: a line's or rule's stroke, an area's or
@@ -10470,19 +10643,22 @@ window.AoV = window.AoV || {
                     if (col && (s.rank === undefined || rank < s.rank)) { s.colour = col; s.rank = rank; }
                     if (c.hovered) {
                         if (c.binned) s.hovered = true;
-                        else point = {row: s, value: +c.datum[c.unit.y], colour: col, tooltip: it.tooltip,
+                        else point = {row: s, value: +c.datum[c.unit.y], colour: col, tooltip: it.tooltip, note: noteOf(c.unit, c.datum),
                             name: c.unit.color ? String(c.datum[c.unit.color]) : s.name, single: s.units[k].length === 1};
                     }
                 });
             });
         });
         list.forEach(function(s) {
-            s.median = null; s.lo = null; s.hi = null; s.single = []; s.banded = false;
+            s.median = null; s.lo = null; s.hi = null; s.single = []; s.banded = false; s.note = null;
             Object.keys(s.units).forEach(function(k) {
                 var cs = s.units[k], u = cs[0].unit;
                 // A band at this x, with bounds or not: the series is an estimate.
                 if (u.y2) s.banded = true;
-                cs.forEach(function(c) {
+                // The value's own note before its interval's.
+                var note = u.y2 || this._READOUT_PATHS[u.mark] || cs.length === 1 ? noteOf(u, rowOf(cs)) : null;
+                if (note !== null && (s.note === null || !u.y2)) s.note = note;
+                (u.hold ? cs.slice(-1) : cs).forEach(function(c) {
                     var a = +c.datum[u.y], b = u.y2 ? +c.datum[u.y2] : NaN;
                     if (isFinite(a) && isFinite(b)) {
                         var lo = Math.min(a, b), hi = Math.max(a, b);
@@ -10494,7 +10670,7 @@ window.AoV = window.AoV || {
                 if (u.y2) return;
                 // Where a `step-after` line jumps, its value is the one it
                 // goes on with: an ECDF rises from 0 at its first x.
-                if (this._READOUT_PATHS[u.mark]) s.median = +cs[u.step ? cs.length - 1 : 0].datum[u.y];
+                if (this._READOUT_PATHS[u.mark]) s.median = +rowOf(cs)[u.y];
                 else if (cs.length === 1) s.single.push(+cs[0].datum[u.y]);
             }, this);
             if (s.median === null && s.single.length) s.median = s.single[0];
@@ -10507,7 +10683,7 @@ window.AoV = window.AoV || {
             // interval, even when both layers use the same y field.
             var row = point.row;
             if (!point.single || row.median !== point.value) {
-                row = {name: row.name, panel: row.panel, colour: point.colour, median: point.value, lo: null, hi: null};
+                row = {name: row.name, panel: row.panel, colour: point.colour, median: point.value, lo: null, hi: null, note: point.note};
                 list.push(row);
             }
             if (row.name !== point.name) row.name = point.name + ' · ' + row.name;
@@ -10701,9 +10877,9 @@ window.AoV = window.AoV || {
         // middle), or the bin midpoint when only histogram bars sit here.
         var ptsAt = at.filter(function(c) { return !c.binned; });
         var anchor = ptsAt.length ? ptsAt : at;
-        // Where the arrow keys go on from: the x value, and the panel by its corner.
-        st.at = {value: anchor[0].value, x: scope.x, y: scope.y};
-        st.held = false;
+        // Where the arrow keys go on from: the x value, and the panel by its place.
+        st.at = {value: anchor[0].value, k: scope.k};
+        st.held = st.keyed = false;
         var xs = anchor.map(function(c) { return c.x; });
         var x = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
         var left = f.left - er.left + x, top = f.top - er.top + scope.y;
@@ -10762,7 +10938,10 @@ window.AoV = window.AoV || {
                 row.appendChild(sw);
                 var showBin = s.bin && (!headBin || s.bin[0] !== headBin[0] || s.bin[1] !== headBin[1]);
                 var label = s.name + (showBin ? ' (' + self._readoutBinRange(view, hplan, s.bin[0], s.bin[1], dateOnly) + ')' : '');
-                row.appendChild(document.createTextNode(label + ': ' + self._readoutText(view, s, words)));
+                // A note's number is written as a value is.
+                var note = s.note === null || s.note === undefined ? '' :
+                    ' · ' + (typeof s.note === 'number' ? self._readoutText(view, {median: s.note, lo: null}, words) : String(s.note));
+                row.appendChild(document.createTextNode(label + ': ' + self._readoutText(view, s, words) + note));
                 box.appendChild(row);
             });
         });
@@ -10790,7 +10969,8 @@ window.AoV = window.AoV || {
         var tip = document.getElementById('vg-tooltip-element');
         if (fromPointer && tip) { tip.style.visibility = 'hidden'; st.tip = true; }
         if (fromPointer && self._readoutOwnsLink(id)) {
-            var key = self._linkKeyText(self._link(id), anchor[0].value);
+            // Between two rows the group has no item to show.
+            var key = anchor.every(function(c) { return c.held; }) ? null : self._linkKeyText(self._link(id), anchor[0].value);
             if (key !== st.key) { st.key = key; self._announceKey(id, key); }
         } else if (fromPointer && self._readoutOwnsData(id)) {
             // The rows of every entry the box lists, for the figure's tables.
@@ -10808,7 +10988,7 @@ window.AoV = window.AoV || {
         var st = this._readouts[id];
         if (!st) return;
         st.at = null;
-        st.held = false;
+        st.held = st.keyed = false;
         if (st.rule) st.rule.style.display = 'none';
         if (st.box) st.box.style.display = 'none';
         if (fromPointer && st.tip) {

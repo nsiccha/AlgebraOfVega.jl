@@ -3936,6 +3936,7 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
     frame_opts = nothing
     link_opts = nothing
     share_opts = nothing
+    readout_opts = nothing
     col_yscales = nothing
     if !isnothing(v.config)
         props = v.config.properties
@@ -4013,8 +4014,9 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
             elseif sk == "share_params"
                 share_opts = val
             elseif sk == "readout"
-                # Runtime metadata only: the readout's on/off (src/link.jl)
-                get!(spec, "_aov", Dict{String,Any}())["readout"] = val
+                # Runtime metadata only: the readout's on/off, or its options,
+                # which are checked against the finished spec (src/link.jl)
+                val isa ReadoutOptions ? (readout_opts = val) : (get!(spec, "_aov", Dict{String,Any}())["readout"] = val)
             elseif sk == "intervals"
                 # `false` leaves the "Show intervals" switch out
                 # (src/interval_switch.jl), in both drawings of an already
@@ -4062,6 +4064,7 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
     auto_legend && _add_auto_legend_interactivity!(spec)
     isnothing(frame_opts) || _apply_frame!(spec, v.drawable, frame_opts)
     isnothing(link_opts) || _apply_link!(spec, v.drawable, link_opts)
+    isnothing(readout_opts) || _apply_readout!(spec, v.drawable, readout_opts)
     _check_keyed_addresses(v.drawable, selgroup_opts)
     if !isnothing(selgroup_opts)
         isnothing(frame_opts) || throw(ArgumentError(

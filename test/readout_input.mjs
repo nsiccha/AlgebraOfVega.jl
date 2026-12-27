@@ -1,42 +1,16 @@
 // The readout by finger and by arrow keys (see readout_input.jl), with the
 // touches, keys and mouse input Chrome itself makes over DevTools.
 import {withPage} from './chrome.mjs';
+import {pause, readoutPage} from './readout_page.mjs';
 
 const failures = [];
 let checks = 0;
 const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-await withPage(async ({command, evaluate, waitFor, key, errors}) => {
+await withPage(async page => {
+    const {command, evaluate, waitFor, errors} = page;
     const ids = ['ri-lines', 'ri-points', 'ri-facets', 'ri-bins', 'ri-wide', 'ri-brush', 'ri-off'];
-    async function load() {
-        await waitFor(`window.AoV && ${JSON.stringify(ids)}.every(id => AoV.views[id] && !AoV._inFlight[id])`);
-        await evaluate(`(() => {
-            const shown = e => e && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden';
-            window.el = id => document.getElementById(id);
-            window.frameOf = id => el(id).closest('.aov-plot-area');
-            // The one readout or tooltip on the page.
-            window.seen = () => [...document.querySelectorAll('.aov-readout, #vg-tooltip-element.visible')].filter(shown)
-                .map(e => (e.className === 'aov-readout' ? '' : 'tooltip ') + e.innerText.trim().replace(/\\s+/g, ' ')).join(' + ');
-            // What a drag or a brush on the plot would change.
-            window.selection = id => JSON.stringify(AoV.views[id].getState({data: () => false,
-                signals: n => /^(grid|brush)/.test(n || '')}).signals);
-            window.told = []; window.clicks = [];
-            document.addEventListener('htmxo:link', e => told.push(e.detail.key));
-            document.addEventListener('aov:click', e => clicks.push(e.detail.datum));
-        })()`);
-    }
-    // The plot area of a plot (its first panel) in client coordinates.
-    async function plot(id) {
-        await evaluate(`el('${id}').scrollIntoView({block: 'center', behavior: 'instant'})`);
-        await pause(80);
-        return evaluate(`(() => {
-            const v = AoV.views['${id}'], f = AoV._readoutFrame(v), s = AoV._readoutScopes(v, AoV._readouts['${id}'].plan || {})[0];
-            told.length = clicks.length = 0;
-            return {x: f.left + s.x, y: f.top + s.y, w: s.width, h: s.height, page: scrollY, frame: frameOf('${id}').scrollLeft, selection: selection('${id}')};
-        })()`);
-    }
-    const seen = () => evaluate('seen()');
+    const {load, plot, seen, press, focus, mouse} = readoutPage(page, ids);
     const touch = (type, ...touchPoints) => command('Input.dispatchTouchEvent', {type, touchPoints});
     async function drag(from, to) {
         await touch('touchStart', from);
@@ -48,8 +22,6 @@ await withPage(async ({command, evaluate, waitFor, key, errors}) => {
     }
     async function lift() { await touch('touchEnd'); await pause(80); }
     async function tap(p) { await touch('touchStart', p); await pause(40); await lift(); await pause(80); }
-    const keys = {ArrowRight: 39, ArrowLeft: 37, Home: 36, End: 35, Escape: 27};
-    async function press(name) { await key(name, keys[name]); return seen(); }
 
     await command('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
     await command('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 2});
@@ -174,7 +146,6 @@ await withPage(async ({command, evaluate, waitFor, key, errors}) => {
     same(await attrs('ri-points'), ['graphics-document', 'Punkte', 'Die Pfeiltasten links und rechts lesen die Werte ab', '0'], 'ri-points');
     same((await attrs('ri-off')).slice(2), [null, null], 'ri-off, without a readout');
 
-    async function focus(id) { const q = await plot(id); await evaluate(`el('${id}').focus()`); return q; }
     p = await focus('ri-lines');
     check(await evaluate(`document.activeElement === el('ri-lines') && getComputedStyle(el('ri-lines')).outlineStyle`) === 'solid',
         'the focused plot shows no focus ring');
@@ -201,7 +172,6 @@ await withPage(async ({command, evaluate, waitFor, key, errors}) => {
     await press('Escape');
     check(await evaluate('escapes') === 1, 'an Escape with no readout does not reach the page');
     // Keys go on from the x the mouse shows.
-    const mouse = (type, x, y, rest = {}) => command('Input.dispatchMouseEvent', {type, x, y, button: 'none', buttons: 0, ...rest});
     p = await focus('ri-lines');
     await mouse('mouseMoved', p.x + p.w * 0.5, p.y + 5);
     await pause(50);

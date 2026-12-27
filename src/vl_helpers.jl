@@ -277,7 +277,12 @@ reader announces; a captioned figure (`with_plot_caption`) gives its plot one
 from the caption unless the spec sets it. `select` adds filter controls (`select=:field`), or follows a link group's click
 selection (`select=(; field, group, initial)`); `frame` selects an animation
 coordinate; `link` connects hover identity across figures (`on=:click` also
-selects on click); `legend_zoom=true` makes a colour
+selects on click); `readout` turns the box that lists every series' value at the
+pointer's x off (`false`) or on (`true`), or says how it reads
+(`readout=(; hold=true, stops=[10, 60, 300], focus=60, note=:count)`): `hold` lists
+the value a step line keeps between its rows, `stops` are the x values the arrow
+keys stop at, `focus` is the x it opens at when the keyboard reaches the plot, and
+`note` is a column whose text follows a series' value; `legend_zoom=true` makes a colour
 legend selection also zoom each panel's axes to the selected entries' marks.
 `intervals=false` leaves out the "Show intervals" switch of a figure whose
 intervals are part of its message; they stay drawn ([`intervals_switch`](@ref)).

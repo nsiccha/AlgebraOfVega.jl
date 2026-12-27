@@ -15,6 +15,21 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.229
+
+- **A step chart can show every series at any x.** With `config(readout=(; hold=true))`
+  the readout lists the value each `step-after` line or band holds at the
+  pointer, also between rows and after a line's last row. Before, two lines that
+  jump at different x were listed one at a time. The page still gets each row
+  once. A row whose y is missing ends its line's value.
+- **The arrow keys can stop at chosen x values.** `stops=[10, 60, 300]` in the same
+  options replaces the stop at every row, and `focus=60` opens the readout there
+  when the keyboard reaches the plot. An open readout then also survives a resize.
+- **A column's text can follow a value in the readout.** `note=:count` turns
+  `Start: 63.2` into `Start: 63.2 · 24/38`.
+- **A line's missing value no longer reads as `0`.** The readout listed a row
+  whose y is missing as zero. It now reads the nearest row that has a value.
+
 ## 0.2.228
 
 - **Wide tooltips stay in view.** When a plot's default tooltip fits the

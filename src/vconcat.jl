@@ -141,8 +141,9 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
         aov["link"] = first(links)
     end
     # The readout: on when any panel would show one; a panel with
-    # `config(readout=false)` is left out of it (`_aov.panels`).
-    any(==(true), readouts) && (aov["readout"] = true)
+    # `config(readout=false)` is left out of it (`_aov.panels`), and one with
+    # options reads its own lines by them.
+    any(r -> r === true || r isa AbstractDict, readouts) && (aov["readout"] = true)
     all(==(false), readouts) && (aov["readout"] = false)
     aov["panels"] = Any[Dict{String,Any}("readout" => r) for r in readouts]
     # The stack's tick count of a config key is the first panel's that sets
