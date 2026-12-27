@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.230
+
+- **Text after a chart stays visible when a label contains `<!-- <script>`.**
+  Browsers could read the rest of the page as part of the chart's script.
+  The label now keeps its exact value on the page and in saved HTML cards,
+  including cards with rows fetched by URL.
+
 ## 0.2.229
 
 - **A step chart can show every series at any x.** With `config(readout=(; hold=true))`

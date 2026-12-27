@@ -4035,8 +4035,8 @@ default they are inlined, byte for byte; `runtime=:linked` (with
 repeats the runtime (snag `cacheable-aov-ru-114438c0`). Every vendor
 URL carries `?v=<content hash>`, which changes exactly when the file does.
 """
-@testitem "vega script source modes" setup=[AoVTestImports] tags=[:standalone, :regression] begin
-    using SHA
+@testitem "vega script source modes" tags=[:standalone, :regression] begin
+    using AlgebraOfVega, SHA
     html(x) = sprint(show, MIME"text/html"(), x)
     head(; kwargs...) = join(html(n) for n in vega_head(; kwargs...))
 
@@ -4098,6 +4098,7 @@ URL carries `?v=<content hash>`, which changes exactly when the file does.
     # Both are inlined by :cdn/:inline, so neither spells a closing tag that
     # ends its element early or that a proxy rewrites (`_inline_text`).
     @test !occursin(AlgebraOfVega._INLINE_CLOSING_TAG, runtime_bytes)
+    @test !occursin("<!--", runtime_bytes)
     @test !occursin(AlgebraOfVega._INLINE_CLOSING_TAG, style_bytes)
 
     # Inline mode: the vendored bytes, in full (closing tags written `<\/`),
@@ -4150,18 +4151,25 @@ JS/CSS string value — and leaves any other `</` alone, because a bare `</` can
 be a regex's `<` and its closing `/` (vega's `.replace(/</g, …)`). The
 standalone-export browser item serves real pages through such a filter.
 """
-@testitem "inline script bodies never spell a closing tag" setup=[AoVTestImports] tags=[:standalone, :regression] begin
+@testitem "inline script bodies never spell a closing tag" tags=[:standalone, :regression] begin
+    using AlgebraOfVega, HTMX
     rule = AlgebraOfVega._inline_text
     closers(s) = [lowercase(m.match) for m in eachmatch(r"</(?:script|style|head|body|html)\b"i, s)]
     html(x) = sprint(show, MIME"text/html"(), x)
 
-    # The rule: those five tag names in any case, nothing else; idempotent.
+    # Closing tags for those five names in any case.
     @test rule("a</script>b</HEAD></Body ></html>c</style>") ==
         "a<\\/script>b<\\/HEAD><\\/Body ><\\/html>c<\\/style>"
     for kept in ("x.replace(/</g, '&lt;')", "'</div>'", "</header>", "</scriptx", "a <\\/head>")
         @test rule(kept) == kept
     end
-    @test rule(rule("</script></head>")) == rule("</script></head>")
+    # A comment opener followed by a script opener hides the real closing
+    # tag from the HTML parser, even inside a quoted label.
+    @test rule("x <!-- <script> y") == "x \\u003c!-- <script> y"
+    @test rule("/<!--/u") == "/\\u003c!--/u"
+    @test rule("<!-- </style>"; script=false) == "<!-- <\\/style>"
+    escaped = rule("<!-- </script></head> <!--")
+    @test rule(escaped) == escaped
 
     # The pinned trio: only vega-embed spells such tags, once each, inside the
     # two template literals of its source-view page, where `<\/` is the same
@@ -4171,6 +4179,7 @@ standalone-export browser item serves real pages through such a filter.
     for f in ("vega.min.js", "vega-lite.min.js", "vega-embed.min.js")
         bytes = read(joinpath(dir, f), String)
         @test closers(bytes) == (f == "vega-embed.min.js" ? ["</head", "</body", "</html"] : String[])
+        @test !occursin("<!--", bytes)
         @test !occursin("String.raw", bytes)
         inline = AlgebraOfVega._vega_vendor_inline(f)
         @test isempty(closers(inline))
@@ -4182,7 +4191,7 @@ standalone-export browser item serves real pages through such a filter.
 
     # Spec and data JSON: a value spelling those tags crosses as `<\/`, so a
     # fragment carries only its elements' own closers.
-    label = "m </script></head></body></html>"
+    label = "m <!-- </script></head></body></html>"
     rows = (; x=[1.0, 2.0], y=[3.0, 4.0], g=["a", label])
     spec = data(rows) * mapping(:x, :y; color=:g) * visual(Scatter)
     fragments = [
@@ -4192,14 +4201,20 @@ standalone-export browser item serves real pages through such a filter.
         append_data("tag-plot", rows),
         replace_data("tag-plot", rows; key=:g),
         remove_data("tag-plot", label; key=:g),
-        caption_action_inject(HTMX.h.span(), "acts.title = '</script></head>';"),
+        caption_action_inject(HTMX.h.span(), "acts.title = '<!-- </script></head>';"),
     ]
     for frag in html.(fragments)
         @test count(r"<script\b"i, frag) == count(r"</script>"i, frag) >= 1
         @test !occursin(r"</(?:head|body|html)\b"i, frag)
+        @test !occursin("<!--", frag)
         @test occursin("<\\/script><\\/head>", frag)
     end
-    @test occursin("<\\/script><\\/head>", to_html(spec))
+    for frag in fragments[1:2]
+        @test embedded_spec(frag, "tag-plot")["data"]["values"][2]["g"] == label
+    end
+    @test occursin(label, to_json(spec))
+    @test occursin(label, rows_json(rows))
+    @test occursin("\\u003c!-- <\\/script><\\/head>", to_html(spec))
 
     # Whole pages, in every head mode: each document tag exactly once.
     for (source, runtime) in ((:cdn, :inline), (:vendor, :inline), (:vendor, :linked), (:inline, :inline))

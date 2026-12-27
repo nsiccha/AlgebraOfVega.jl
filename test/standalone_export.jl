@@ -25,7 +25,9 @@ document's own tags may spell them now.
     @test !isnothing(Base.get_extension(AlgebraOfVega, :AlgebraOfVegaHTMXObjectsExt))
 
     states = ["passed", "failed"]
-    label = "m4 </script></head></body>"
+    # A quoted label could also hide the script's real closing tag from
+    # the browser, swallowing the rest of the page (inline-script-co-1e4cf8c2).
+    label = "m4 <!-- <script> </script></head></body>"
     rows = (; value=collect(1.0:24.0), model=repeat(["m1", "m2", "m3", label], inner=6),
         state=repeat(states, inner=12), group=repeat(["g1", "g2"], 12))
     spec = data(rows) * mapping(:value => "Seconds"; y=:model => "Model", color=:state => "Outcome") *
@@ -55,7 +57,7 @@ document's own tags may spell them now.
                 end
                 payload = replace(JSON.json((; id="export-plot", byUrl=by_url, savedMarked=saved_marked,
                     linked=runtime === :linked, versions, label,
-                    filter=[[tag, injected] for (tag, injected) in sub_filter])), "</" => "<\\/")
+                    filter=[[tag, injected] for (tag, injected) in sub_filter])), "<" => "\\u003c")
                 cut = first(findlast("</body>", page))
                 write(joinpath(dir, "$source-$runtime.html"), replace(page[1:prevind(page, cut)] *
                     "<script>window.AOV_FIXTURE=" * payload * ";</script><script>" * driver * "</script>" *

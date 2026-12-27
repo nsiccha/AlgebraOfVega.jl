@@ -54,6 +54,8 @@
 
         // The script a "⬇ HTML" card carries for bu-url: its address and rows.
         const script = await AoV._preloadScript('bu-url');
+        const doc = new DOMParser().parseFromString('<body>' + script + '<p id="after">after</p>', 'text/html');
+        check(doc.getElementById('after')?.textContent === 'after', 'bu-url: preload swallowed the following paragraph');
         const m = /^<script>AoV\._preload\((.*)\);<\/script>$/s.exec(script);
         check(!!m, 'bu-url: preload script has an unexpected shape: ' + script.slice(0, 120));
         if (m) {
