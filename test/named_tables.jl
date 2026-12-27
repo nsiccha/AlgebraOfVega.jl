@@ -185,7 +185,7 @@ end
         # (`_aov.ribbonView.alt`), lowered from the same table and so named
         # the same: the rows a page sends reach whichever drawing is shown.
         alt = get(get(get(named, "_aov", Dict()), "ribbonView", Dict()), "alt", nothing)
-        @test isnothing(alt) == (figure === posterior || isempty(t.x))
+        @test isnothing(alt) == (figure === posterior)
         # The name changes nothing else.
         for spec in filter(!isnothing, [named, alt])
             @test spec["data"]["name"] == "summary"
@@ -261,6 +261,46 @@ end
     for T in (Makie.Lines, Makie.VLines)
         @test !isempty(drawn(named, T)) && drawn(named, T) == drawn(unnamed, T)
     end
+end
+
+@testitem "Ribbons and intervals follow the rows of the addressed table" setup=[AoVChrome] tags=[:ribbon, :named_tables, :browser] begin
+    using AlgebraOfVega, HTMXObjects, JSON
+    include("browser_checks.jl")
+    # The same two-band log-dose plot exported empty, with the first
+    # group, and with all three (snag ribbons-interval-423ddfa3).
+    empty_table = (; dose=Float64[], line=String[], lo=Float64[], q25=Float64[],
+        med=Float64[], q75=Float64[], hi=Float64[])
+    rows = [let m = 10 + i + 0.1k
+        (; dose=2.0^i, line, lo=m-2, q25=m-1, med=m, q75=m+1, hi=m+2)
+    end for (k, line) in enumerate(["B", "A", "C"]) for i in 0:4]
+    curve(t; intervals=:auto) = data(t; name="bands") * mapping(:dose, :med; color=:line => presorted) *
+        lineribbon(; bands=[:lo => :hi, :q25 => :q75], probs=[0.95, 0.5], point=:median, intervals)
+    sized = config(width=420, height=125)
+    logx = config(scales=scales(; X=(; scale=log10)))
+    obs = data((; dose=Float64[], value=Float64[]); name="obs") * mapping(:dose, :value) * visual(Scatter)
+    plots = ["late" => curve(empty_table) * logx, "known" => curve(rows) * logx,
+             "first" => curve(rows[1:5]) * logx,
+             "fixed" => (curve(empty_table; intervals=true) + obs),
+             "threshold" => curve(empty_table; intervals=0.476),
+             "single" => data(empty_table) * mapping(:dose, :med) * lineribbon(bands=[:lo => :hi], intervals=true)]
+    body = join(html(to_node(fig * sized; id)) for (id, fig) in plots)
+    body *= "<script>" * read(joinpath(@__DIR__, "plot_browser.js"), String) * "</script>"
+    # Compare the browser's group search with Julia on uneven grids, with
+    # disjoint and overlapping bands and log-clamped, faceted scales.
+    cases = map(1:4) do seed
+        t = [let m = mod(7g + 11i, 51) + 1.0, w = mod(3i + g, 9) + 0.5
+            (; dose=i, line=string(g), panel=string(mod(g, 2)), med=m, lo=m-w, hi=m+w)
+        end for g in 1:32 for i in 1:9 if mod(g + i, 2 + seed) > 0]
+        fig = data(t) * mapping(:dose, :med; color=:line, row=:panel) * lineribbon(bands=[:lo => :hi])
+        if iseven(seed)
+            fig *= config(encoding=Dict("y" => Dict("scale" => Dict("type" => "log", "clamp" => true, "domain" => [1, 25]))))
+        end
+        rv = to_vegalite(fig)["_aov"]["ribbonView"]
+        (; rows=t, live=rv["live"], score=rv["score"])
+    end
+    body *= "<script>window.overlapCases=" * JSON.json(cases) * ";</script>"
+    browser_checks(body, joinpath(@__DIR__, "live_ribbon.js"), "live-ribbon-results";
+        min_checks=33, window_size="1150,2600", budget=30000)
 end
 
 @testitem "data(table; name) in the browser: a page fills each table by its name" setup=[AoVChrome, AoVNamedTablesFixtures, AoVBrowserServer] tags=[:named_tables, :browser] begin

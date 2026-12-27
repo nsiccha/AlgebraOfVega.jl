@@ -15,6 +15,17 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.231
+
+- **A ribbon filled in the browser can switch to intervals.** A
+  `lineribbon(bands=…)` or `ribbon(bands=…)` with a typed empty numeric x
+  column offers **Ribbons | Intervals** once it has 1 to 12 distinct x values.
+  Row updates refresh group spacing and overlap, including on figures that
+  already had the switch. The `intervals=` rule chooses the drawing after
+  each update until the reader picks one. Empty or denser batches show
+  ribbons alone and keep the reader's choice for when the switch returns.
+  Julia's `ribbon_view` still reports the drawing available at export.
+
 ## 0.2.230
 
 - **Text after a chart stays visible when a label contains `<!-- <script>`.**
