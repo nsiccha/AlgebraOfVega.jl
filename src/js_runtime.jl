@@ -117,7 +117,8 @@ function _vendor_asset(file)
         version = bytes2hex(sha256(data))[1:16]
         text = String(data)  # takes over `data`'s memory; `data` is not used again
         patches = basename(path) == _AOV_RUNTIME_FILE ? _standalone_patches(text) : Dict{String,String}()
-        _VENDOR_CACHE[path] = (; mtime=mt, text, version, inline=_inline_text(text), patches)
+        inline = _inline_text(text; script=basename(path) != _AOV_STYLE_FILE)
+        _VENDOR_CACHE[path] = (; mtime=mt, text, version, inline, patches)
     end
 end
 

@@ -32,12 +32,19 @@ include("algebra.jl")
 # names is written that way — and only there: a bare `</` can be a regex's `<`
 # and its closing `/`, as in vega's `.replace(/</g, …)`. Every inline body AoV
 # emits — its runtime, the vendored builds, spec and data JSON — goes through
-# this rule (snag `serve-a-page-tha-ebb4d298`); the runtime applies the same
-# one when it inlines files into a saved page (`AoV._inlineVendored`).
+# this rule (snag `serve-a-page-tha-ebb4d298`).
+#
+# Inside a script, even in a quoted label, `<!--` followed by `<script>`
+# makes the HTML parser consume the element's own closing tag as text. Escape
+# the opener's `<` in a form shared by JSON, JS strings and Unicode regexes.
+# CSS has different escape rules. Keep in sync with `AoV._inlineText`.
 const _INLINE_CLOSING_TAG = r"</(?=(?:script|style|head|body|html)\b)"i
-_inline_text(s::AbstractString) = replace(s, _INLINE_CLOSING_TAG => "<\\/")
+function _inline_text(s::AbstractString; script::Bool=true)
+    closing = _INLINE_CLOSING_TAG => "<\\/"
+    script ? replace(s, closing, "<!--" => "\\u003c!--") : replace(s, closing)
+end
 _inline_script(js::AbstractString) = h.script(Raw(_inline_text(js)))
-_inline_style(css::AbstractString) = h.style(Raw(_inline_text(css)))
+_inline_style(css::AbstractString) = h.style(Raw(_inline_text(css; script=false)))
 
 # An inline script that calls into the runtime (`window.AoV`) while the page
 # parses waits until the runtime has run. Under HTMXObjects'

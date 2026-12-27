@@ -51,6 +51,7 @@ Update recipe (bump the trio):
    `</head`, `</body` and `</html` in the new builds must sit in a string,
    template literal, regex or comment (never `String.raw`), where `<\/` reads
    the same. 7.4.0's vega-embed has three, in its source-view page template.
+   Also check for `<!--`. None of the current builds contain it.
 
 ## Static export compiler
 
@@ -90,7 +91,7 @@ these bundled files; it does not fetch data at runtime. The byte hashes in
 `test/locales.jl` pin their provenance. To update, fetch the locale files and
 licenses from the new tags, then update the hashes and check rendered formats.
 
-## Inline elements and closing tags
+## Inline elements
 
 Inlined bytes are written through `_inline_text` (`src/AlgebraOfVega.jl`):
 `</` before `script`, `style`, `head`, `body` or `html` becomes `<\/`. The
@@ -98,7 +99,12 @@ first two would end the element early; the document-level three are what
 text-substituting proxies key on (nginx `sub_filter '</head>' …` with
 `sub_filter_once off`, injected analytics/livereload snippets), and such a
 filter rewrites every occurrence, including one inside a script. The vendored
-builds stay pristine; only their inline copy differs, at those sites.
+builds stay pristine. Only their inline copy differs at those sites.
+
+In scripts, `<!--` followed by `<script>` can make the browser read the
+script's closing tag as text, even when both appear inside a quoted label.
+Julia's `_inline_text` and the saved card's `AoV._inlineText` write the opener
+as `\u003c!--` in JavaScript. Stylesheets keep the original opener.
 
 ## AoV's own runtime and stylesheet
 

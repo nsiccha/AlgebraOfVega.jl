@@ -6,7 +6,6 @@
 
 @testsnippet AoVByURLFixtures begin
     using AlgebraOfVega, JSON, Tables, Dates
-    import AlgebraOfGraphics
 
     district(x0) = Dict{String,Any}("type" => "Polygon", "coordinates" =>
         [[[x0, 54.0], [x0, 55.0], [x0 + 1, 55.0], [x0 + 1, 54.0], [x0, 54.0]]])
@@ -24,6 +23,7 @@
 end
 
 @testitem "by_url: the layer names its address, the rest is the inline figure's" setup=[AoVByURLFixtures] tags=[:by_url, :geoshape] begin
+    import AlgebraOfGraphics
     url = "/stationen?zeit=letzte"
     inline = to_vegalite(station_map(sites))
     addressed = to_vegalite(station_map(by_url(sites, url)))
@@ -170,6 +170,7 @@ end
 
 @testitem "by_url in the browser: fetched rows draw as inline ones, framed, and from a saved card's preload" setup=[AoVChrome, AoVByURLFixtures, AoVBrowserServer] tags=[:by_url, :browser, :geoshape, :frame] begin
     using HTMXObjects
+    sites.kenn[1] = "x <!-- <script> y"
     html(x) = sprint(show, MIME"text/html"(), x)
     frame_sites = merge(map(c -> repeat(c, 2), sites), (; zeit=repeat(["t1", "t2"], inner=4)))
     frame_rows = (; (k => v[[1, 2, 7]] for (k, v) in pairs(frame_sites))...)   # t1: A, B; t2: C
@@ -193,10 +194,10 @@ end
             driver = read(joinpath(@__DIR__, "by_url.js"), String)
             # What a saved "⬇ HTML" card carries: its data URLs' text, before the plots embed.
             preload = "<script>AoV._preload(" * replace(JSON.json(Dict("nowhere.json" => rows_json(sites))),
-                "</" => "<\\/") * ");</script>"
+                "<" => "\\u003c") * ");</script>"
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" *
                 preload * join(html(p) for p in page) *
-                "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "</" => "<\\/") * ";</script>" *
+                "<script>window.AOV_FIXTURE=" * replace(JSON.json(fixture), "<" => "\\u003c") * ";</script>" *
                 "<script>" * driver * "</script></body>")
             with_page_server(dir) do root
                 output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
@@ -208,7 +209,7 @@ end
                 if !isnothing(result)
                     report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                         "&gt;" => ">", "&amp;" => "&"))
-                    @test report["checks"] == 2 + 4 * length(sites.name) + 1 + 4 + 1 + 2
+                    @test report["checks"] == 2 + 4 * length(sites.name) + 1 + 5 + 1 + 2
                     @test isempty(report["failures"])
                     @info "by_url browser checks" checks=report["checks"]
                     isempty(report["failures"]) || println(JSON.json(report["failures"]))
