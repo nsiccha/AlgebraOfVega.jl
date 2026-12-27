@@ -37,6 +37,28 @@ chose **forward** and moved the slider to day 2, returning to those controls
 shows **forward** for day 2. Links that share the series now carry **forward**.
 The day stays local to the page.
 
+### Values under the pointer
+
+A line figure lists the values at the row nearest to the pointer, or at the
+one the arrow keys reach. A step line also has a value between its rows.
+`hold=true` reads it, so series that change at different times are listed together:
+
+```@example output
+jobs = (; seconds=[1, 3, 10, 1, 8, 30], share=[0, 50, 100, 0, 50, 100],
+    event=repeat(["Start", "Result"], inner=3), count=["0/2", "1/2", "2/2", "0/2", "1/2", "2/2"])
+turnaround = data(jobs) * mapping(:seconds => "Seconds", :share => "Share (%)"; color=:event) *
+    visual(Stairs) * config(height=200, scales=scales(X=(; scale=log10)),
+        readout=(; hold=true, stops=[2, 5, 10, 20, 30], focus=10, note=:count))
+vdraw(turnaround);
+DocsPlots.figure(turnaround, "turnaround"; caption="At 5 seconds the readout lists both series, though neither has a row there.") # hide
+```
+
+- `stops`: the x values the arrow keys visit, instead of every row.
+- `focus`: the x shown when the keyboard reaches the plot.
+- `note`: a column whose text follows the value, such as a sample size.
+
+A line keeps its last value. A row whose y is `missing` ends it.
+
 ### Carry a view between reports
 
 Suppose `A.html` and `B.html` both offer a choice of two series. To keep the

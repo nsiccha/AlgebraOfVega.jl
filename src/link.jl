@@ -307,10 +307,120 @@ end
 # browser: a rule at the nearest x under the pointer and one box listing
 # every series' value there (`_readoutPlan` and friends in
 # vendor/aov-runtime.js). `readout=false` turns it off, `readout=true` gives
-# one to any figure with a continuous x. The lowering is `_aov.readout`.
+# one to any figure with a continuous x, and a NamedTuple gives one and says how
+# it reads (todo `09d3sw7`, the KB's turnaround chart):
+# - `hold=true`: a line that steps after its rows lists the value it holds at
+#   any x, so the readout is right between rows and for every series at once,
+#   with no row per series and x;
+# - `stops`: the x values the arrow keys stop at;
+# - `focus`: the x the readout opens at when the keyboard reaches the plot;
+# - `note`: the column whose text follows a series' value.
+# The lowering is `_aov.readout`: the Bool, or an object of the options set.
+
+"""Readout options parsed from `config(readout=(; …))`."""
+struct ReadoutOptions
+    hold::Bool
+    stops::Union{Nothing,Vector{Any}}
+    focus::Any
+    note::Union{Nothing,String}
+end
+
+const _READOUT_KEYS = (:hold, :stops, :focus, :note)
+
 _readout_option(b::Bool) = b
+_readout_option(o::ReadoutOptions) = o
+function _readout_option(nt::NamedTuple)
+    unknown = [k for k in keys(nt) if k ∉ _READOUT_KEYS]
+    isempty(unknown) || throw(ArgumentError(
+        "config(readout=(; …)): unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(_READOUT_KEYS, ", "))."))
+    hold = get(nt, :hold, false)
+    hold isa Bool || throw(ArgumentError(
+        "config(readout=(; …)): `hold` is `true` (a step line lists the value it holds at any x) or `false` (the default: only at its rows' x); got $(repr(hold))."))
+    stops = get(nt, :stops, nothing)
+    if !isnothing(stops)
+        stops isa Union{AbstractVector,Tuple} && !isempty(stops) && all(_readout_x, stops) &&
+            (all(x -> x isa Real, stops) || all(x -> x isa TimeType, stops)) || throw(ArgumentError(
+            "config(readout=(; …)): `stops` lists the x values the arrow keys stop at, finite numbers or dates, e.g. `stops=[10, 60, 300]`; got $(repr(stops))."))
+        stops = sort!(unique!(collect(Any, stops)))
+    end
+    focus = get(nt, :focus, nothing)
+    isnothing(focus) || _readout_x(focus) || throw(ArgumentError(
+        "config(readout=(; …)): `focus` is the x value the readout opens at when the keyboard reaches the plot, a finite number or a date; got $(repr(focus))."))
+    note = get(nt, :note, nothing)
+    note isa Union{Nothing,Symbol,AbstractString} && !isequal(note, "") || throw(ArgumentError(
+        "config(readout=(; …)): `note` is the column whose text follows a series' value, e.g. `note=:count`; got $(repr(note))."))
+    ReadoutOptions(hold, stops, focus, isnothing(note) ? nothing : string(note))
+end
 _readout_option(x) = throw(ArgumentError(
-    "config(readout=…) is `true` (a readout for any figure with a continuous x) or `false` (none); got $(repr(x))."))
+    "config(readout=…) is `true` (a readout for any figure with a continuous x), `false` (none) or a NamedTuple of options " *
+    "(`config(readout=(; hold=true, stops=[10, 60, 300], focus=60, note=:count))`); got $(repr(x))."))
+
+_readout_x(x) = x isa TimeType || (x isa Real && !(x isa Bool) && isfinite(x))
+
+"""
+    _apply_readout!(spec, drawable, opts::ReadoutOptions) -> spec
+
+Record the readout's options under `_aov.readout`, and refuse one the figure has
+no use for: `hold` without a line that steps after its rows, a `note` no table
+has, a date on a numeric x axis or a number on a time axis.
+"""
+function _apply_readout!(spec::Dict, drawable, opts::ReadoutOptions)
+    lowered = Dict{String,Any}()
+    if opts.hold
+        steps = false
+        _foreach_mark_unit(spec) do unit
+            mark = unit["mark"]
+            steps |= mark isa AbstractDict && get(mark, "interpolate", nothing) == "step-after"
+        end
+        steps || throw(ArgumentError(
+            "config(readout=(; hold=true)): no layer steps after its rows. `hold` reads the value such a line keeps until its next row: " *
+            "`visual(Stairs)` or `visual(ECDFPlot)`."))
+        lowered["hold"] = true
+    end
+    xs = Any[something(opts.stops, ())...]
+    isnothing(opts.focus) || push!(xs, opts.focus)
+    dates = false
+    if !isempty(xs)
+        types = Set{Any}()
+        _each_encoded(spec) do node, _
+            x = _as_dict(get(node["encoding"], "x", nothing))
+            isnothing(x) && return
+            push!(types, get(x, "type", nothing))
+            field = get(x, "field", nothing)
+            dates |= field isa AbstractString && _link_temporal(drawable, String(field)) == "date"
+        end
+        temporal, numeric = "temporal" in types, "quantitative" in types
+        for x in xs
+            (x isa TimeType ? numeric && !temporal : temporal && !numeric) && throw(ArgumentError(
+                "config(readout=(; …)): `stops` and `focus` are values on the x axis, which holds " *
+                "$(temporal ? "dates or times" : "numbers"); got $(repr(x))."))
+        end
+    end
+    isnothing(opts.stops) || (lowered["stops"] = Any[_readout_x_json(x, dates) for x in opts.stops])
+    isnothing(opts.focus) || (lowered["focus"] = _readout_x_json(opts.focus, dates))
+    if !isnothing(opts.note)
+        if drawable isa Union{Layer,Layers}
+            noted = filter(l -> !isnothing(_frame_table(l, opts.note)), _frame_layers(drawable))
+            isempty(noted) && throw(ArgumentError(
+                "config(readout=(; note=:$(opts.note))): no layer's table has a `$(opts.note)` column. " *
+                "`note` names the column whose text follows a series' value in the readout."))
+            computed = map(_frame_unsupported, noted)
+            all(!isnothing, computed) && throw(ArgumentError(
+                "config(readout=(; note=:$(opts.note))): the layer with that column is $(first(computed)), whose marks AoV computes " *
+                "in Julia and which carry no `$(opts.note)`. Summarise the rows yourself and draw the summary."))
+        end
+        lowered["note"] = opts.note
+    end
+    get!(spec, "_aov", Dict{String,Any}())["readout"] = lowered
+    spec
+end
+# A date or time as the axis's rows are read in the browser: a column of `Date`s
+# as midnights in UTC (`dates`), a column of `DateTime`s in the reader's time zone.
+_readout_x_json(x::TimeType, dates) = string(x)
+_readout_x_json(x::Dates.Date, dates) = dates ? string(x) : string(Dates.DateTime(x))
+_readout_x_json(x::Dates.DateTime, dates) = dates ? string(x, "Z") : string(x)
+_readout_x_json(x::Integer, dates) = x
+_readout_x_json(x::Real, dates) = Float64(x)
 
 # --- Legend zoom: config(legend_zoom=true) ---
 #
