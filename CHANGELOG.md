@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.232
+
+- **A colour legend highlights interval bars with their series.** When
+  `Rangebars` or `Errorbars` share a colour field and legend with a line or
+  point layer, selecting a group dims the other groups' bars and whiskers to
+  15% of their usual opacity. Clearing the selection restores each part's
+  original opacity. A figure made entirely of interval bars still has no
+  automatic legend selection.
+
 ## 0.2.231
 
 - **A ribbon filled in the browser can switch to intervals.** A

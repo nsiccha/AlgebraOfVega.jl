@@ -3308,7 +3308,7 @@ window.AoV = window.AoV || {
         });
     },
 
-    // The primitive units of a spec, each with the data and encoding it
+    // The leaf units of a spec, each with the data and encoding it
     // inherits from its ancestors and its colour-legend scope. Vega-Lite merges
     // the legends of a shared colour scale whatever fields its units colour
     // by; an independent colour scale or legend gives each child its own.
@@ -3346,6 +3346,17 @@ window.AoV = window.AoV || {
                 if (meta.opacity === null) delete u.encoding.opacity;
                 else u.encoding.opacity = meta.opacity;
             }
+            if (meta.dimmedParts) {
+                delete u.encoding.strokeOpacity;
+                delete u.encoding.fillOpacity;
+            }
+            if (meta.autoSymbolOpacity && u.encoding.color) {
+                var legend = u.encoding.color.legend;
+                if (legend && legend.symbolOpacity === 1) {
+                    delete legend.symbolOpacity;
+                    if (!Object.keys(legend).length) delete u.encoding.color.legend;
+                }
+            }
             if (meta.domain && u.encoding.color && u.encoding.color.scale &&
                 JSON.stringify(u.encoding.color.scale.domain) === JSON.stringify(meta.domain)) {
                 delete u.encoding.color.scale.domain;
@@ -3371,7 +3382,7 @@ window.AoV = window.AoV || {
     // Mirrors `_legend_color_field` (to_vegalite.jl).
     _legendField: function(info) {
         var c = info.encoding.color;
-        if (this._compositeUnit(info.unit) || !c || !c.field ||
+        if (!c || !c.field ||
             ['nominal', 'ordinal'].indexOf(c.type) === -1 || c.legend === null || c.scale === null ||
             c.aggregate || c.bin || c.timeUnit) return null;
         return String(c.field);
@@ -3380,10 +3391,11 @@ window.AoV = window.AoV || {
     // first unit, the fields its units colour by and the name of the
     // selection it binds. Vega-Lite names a merged legend after its first
     // field, so each legend's selection projects that field, owned by its
-    // first unit. Mirrors `_add_auto_legend_interactivity!`.
+    // first primitive unit. Mirrors `_add_auto_legend_interactivity!`.
     _legendGroups: function(units) {
         var self = this, legends = Object.create(null), order = [];
         units.forEach(function(info) {
+            if (self._compositeUnit(info.unit)) return; // Cannot own a selection.
             var f = self._legendField(info);
             if (f === null) return;
             var legend = legends[info.scope];
@@ -3399,8 +3411,6 @@ window.AoV = window.AoV || {
         this._stripLegendSelections(spec);
         var self = this, units = this._legendUnits(spec);
         var legends = Object.create(null), order = [];
-        var composite = function(u) { return self._compositeUnit(u); };
-        var legendField = function(info) { return self._legendField(info); };
         this._legendGroups(units).forEach(function(legend) {
             legends[legend.scope] = legend;
             order.push(legend.scope);
@@ -3424,8 +3434,8 @@ window.AoV = window.AoV || {
                 Object.keys(v).some(function(k) { return hasField(v[k], field); }));
         }
         units.forEach(function(info) {
-            var u = info.unit;
-            if (composite(u)) return;
+            var u = info.unit, composite = self._compositeUnit(u);
+            if (composite && self._markType(u) !== 'errorbar') return;
             var rows = info.data && info.data.values || [];
             function carries(f) {
                 return hasField(info.encoding, f) || rows.some(function(r) {
@@ -3433,11 +3443,13 @@ window.AoV = window.AoV || {
                 });
             }
             // A unit coloured by a legend's field answers to that field alone.
-            var own = legendField(info);
+            var own = self._legendField(info);
             var tests = [];
             order.forEach(function(s) {
                 var fields = legends[s].fields;
-                var tested = info.scope === s && fields.indexOf(own) !== -1 ? [own] : fields.filter(carries);
+                var shared = info.scope === s && fields.indexOf(own) !== -1;
+                if (composite && !shared) return;
+                var tested = shared ? [own] : fields.filter(carries);
                 if (tested.length) tests.push({scope:s, fields:tested});
             });
             if (!tests.length) return;
@@ -3448,6 +3460,11 @@ window.AoV = window.AoV || {
                 transform:[]};
             u._aovLegend = meta;
             var color = enc.color;
+            // Keep a leading rule or cap's opacity from disabling legend clicks.
+            if (composite && (!color.legend || color.legend.symbolOpacity === undefined)) {
+                enc.color = color = self._swatchColor({symbolOpacity:1}, color);
+                meta.autoSymbolOpacity = true;
+            }
             if (mode === 'filter' && color && color.field && color.scale !== null &&
                 !(color.scale && 'domain' in color.scale)) {
                 var domain = [];
@@ -3478,9 +3495,24 @@ window.AoV = window.AoV || {
                 var base = enc.opacity === undefined ?
                     (typeof u.mark === 'object' && u.mark.opacity !== undefined ? u.mark.opacity : 1) :
                     enc.opacity && enc.opacity.value;
+                function dim(value) {
+                    return {condition:{test:predicate, value:value}, value:0.15*value};
+                }
                 if (typeof base === 'number' && !(enc.opacity && enc.opacity.condition)) {
+                    if (composite) {
+                        // Preserve the rule and caps' individual opacities.
+                        if (enc.strokeOpacity !== undefined || enc.fillOpacity !== undefined) return;
+                        var rule = u.mark.rule || {}, ticks = u.mark.ticks || {};
+                        var stroke = rule.strokeOpacity === undefined ? 1 : rule.strokeOpacity;
+                        var fill = ticks.fillOpacity === undefined ? 1 : ticks.fillOpacity;
+                        if (typeof stroke !== 'number' || typeof fill !== 'number') return;
+                        meta.dimmedParts = true;
+                        enc.strokeOpacity = dim(stroke);
+                        enc.fillOpacity = dim(fill);
+                        return;
+                    }
                     meta.dimmed = true;
-                    enc.opacity = {condition:{test:predicate, value:base}, value:0.15*base};
+                    enc.opacity = dim(base);
                 }
             }
         });
@@ -9391,8 +9423,8 @@ window.AoV = window.AoV || {
     // A mark opacity only Vega evaluates (an expression) keeps the bare
     // condition. A constant opacity and a legend selection's dimming are
     // extended; a data-driven or other conditional opacity, and composite
-    // marks (boxplot, errorbar), are left alone, as the legend selection
-    // leaves them.
+    // marks (boxplot, errorbar), are left alone. Error bars already follow
+    // a shared colour legend through stroke and fill opacity.
     _withHighlight: function(id, spec) {
         var self = this, name = self._HIGHLIGHT_PARAM, DIM = 0.15;
         self._registerHighlight();
