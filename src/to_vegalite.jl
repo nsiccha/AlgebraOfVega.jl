@@ -1227,7 +1227,7 @@ function _apply_legend_swatches!(spec::Dict)
         push!(get!(Vector{Any}, scopes, info.scope), info)
     end
     for s in order
-        coloured = [i for i in scopes[s] if !isnothing(_legend_color_field(i))]
+        coloured = [i for i in scopes[s] if !_unit_is_composite(i.unit) && !isnothing(_legend_color_field(i))]
         if isempty(coloured)
             free = [i for i in scopes[s] if _recolourable(i.unit)]
             look = _legend_swatch(free)
@@ -4469,6 +4469,18 @@ function _clear_auto_legend!(unit::Dict)
             unit["encoding"]["opacity"] = meta["opacity"]
         end
     end
+    if get(meta, "dimmedParts", false)
+        delete!(unit["encoding"], "strokeOpacity")
+        delete!(unit["encoding"], "fillOpacity")
+    end
+    if get(meta, "autoSymbolOpacity", false)
+        color = get(unit["encoding"], "color", nothing)
+        legend = color isa AbstractDict ? get(color, "legend", nothing) : nothing
+        if legend isa AbstractDict && get(legend, "symbolOpacity", nothing) == 1
+            delete!(legend, "symbolOpacity")
+            isempty(legend) && delete!(color, "legend")
+        end
+    end
     if haskey(meta, "domain")
         color = get(unit["encoding"], "color", nothing)
         scale = color isa AbstractDict ? get(color, "scale", nothing) : nothing
@@ -4490,7 +4502,6 @@ _legend_has_field(value::AbstractVector, field) = any(v -> _legend_has_field(v, 
 
 # The categorical field a unit draws a colour legend for, or `nothing`.
 function _legend_color_field(info)
-    _is_composite_mark(info.unit) && return nothing
     color = _as_dict(get(info.encoding, "color", nothing))
     isnothing(color) && return nothing
     get(color, "type", "") in ("nominal", "ordinal") || return nothing
@@ -4516,16 +4527,34 @@ function _legend_test(name, bound, fields)
         for f in fields]])
 end
 
+_legend_opacity(predicate, base) = Dict{String,Any}("condition" => Dict{String,Any}(
+    "test" => predicate, "value" => base), "value" => 0.15 * base)
+
 function _apply_legend_response!(::Val{:highlight}, unit, enc, predicate, meta)
     opacity = get(enc, "opacity", nothing)
     opacity isa AbstractDict && haskey(opacity, "condition") && return
     # Preserve data-driven opacity, existing conditions, and pad suppression.
-    base = isnothing(opacity) ? get(something(_as_dict(get(unit, "mark", nothing)), Dict()), "opacity", 1) :
+    mark = something(_as_dict(get(unit, "mark", nothing)), Dict())
+    base = isnothing(opacity) ? get(mark, "opacity", 1) :
         get(something(_as_dict(opacity), Dict()), "value", nothing)
     base isa Real || return
+    if _layer_mark_type(unit) == "errorbar"
+        # A single opacity would replace the rule's and caps' own opacities.
+        # Multiply their stroke and fill instead, preserving both at rest.
+        (haskey(enc, "strokeOpacity") || haskey(enc, "fillOpacity")) && return
+        function paint(part, channel)
+            props = get(mark, part, nothing)
+            _is_part_object(props) ? get(_part_dict(props), channel, 1) : 1
+        end
+        stroke, fill = paint("rule", "strokeOpacity"), paint("ticks", "fillOpacity")
+        (stroke isa Real && fill isa Real) || return
+        meta["dimmedParts"] = true
+        enc["strokeOpacity"] = _legend_opacity(predicate, stroke)
+        enc["fillOpacity"] = _legend_opacity(predicate, fill)
+        return
+    end
     meta["dimmed"] = true
-    enc["opacity"] = Dict{String,Any}("condition" => Dict{String,Any}(
-        "test" => predicate, "value" => base), "value" => 0.15 * base)
+    enc["opacity"] = _legend_opacity(predicate, base)
 end
 
 function _apply_legend_response!(::Val{:filter}, unit, enc, predicate, meta)
@@ -4537,7 +4566,7 @@ end
 function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
     # One selection per colour legend. Vega-Lite names a merged legend after its
     # first field, so the selection projects that field and is owned by the
-    # first unit colouring by it. A unit-owned selection binds the shared legend
+    # first primitive unit colouring by it. A unit-owned selection binds the shared legend
     # without VL cloning tuple signals into every sibling layer. Its global
     # predicate spans all facets.
     units = _legend_units!(Any[], spec)
@@ -4546,6 +4575,7 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
     legends = Dict{Int,Any}()
     order = Int[]
     for info in units
+        _unit_is_composite(info.unit) && continue  # Vega-Lite drops params on composites
         field = _legend_color_field(info)
         isnothing(field) && continue
         legend = get!(legends, info.scope) do
@@ -4559,7 +4589,8 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
     get!(spec, "_aov", Dict{String,Any}())["legendInteraction"] = string(mode)
     for info in units
         unit = info.unit
-        _is_composite_mark(unit) && continue
+        composite = _unit_is_composite(unit)
+        composite && _layer_mark_type(unit) != "errorbar" && continue
         rows = isnothing(info.data) ? Any[] : get(info.data, "values", Any[])
         carries(f) = _legend_has_field(info.encoding, f) || _rows_have_key(rows, _vl_field_name(f))
         # A unit coloured by a legend's field answers to that field alone.
@@ -4567,7 +4598,9 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
         tests = Any[]
         for s in order
             fields = legends[s].fields
-            tested = info.scope == s && own in fields ? [own] : filter(carries, fields)
+            shared = info.scope == s && own in fields
+            composite && !shared && continue  # only follow the bar's own colour legend
+            tested = shared ? [own] : filter(carries, fields)
             isempty(tested) || push!(tests, (s, tested))
         end
         isempty(tests) && continue
@@ -4580,6 +4613,14 @@ function _add_auto_legend_interactivity!(spec::Dict; mode=_AUTO_LEGEND_MODE)
             "transform" => Any[])
         unit["_aovLegend"] = meta
         color = _as_dict(get(enc, "color", nothing))
+        # A leading rule or cap with an opacity makes Vega-Lite keep a static
+        # symbol encoding instead of the shared legend's click handlers.
+        if composite && !haskey(something(_as_dict(get(color, "legend", nothing)), Dict()), "symbolOpacity")
+            _set_legend!(info, "color", Dict{String,Any}("symbolOpacity" => 1))
+            meta["autoSymbolOpacity"] = true
+            enc = unit["encoding"]
+            color = enc["color"]
+        end
         if mode == :filter && !isnothing(color) && haskey(color, "field") &&
                 get(color, "scale", true) !== nothing &&
                 !haskey(get(color, "scale", Dict()), "domain")

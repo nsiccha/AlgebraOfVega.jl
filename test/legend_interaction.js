@@ -18,15 +18,31 @@
     function marks(view) {
         const out = [];
         function walk(item) {
+            const type = item.mark?.marktype;
             if (item.datum && item.datum.group &&
-                ['symbol', 'line', 'area', 'rule'].includes(item.mark?.marktype)) {
-                out.push({group: item.datum.group, opacity: item.opacity,
-                    type: item.mark.marktype});
+                ['symbol', 'line', 'area', 'rule', 'rect'].includes(type)) {
+                const paint = type === 'rule' ? item.strokeOpacity : item.fillOpacity;
+                out.push({group: item.datum.group, opacity: (item.opacity ?? 1) * (paint ?? 1), type});
             }
             (item.items || []).forEach(walk);
         }
         walk(view.scenegraph().root);
         return out;
+    }
+    // Error bars compile to rules and optionally two rectangles per rule.
+    // Check both layers, both caps and each group's own starting opacity.
+    function checkBars(id, name, items, dimmed) {
+        if (name !== 'ranges' && name !== 'errors') return;
+        const parts = name === 'ranges' ? {rule:[0.6, 1], rect:[0.45 * 0.8, 0.45 * 0.8]} : {rule:[1]};
+        for (const group of ['A', 'B']) {
+            const factor = group === dimmed ? 0.15 : 1;
+            for (const [type, values] of Object.entries(parts)) {
+                const expected = values.flatMap(v => Array(6).fill(v * factor)).sort();
+                const actual = items.filter(m => m.group === group && m.type === type).map(m => m.opacity).sort();
+                check(actual.length === expected.length && actual.every((v, i) => Math.abs(v - expected[i]) < 1e-8),
+                    id + ': ' + group + ' ' + type + ' opacities ' + actual + ', expected ' + expected);
+            }
+        }
     }
     async function click(container, view, label, shift = false) {
         const node = [...container.querySelectorAll('.role-legend-label text')]
@@ -75,6 +91,7 @@
                             container.id + ': missing scale label on the selectable legend');
                     }
                     const before = marks(view);
+                    checkBars(container.id, name, before);
                     check(before.some(m => m.group === 'A') && before.some(m => m.group === 'B'),
                         container.id + ': initial series missing');
                     await click(container, view, 'A');
@@ -83,6 +100,7 @@
                     const selected = marks(view);
                     check(selected.some(m => m.group === 'A'), container.id + ': A missing');
                     if (mode === 'highlight') {
+                        checkBars(container.id, name, selected, 'B');
                         const bs = selected.filter(m => m.group === 'B');
                         check(bs.length && bs.every(m => m.opacity <= 0.15), container.id + ': B not dimmed');
                         if (name === 'translucent') {
@@ -108,9 +126,11 @@
                     const multi = view.data('legend_selection_store');
                     check(multi.some(t => t.values[0] === 'A') && multi.some(t => t.values[0] === 'B'),
                         container.id + ': shift selection failed');
+                    checkBars(container.id, name, marks(view));
                     await clear(container, view);
                     check(view.data('legend_selection_store').length === 0, container.id + ': clear failed');
                     check(marks(view).length === before.length, container.id + ': clear did not restore marks');
+                    checkBars(container.id, name, marks(view));
                     // The ordinary fixtures retain `other` in their rows. The
                     // analyses intentionally summarize it away, so it is not a
                     // valid remap target for their summarized data.
@@ -121,6 +141,7 @@
                         view = AoV.views[container.id];
                         check(view && view !== old, container.id + ': remap did not complete');
                         await click(container, view, 'C');
+                        if (mode === 'highlight') checkBars(container.id, name, marks(view), 'B');
                         check(![...container.querySelectorAll('.role-legend-label text')]
                             .some(node => ['A', 'B'].includes(node.textContent)),
                             container.id + ': stale legend domain after remapping');
@@ -133,6 +154,7 @@
                         check(view && view !== previous, container.id + ': removing color did not complete');
                         check(!Object.keys(view.getState().signals).some(k => k.startsWith('legend_selection')),
                             container.id + ': stale selection after removing color');
+                        checkBars(container.id, name, marks(view));
                     }
                 } catch (error) {
                     failures.push(container.id + ': ' + error.stack);

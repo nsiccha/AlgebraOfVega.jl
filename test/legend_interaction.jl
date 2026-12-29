@@ -8,11 +8,21 @@ using TestItemRunner
         row=repeat(["R", "S"], inner=3, outer=2),
         other=repeat(["C", "D"], inner=3, outer=2))
     base = data(rows) * mapping(:x, :y; color=:group)
+    estimates = data((; rows..., lo=rows.y .- 1, hi=rows.y .+ 1,
+        innerlo=rows.y .- 0.5, innerhi=rows.y .+ 0.5, err=fill(0.25, length(rows.x))))
+    # A composite can precede the layer that binds the colour legend. A cap
+    # with its own opacity must keep that opacity when the selection clears.
+    ranges = estimates * mapping(:x, :lo, :hi; color=:group) *
+        visual(Rangebars; alpha=0.6, whiskerwidth=6, ticks=(; opacity=0.45, fillOpacity=0.8)) +
+        estimates * mapping(:x, :innerlo, :innerhi; color=:group) * visual(Rangebars; linewidth=4)
     fixtures = Dict(
         "single" => base * visual(Scatter),
         "titled" => base * visual(Scatter) * config(scales=scales(Color=(; label="Cohort"))),
         "layered" => base * (visual(Scatter) + visual(Lines)),
         "translucent" => base * (visual(Scatter) + visual(Lines; opacity=0.2)),
+        "ranges" => ranges + estimates * mapping(:x, :y; color=:group) * (visual(Lines) + visual(Scatter)),
+        "errors" => estimates * mapping(:x, :y; color=:group, col=:panel) * visual(Scatter) +
+            estimates * mapping(:x, :y, :err; color=:group, col=:panel) * visual(Errorbars; direction=:x),
         "facet" => data(rows) * mapping(:x, :y; color=:group, col=:panel) *
             (visual(Scatter) + visual(Lines)),
         "encoding_facet" => data(rows) * mapping(:x, :y; color=:group, col=:panel) * visual(Scatter),
@@ -50,6 +60,40 @@ using TestItemRunner
     units(s) = AlgebraOfVega._legend_units!(Any[], s)
     legend_params(s) = [p for info in units(s) for p in get(info.unit, "params", [])
         if get(p, "bind", nothing) == "legend"]
+end
+
+@testitem "interval bars follow only a shared colour legend and never own it" setup=[AoVLegendFixtures] tags=[:translation, :regression] begin
+    bars(s) = [i.unit for i in units(s) if AlgebraOfVega._layer_mark_type(i.unit) == "errorbar"]
+    for (name, n) in (("ranges", 2), ("errors", 1))
+        bs = bars(default_specs[name])
+        @test length(bs) == n
+        @test all(b -> !haskey(b, "params"), bs)
+        @test all(b -> b["encoding"]["strokeOpacity"]["value"] == 0.15, bs)
+    end
+    @test isempty(legend_params(to_vegalite(ranges)))
+    # A group column in the rows alone is insufficient. Neither a different
+    # colour field nor an independent legend binds the interval layer.
+    points = estimates * mapping(:x, :y; color=:group) * visual(Scatter)
+    separate = config(resolve=Dict("scale" => Dict("color" => "independent")))
+    for fig in (ranges, (ranges + points) * separate,
+            estimates * mapping(:x, :lo, :hi; color=:other) * visual(Rangebars) + points)
+        @test all(b -> !haskey(b, "_aovLegend"), bars(to_vegalite(fig)))
+    end
+    mapped = estimates * mapping(:x, :lo, :hi; color=:group, opacity=:err) * visual(Rangebars)
+    enc = only(bars(to_vegalite(mapped + points)))["encoding"]
+    @test enc["opacity"]["field"] == "err"
+    @test !haskey(enc, "strokeOpacity") && !haskey(enc, "fillOpacity")
+
+    custom = to_vegalite(ranges + points; interactive=false)
+    hidden, styled = bars(custom)
+    for (bar, legend) in ((hidden, nothing), (styled, Dict("symbolOpacity" => 0.5)))
+        bar["encoding"]["color"] = Dict("field" => "group", "type" => "nominal", "legend" => legend)
+    end
+    AlgebraOfVega._add_auto_legend_interactivity!(custom)
+    @test !haskey(hidden, "_aovLegend")
+    @test styled["encoding"]["color"]["legend"]["symbolOpacity"] == 0.5
+    AlgebraOfVega._clear_auto_legend!(styled)
+    @test styled["encoding"]["color"]["legend"]["symbolOpacity"] == 0.5
 end
 
 @testitem "legend default matches the selected response" setup=[AoVLegendFixtures] tags=[:translation, :regression] begin
