@@ -23,6 +23,11 @@ keeps the view and element and draws the new rows. The controls: an app that
 disposes what htmx cleans up, a changed structure and a second figure beside
 the first each embed afresh, as before. Red on base: 19 of 114 checks (the
 kept view, element and drawing at each of the six swaps but the first).
+
+The kept plot is named by the caption now beside it, not by the one it was
+drawn under (snag `a-plot-kept-acro-756d49ad`, reporter Bruno: a simulation's
+caption says over how many draws it is, and a screen reader went on announcing
+the first one).
 """
 @testitem "a figure swapped in under the same plot id with the same structure is updated in place" setup=[AoVChrome, AoVBrowserServer] tags=[:browser, :regression] begin
     using AlgebraOfVega, HTMXObjects, JSON
@@ -47,11 +52,16 @@ kept view, element and drawing at each of the six swaps but the first).
         lineribbon(bands=[:lo => :hi, :lo50 => :hi50]) *
         config(scales=scales(X=(; scale=log10, nice=false))) * config(facet=(; linkyaxes=:none))
     html(x) = sprint(show, MIME"text/html"(), x)
-    figure(k, title; kw...) = html(with_plot_caption(spec(rows(k); kw...), CaptionSpec(; title); plot_id="dr-plot"))
+    figure(k, title; plot_id="dr-plot", description=nothing, kw...) = html(with_plot_caption(
+        isnothing(description) ? spec(rows(k); kw...) : spec(rows(k); kw...) * config(; description),
+        CaptionSpec(; title); plot_id))
+    names = (; a="Dose 60 mg", b="Dose 80 mg", c="Dose 40 mg", d="Dose 66 mg")
     scales_k = (; a=1.0, b=1.4, c=0.7, d=1.1, update_b=2.0)
     fixtures = Dict(
-        "a" => figure(scales_k.a, "Dose 60 mg"), "b" => figure(scales_k.b, "Dose 80 mg"),
-        "c" => figure(scales_k.c, "Dose 40 mg"), "d" => figure(scales_k.d, "Dose 66 mg"),
+        (string(k) => figure(scales_k[k], names[k]) for k in keys(names))...,
+        "blank" => figure(scales_k.d, ""), "blank_alone" => figure(scales_k.d, ""; plot_id="dr-alone"),
+        "own_a" => figure(scales_k.a, names.a; description="Own name"),
+        "own_b" => figure(scales_k.b, names.b; description="Own name"),
         "nocolor" => figure(1.0, "No colour"; color=false),
         "update_b" => html(update_spec("dr-plot", spec(rows(scales_k.update_b)))))
     maxima = Dict(string(k) => maximum(rows(v).q50) for (k, v) in pairs(scales_k))
@@ -73,7 +83,7 @@ kept view, element and drawing at each of the six swaps but the first).
                 <body><main><div id="result" data-htmxo-live></div></main>
                 <pre id="aov-same-id-results"></pre>
                 <script>window.AOV_FIXTURES = $(replace(JSON.json(fixtures), "</" => "<\\/"));
-                window.AOV_MAX = $(JSON.json(maxima));</script>
+                window.AOV_MAX = $(JSON.json(maxima)); window.AOV_NAMES = $(JSON.json(names));</script>
                 <script>$driver</script>
                 </body></html>
                 """)

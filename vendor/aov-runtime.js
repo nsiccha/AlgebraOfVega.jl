@@ -2637,6 +2637,7 @@ window.AoV = window.AoV || {
             self._showSelect(id);
             self._ribbonViewControls(id, old);
             self._intervalControls(id, old, cur.spec);
+            self._nameKept(id, old, view);
             // The plot sits in the new figure's area now.
             self._observeResize(id, cur.spec);
             self._watchScrollFrame(id);
@@ -4175,6 +4176,15 @@ window.AoV = window.AoV || {
         var named = el && el.closest('[data-aov-description]');
         if (named) s.description = named.getAttribute('data-aov-description');
         return s;
+    },
+    // New rows swapped into a kept view draw no embed, and the figure around
+    // the plot can be another one (_adopt) or say something else by now. So
+    // the view takes the name an embed would give it: _withDescription's, or
+    // without one Vega's default, which a plot with a readout replaces.
+    _nameKept: function(id, el, view) {
+        var s = this._withDescription(el, {description: this._cur[id].spec.description});
+        view.description(s.description || vega.parse({}).description);
+        this._syncReadoutInput(id);
     },
     // The title of the caption of the figure around `el` (as the HTML download
     // reads it).
@@ -6232,6 +6242,7 @@ window.AoV = window.AoV || {
                 self._showSelect(id);
                 self._ribbonViewControls(id, el);
                 self._intervalControls(id, el, cur.spec);
+                self._nameKept(id, el, view);
             } else {
                 self._embed(id, p.shown, opts, false);
             }

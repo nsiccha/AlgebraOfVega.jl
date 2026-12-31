@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.233
+
+- **A plot kept across a swap takes the new figure's name.** When an htmx
+  swap brings a figure of the same plot id and structure, the plot stays and
+  only its rows change. A screen reader went on announcing it by the caption
+  of the figure it was first drawn in: over 1 posterior draw, beside a caption
+  that said 2. The plot is now named as a new drawing in that figure would be:
+  by the spec's own `description`, or else the figure's `alt` or caption. An
+  `update_spec` that changes only rows reads the name again too.
+
 ## 0.2.232
 
 - **A colour legend highlights interval bars with their series.** When
