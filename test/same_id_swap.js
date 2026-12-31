@@ -40,6 +40,9 @@
         return max;
     };
     const MAX = window.AOV_MAX;
+    const NAMES = window.AOV_NAMES;
+    // The name a screen reader announces the plot by.
+    const plotName = () => view() ? view().container().getAttribute('aria-label') : null;
     const near = (got, want) => Math.abs(got - want) <= 1e-9 * Math.abs(want);
     let chosen = null;
     const swap = (target, html, style) => htmx.swap(target, html, {swapStyle: style || 'innerHTML', settleDelay: 20},
@@ -70,8 +73,9 @@
         return {view: view(), el: el};
     }
     // Plot state kept across a swap: the same element and view, now in the
-    // new figure, drawing the new rows, with the reader's ribbon choice.
-    async function kept(stage, before, key, note) {
+    // new figure, drawing the new rows, with the reader's ribbon choice, and
+    // named `name`, by the new figure's caption.
+    async function kept(stage, before, key, note, name) {
         const now = await settled(stage);
         check(now.view === before.view, stage + ': the view is kept (no new embed)');
         check(now.el === before.el, stage + ': the plot element is kept');
@@ -83,6 +87,8 @@
             ', sent ' + want + ')');
         check(AoV._ribbonViews[ID] && AoV._ribbonViews[ID].view === chosen,
             stage + ': the reader\'s drawing (' + chosen + ') is kept');
+        check(plotName() === name, stage + ': the plot is named ' + JSON.stringify(plotName()) +
+            ', not ' + JSON.stringify(name));
         return now;
     }
 
@@ -90,6 +96,7 @@
     swap(result, result_of(FIX.a, 'Dose 60 mg'));
     let state = await settled('first render');
     check(near(drawnMax(), MAX.a), 'first render: the view draws the rows');
+    check(plotName() === NAMES.a, 'first render: the plot is named ' + JSON.stringify(plotName()));
     // The reader picks the other drawing.
     const started = AoV._ribbonViews[ID] && AoV._ribbonViews[ID].view;
     const other = Array.from(figButtons()).find(b => b.dataset.view !== started);
@@ -104,7 +111,7 @@
     // inserts it and runs its scripts before it removes the old one).
     swap(result, result_of(FIX.b, 'Dose 80 mg'));
     check(!!(AoV._adopting || {})[ID], 'refresh: the new figure waits for the swap to end');
-    state = await kept('refresh', state, 'b', 'Dose 80 mg');
+    state = await kept('refresh', state, 'b', 'Dose 80 mg', NAMES.b);
     check(!result.querySelector('.answer .note') || result.textContent.indexOf('Dose 60 mg') === -1,
         'refresh: the old answer is gone');
 
@@ -118,25 +125,39 @@
     reporter.__htmxoLiveTarget = result;
     const inner = reporter.querySelector('.treebar-poller-inner');
     window.htmxoSentAhead.land(inner, 1, '<div id="dr-ahead">' + result_of(FIX.c, 'Part 1') + '</div>');
-    state = await kept('first part', state, 'c', 'Part 1');
+    state = await kept('first part', state, 'c', 'Part 1', NAMES.c);
     check(!!result.querySelector('.htmxo-sent-ahead #' + ID), 'first part: the plot is in the parts region');
     window.htmxoSentAhead.land(inner, 2, '<div id="dr-ahead" hx-swap-oob="true">' + result_of(FIX.d, 'Part 2') + '</div>');
-    state = await kept('second part', state, 'd', 'Part 2');
+    state = await kept('second part', state, 'd', 'Part 2', NAMES.d);
     // The finished answer replaces the parts (live_refresh_script's swap).
     reporter.remove();
     swap(result, result_of(FIX.b, 'Answer'));
-    state = await kept('finished answer', state, 'b', 'Answer');
+    state = await kept('finished answer', state, 'b', 'Answer', NAMES.b);
     check(!result.querySelector('.htmxo-sent-ahead'), 'finished answer: the parts are gone');
 
     // The whole result swapped out by outerHTML.
     const holder = result.querySelector('.answer');
     swap(holder, result_of(FIX.c, 'Outer'), 'outerHTML');
-    state = await kept('outerHTML', state, 'c', 'Outer');
+    state = await kept('outerHTML', state, 'c', 'Outer', NAMES.c);
+
+    // A figure whose caption says nothing does not keep the last one's name:
+    // its plot has the name a new embed of it gives (the same figure under
+    // another id). The next captioned figure names the plot again.
+    const alone = document.createElement('div');
+    result.after(alone);
+    swap(alone, FIX.blank_alone);
+    await until(() => AoV.views['dr-alone'] && !AoV._inFlight['dr-alone'], 'a figure without a caption text: it embeds');
+    const unnamed = AoV.views['dr-alone'].container().getAttribute('aria-label');
+    check(!!unnamed && Object.values(NAMES).indexOf(unnamed) === -1, 'a figure without a caption text: named ' + unnamed);
+    AoV.dispose('dr-alone');
+    alone.remove();
+    swap(result, result_of(FIX.blank, 'No caption text'));
+    state = await kept('no caption text', state, 'd', 'No caption text', unnamed);
 
     // An update_spec script right after the figure in the same answer: the
     // figure shows its rows.
     swap(result, result_of(FIX.a + FIX.update_b, 'Updated'));
-    state = await kept('update_spec in the answer', state, 'update_b', 'Updated');
+    state = await kept('update_spec in the answer', state, 'update_b', 'Updated', NAMES.a);
 
     // An app that disposes what htmx cleans up: the old plot is gone before
     // the swap ends, so the new figure draws its own.
@@ -148,6 +169,16 @@
     check(now.view !== state.view && now.el !== state.el, 'disposed on cleanup: a new embed in the new element');
     check(near(drawnMax(), MAX.c), 'disposed on cleanup: the new figure draws its rows');
     state = now;
+
+    // A spec's own description stays the plot's name under any caption. (It
+    // is part of the structure, so the first such figure embeds afresh.)
+    swap(result, result_of(FIX.own_a, 'Own name'));
+    now = await settled('own description');
+    check(now.view !== state.view, 'own description: a new embed');
+    check(plotName() === 'Own name', 'own description: the plot is named ' + JSON.stringify(plotName()));
+    chosen = AoV._ribbonViews[ID].view;
+    swap(result, result_of(FIX.own_b, 'Own name, new rows'));
+    state = await kept('own description, new rows', now, 'b', 'Own name, new rows', 'Own name');
 
     // A changed structure (no colour) embeds afresh, as before.
     swap(result, result_of(FIX.nocolor, 'No colour'));

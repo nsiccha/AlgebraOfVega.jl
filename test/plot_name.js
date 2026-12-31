@@ -51,6 +51,17 @@
         delete plain.description;
         AoV.updateSpec('pn-title', plain);
         expectName('pn-title', await ready('pn-title', previous), 'Run times', 'after an update without a name');
+        // New rows alone keep the view. The plot still takes the name its
+        // figure has by then.
+        previous = AoV.views['pn-alt'];
+        el('pn-alt').closest('[data-aov-description]').setAttribute('data-aov-description', 'Radon, updated');
+        const moved = sent('pn-alt');
+        const tables = moved.data && moved.data.values ? [moved.data.values] : Object.values(moved.datasets);
+        tables[0][0].y = 2.5;
+        AoV.updateSpec('pn-alt', moved);
+        await previous.runAsync();
+        check(AoV.views['pn-alt'] === previous, 'pn-alt drew a new view for new rows');
+        expectName('pn-alt', AoV.views['pn-alt'], 'Radon, updated', 'after new rows');
         // A plain AoV.embed into a captioned figure is named by it too.
         previous = AoV.views['pn-node'];
         await AoV.embed('pn-node', sent('pn-bare'), {actions: false});
