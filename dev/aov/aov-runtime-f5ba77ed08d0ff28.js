@@ -6410,7 +6410,7 @@ window.AoV = window.AoV || {
     // tick list holds it in signals, which those axes read.
     _bindTicks: function(vg) {
         if (!vg) return vg;
-        var self = this, lists = self._axisTicks(vg), bound = {};
+        var self = this, lists = self._axisTicks(vg), bound = {}, clampedLog = false;
         Object.keys(lists).forEach(function(scale) {
             var t = lists[scale].ticks;
             if (!t) return;
@@ -6421,6 +6421,7 @@ window.AoV = window.AoV || {
         });
         (function walk(g) {
             (g.axes || []).forEach(function(a) {
+                if (a.tickCount && a.tickCount._aovLogTicks) clampedLog = true;
                 var n = bound[a.scale];
                 if (!n || !Array.isArray(a.values)) return;
                 a.values = {signal: n.values};
@@ -6428,7 +6429,7 @@ window.AoV = window.AoV || {
             });
             (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m); });
         })(vg);
-        return vg;
+        return clampedLog ? self._clampedLogTicksPatch(vg) : vg;
     },
     // The new compiled spec `vg`'s tick lists as a swap into plot `id`'s
     // view sets them: [signal, value] pairs. null when the view cannot show
@@ -6570,7 +6571,7 @@ window.AoV = window.AoV || {
                             var cnt = typeof ax.tickCount === 'number' ? ax.tickCount :
                                 (ax.tickCount === undefined ?
                                     ((ch === 'x' || ch === 'y') ? self._listedCount(ax.values) : undefined) :
-                                    '__non_numeric__');
+                                    (ax.tickCount && ax.tickCount._aovLogTicks ? undefined : '__non_numeric__'));
                             ticks.push({values: ax.values, count: cnt});
                         }
                         var sc = def.scale;
@@ -7029,6 +7030,14 @@ window.AoV = window.AoV || {
     // - A position (x, y and their companions), and a diverging colour whose
     //   rows all hold its `mid`, are centred on v as Makie's axis centres a
     //   singular limit: [v - |v|, v + |v|], and [-1, 1] when v is 0.
+    // Rows that differ only by rounding hold one value too: a change from
+    // baseline of -100% computed in two ways gave -100.00000000000001 and
+    // -99.99999999999999, and the axis labelled steps of 1e-14 (snag
+    // `y-axis-labels-wh-f402fb15`). A span counts as rounding up to 2.2e-13
+    // of the larger end, 1000 times the spacing of a Float64 at 1, as in
+    // ggplot2 (`scales::zero_range`). Unix times 1 ms apart (6e-13) stay a
+    // span. The lower limit is then taken from the lower end and the upper
+    // from the upper end, so every row stays inside.
     // A wider domain needs no special labels: its ticks are formatted at
     // their step. Only a linear scale whose domain comes from the rows is
     // widened; a domain the figure states (a list, `domainMin`, `domainMax`)
@@ -7086,14 +7095,14 @@ window.AoV = window.AoV || {
                     if ('zero' in s) natural.zero = s.zero;
                     if (s.domainMid != null) natural.domainMid = s.domainMid;
                     out.push(natural);
-                    var D = 'domain(' + JSON.stringify(natural.name) + ')', v = D + '[0]';
-                    var one = 'isFinite(' + v + ') && ' + v + ' === peek(' + D + ') ? ';
+                    var D = 'domain(' + JSON.stringify(natural.name) + ')', v = D + '[0]', w = 'peek(' + D + ')';
+                    var one = 'isFinite(' + v + ') && isFinite(' + w + ') && abs(' + w + ' - ' + v + ') <= 2.2e-13 * max(abs(' + v + '), abs(' + w + ')) ? ';
                     var centred = role === 'position' || s.domainMid != null;
                     var lo = centred ? '(' + v + ' === 0 ? -1 : ' + v + ' - abs(' + v + '))' : 'min(' + v + ', 0)';
-                    var hi = centred ? '(' + v + ' === 0 ? 1 : ' + v + ' + abs(' + v + '))' : '(' + v + ' === 0 ? 1 : max(' + v + ', 0))';
+                    var hi = centred ? '(' + w + ' === 0 ? 1 : ' + w + ' + abs(' + w + '))' : '(' + w + ' === 0 ? 1 : max(' + w + ', 0))';
                     var otherwise = {lo: 'null', hi: 'null'};
                     if (air && role === 'position' && ys[s.name] && s.nice === true && !s.bins && s.domainMid == null) {
-                        var w = 'peek(' + D + ')', span = '(' + w + ' - ' + v + ')';
+                        var span = '(' + w + ' - ' + v + ')';
                         var spread = 'isFinite(' + v + ') && isFinite(' + w + ') && ' + v + ' < ' + w + ' ? ';
                         otherwise.lo = spread + '(' + v + ' === 0 ? 0 : ' + v + ' - ' + airSignal + '[0] * ' + span + ') : null';
                         otherwise.hi = spread + '(' + w + ' === 0 ? 0 : ' + w + ' + ' + airSignal + '[1] * ' + span + ') : null';
@@ -13281,7 +13290,11 @@ window.AoV = window.AoV || {
                 tip: facts.tips[source], axis: facts.axes[source]};
         }));
         var look = this._tableLook(fig, heads, {exact: exact, estimate: label, of: function(r) { return estimates.get(r); }});
-        var caption = shown.indexOf(label) === -1 ? null : text('interval', {point: pointLabel, width: pick.label});
+        // Another layer's rows can share the estimate's column without an interval's
+        // (lines or observations beside a ribbon). What the figure says of its
+        // interval, the statistic included, is not said of them.
+        var held = rows.some(function(r) { return pick.lo in r && pick.hi in r; });
+        var caption = !held || shown.indexOf(label) === -1 ? null : text('interval', {point: pointLabel, width: pick.label});
         return {rows: built, cols: shown, look: look, caption: caption, order: order};
     },
 
@@ -13396,7 +13409,8 @@ window.AoV = window.AoV || {
         if (enc.axis && typeof enc.axis === 'object') {
             if (enc.axis.labelExpr === enc._aovCategoryLabelExpr) delete enc.axis.labelExpr;
             var count = this._listedCount(enc.axis.values);
-            if (count !== undefined && JSON.stringify(enc.axis.tickCount) === JSON.stringify(count)) delete enc.axis.tickCount;
+            if ((enc.axis.tickCount && enc.axis.tickCount._aovLogTicks) ||
+                    (count !== undefined && JSON.stringify(enc.axis.tickCount) === JSON.stringify(count))) delete enc.axis.tickCount;
             delete enc.axis.values;
         }
         delete enc._aovCategoryLabelExpr;
@@ -13459,6 +13473,54 @@ window.AoV = window.AoV || {
         });
         return s;
     },
+
+    // A clamped scale maps every out-of-domain tick to an edge. Choose the
+    // automatic ticks in data space before Vega tests their pixel positions.
+    // Run after _bindTicks so clearing a zoom restores the current spec's
+    // fixed list, including any in-place update. Bare pages have literals.
+    /* standalone */ _clampedLogTicksPatch: function(vg) {
+        function logTicks(domain) {
+            var lo = Math.min(domain[0], domain[1]), hi = Math.max(domain[0], domain[1]);
+            if (!(lo > 0 && hi > lo && isFinite(hi))) return null;
+            // Same spacing as _log_tick_values in src/to_vegalite.jl.
+            var values = [], factors = hi / lo <= 100 ? [1, 2, 5] : [1];
+            for (var e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) {
+                factors.forEach(function(f) {
+                    var v = Number(f + 'e' + e);
+                    if (v >= lo * (1 - 1e-9) && v <= hi * (1 + 1e-9)) values.push(v);
+                });
+            }
+            if (values.length >= 3 || factors.length === 1) return values;
+            // Short span: use the coarsest round step with at least three
+            // multiples. Vega's linear scale supplies the decimal ticks.
+            var linear = vega.scale('linear')().domain([lo, hi]);
+            for (var n = 2; n <= 10; n++) {
+                values = linear.ticks(n);
+                if (values.length >= 3) return values;
+            }
+            return null;
+        }
+        (function walk(g, scales) {
+            scales = Object.assign({}, scales);
+            (g.scales || []).forEach(function(s) { scales[s.name] = s; });
+            (g.axes || []).forEach(function(a) {
+                var s = scales[a.scale];
+                if (!s || s.type !== 'log' || s.clamp !== true || !a.tickCount || !a.tickCount._aovLogTicks) return;
+                var raw = s.domainRaw && s.domainRaw.signal;
+                if (a.values && !raw) return;
+                if (!vega.expressionFunction('aovLogTicks')) vega.expressionFunction('aovLogTicks', logTicks);
+                var expr = 'aovLogTicks(domain(' + JSON.stringify(a.scale) + '))';
+                if (a.values) {
+                    var fixed = Array.isArray(a.values) ? JSON.stringify(a.values) : a.values.signal;
+                    expr = 'isArray(' + raw + ') ? ' + expr + ' : ' + fixed;
+                }
+                a.values = {signal: expr};
+                a.tickCount = {signal: 'null'}; // No count cap, even from config.
+            });
+            (g.marks || []).forEach(function(m) { if (m.type === 'group') walk(m, scales); });
+        })(vg, {});
+        return vg;
+    } /* end standalone */,
 
     // --- Tick spacing ---
     // Ticks on a continuous number axis are at least 90 px apart on x and
