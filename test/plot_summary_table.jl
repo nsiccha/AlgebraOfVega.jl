@@ -45,6 +45,15 @@ using TestItemRunner
         (; raw, bands)
     end
 
+    # A `bands=` ribbon beside lines of the same column, which hold no interval.
+    function banded_figure(facet; names=(nothing, nothing))
+        table(rows, name) = isnothing(name) ? data(rows) : data(rows; name)
+        bands = (; x=[1.0, 2.0], q50=[175.0, 140.0], lo=[100.0, 80.0], hi=[260.0, 210.0], g=["a", "a"])
+        lines = (; x=[1.0, 2.0, 1.0, 2.0], q50=[174.6, 141.2, 150.1, 120.2], line=["l1", "l1", "l2", "l2"], g=fill("a", 4))
+        table(bands, names[1]) * mapping(:x, :q50) * facet * lineribbon(bands=[:lo => :hi], probs=[0.95]) +
+            table(lines, names[2]) * mapping(:x, :q50; group=:line) * facet * visual(Lines)
+    end
+
     # The figures both items walk: every form the summary covers, and the
     # figure shapes that move its rows (several sources, facets, pads).
     function summary_figures()
@@ -71,6 +80,10 @@ using TestItemRunner
                 data(obs) * mapping(:x, :y) * visual(Scatter),
             "faceted" => data(draws) * mapping(:value; y=:parameter, col=:chain) * pointinterval(),
             # A sparse row × column grid with per-column Y: `__aov_pad` rows hold its cells.
+            # Lines that share the ribbon's estimate column and have no interval:
+            # in one merged dataset, and in a named one of their own.
+            "bands-and-lines" => banded_figure(mapping(col=:g)),
+            "named-bands-and-lines" => banded_figure(mapping(); names=("bands", "spread")),
             "sparse" => data((; x=[1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 2.0, 2.0],
                     y=[1.0, 3.0, 2.0, 4.0, 5.0, 7.0, 6.0, 8.0, 9.0, 11.0, 10.0, 12.0], draw=repeat(1:2, 6),
                     r=repeat(["r1", "r2", "r1"], inner=4), c=repeat(["c1", "c1", "c2"], inner=4))) *
@@ -249,6 +262,15 @@ end
         @test only(plot_summary_table(vl; texts=plot_texts(:de))).caption == "$german (90%-Kredibilitätsintervall)"
         @test only(plot_summary_table(data(rows) * mapping(:x, column) * lineribbon(bands=[:lo => :hi]))).caption ==
             "$english (lo–hi credible interval)"
+    end
+    # Lines beside the ribbon hold no interval, and nothing says they are medians:
+    # their table has no caption (snag `summary-caption-400acd7d`).
+    for input in (to_vegalite(banded_figure(mapping(col=:g))), roundtrip(to_vegalite(banded_figure(mapping(col=:g)))))
+        local ribbon, lines = plot_summary_table(input)
+        @test ribbon.caption == "Median (95% credible interval)"
+        @test ribbon.table.q50 == ["180 (100–260)", "140 (80–210)"]
+        @test lines.caption == ""
+        @test lines.table.q50 == ["175", "141", "150", "120"]
     end
     # A raw-draws summary of means says so.
     @test only(plot_summary_table(interval(pointinterval(point=:mean)))).caption == "Mean (95% credible interval)"

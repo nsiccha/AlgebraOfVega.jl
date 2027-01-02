@@ -3,7 +3,9 @@
 // table make one section. A table without a caption is a source without a summary,
 // which the pane lists raw and `plot_summary_table` leaves out; beside one, a
 // summary shows its source's own name (`_s1`), which `plot_summary_table` does not
-// give. A key is compared by the exact value its cell sorts by.
+// give. Where `plot_summary_table` gives a table with an empty caption (`bare`: rows
+// that hold no interval), every table is a section, under its name. A key is compared
+// by the exact value its cell sorts by.
 (async function () {
     const failures = [];
     let figures = 0, numbers = 0, estimates = 0, checks = 0;
@@ -16,7 +18,7 @@
         }
         throw new Error(id + ': embed did not complete');
     }
-    function paneSections(body) {
+    function paneSections(body, bare) {
         const sections = [];
         const alone = body.querySelectorAll('table').length === 1;
         let label = null, caption = null;
@@ -27,9 +29,9 @@
                 caption = el.textContent;
             } else if (el.classList.contains('aov-table-frame')) {
                 const table = el.querySelector('table');
-                if (caption !== null) {
+                if (caption !== null || bare) {
                     sections.push({
-                        label: !alone && /^_s[0-9]+$/.test(label) ? null : label, caption,
+                        label: !alone && !bare && /^_s[0-9]+$/.test(label) ? null : label, caption: caption ?? '',
                         columns: Array.from(table.querySelectorAll('thead th'), th => th.textContent),
                         rows: Array.from(table.querySelectorAll('tbody tr'),
                             tr => Array.from(tr.children, (td, i) => i < tr.children.length - 1
@@ -52,7 +54,8 @@
             const source = AoV.views[id].data('source_0');
             const before = JSON.stringify(source);
             AoV._lazyRenderDataView(details, 'pretty');
-            const got = paneSections(details.querySelector('.aov-data-pretty-body'));
+            const got = paneSections(details.querySelector('.aov-data-pretty-body'),
+                fixture.expected[id].some(s => s.caption === ''));
             checks++;
             if (JSON.stringify(source) !== before) failures.push(id + ': summary changed source rows');
             figures++;
