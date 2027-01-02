@@ -11123,6 +11123,9 @@ window.AoV = window.AoV || {
     // numbers are written in the unit of the largest, in the words of
     // `words` (`_compactWords`): `2,24 Mio. (1,96–2,55 Mio.)`, the unit
     // moving the point only.
+    // A positive interval whose width would write one of its numbers as 0
+    // keeps the digits its ratio supports instead (`_logDigits`, decision
+    // `0ozfn8q`): `0.2 (0.02–40)`, not `0 (0–40)`.
     // Without an interval (decision `0n8bisj`): an estimate whose
     // bounds are missing (`s.banded`) as HTMXObjects' `format_interval`
     // writes it, from 10,000 on at two significant digits in its unit
@@ -11142,6 +11145,12 @@ window.AoV = window.AoV || {
         var sets = isFinite(w) && w > 1e-12 * Math.max(Math.abs(s.lo), Math.abs(s.hi));
         var e = sets ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1) :
             max > 0 && isFinite(max) ? Math.floor(Math.log(max) / Math.LN10 + 1e-12) - 2 : -2;
+        var digits = sets && !s.counts ? this._logDigits(vals, s.lo, s.hi, e) : 0;
+        if (digits) {
+            // A little more, so that a decimal half rounds up (`_shortText`).
+            var up = function(v) { return v === null ? null : v * 1.000000000000001; };
+            return this._sigfigsText(fmt, {median: up(s.median), lo: up(s.lo), hi: up(s.hi)}, digits, words, false);
+        }
         var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
         var unit = this._compactUnit(vals, e, words), self = this;
         // Whole counts (`s.counts`, a predictive histogram's) drop the zeros the
@@ -11164,6 +11173,34 @@ window.AoV = window.AoV || {
         }
         var range = f(s.lo) + sep + a + f(s.hi) + b;
         return s.median === null ? range : a + f(s.median) + b + ' (' + range + ')';
+    },
+    // The significant digits each number of a positive interval is written at
+    // where its width's place 10^e would write one of `vals` as 0, else 0:
+    // those HTMXObjects' `log` rounding takes from `hi / lo`, one from a ratio
+    // of 10 on, two from 1.26, and so on. LOCKSTEP: `_estimate_digits_expr` in
+    // src/analysis_to_vl.jl and `_log_digits` in src/number_text.jl.
+    _logDigits: function(vals, lo, hi, e) {
+        var readsZero = function(v) { return e > 0 ? Math.round(v / Math.pow(10, e)) === 0 : +v.toFixed(-e) === 0; };
+        if (!vals.every(function(v) { return v > 0; }) || !vals.some(readsZero)) return 0;
+        var decades = Math.log(hi / lo) / Math.LN10;
+        return Math.min(15, Math.max(1, 1 - Math.floor(Math.log(decades) / Math.LN10 + 1e-12)));
+    },
+    // An estimate `s` = {median, lo, hi}, either part null for none, with each
+    // number at `p` significant digits, in the unit of the largest, and below
+    // 10⁻⁴ as a power of ten; beside a unit only with `unitPowers`.
+    // LOCKSTEP: `_estimate_text` with `sigfigs` in src/number_text.jl.
+    _sigfigsText: function(fmt, s, p, words, unitPowers) {
+        var self = this, shown = Math.min(15, p), banded = s.lo !== null;
+        var rounded = function(v) { return parseFloat(v.toPrecision(p)); };
+        var vals = (banded ? [s.median, s.lo, s.hi] : [s.median]).filter(function(v) { return v !== null; });
+        var unit = this._compactUnit(vals.map(rounded), 0, words);
+        var write = function(v) {
+            var x = rounded(v) / Math.pow(10, unit ? unit.power : 0), a = Math.abs(x);
+            return (a > 0 && a < 1e-4 && (unitPowers || !unit) && self._powerText(fmt, x, shown)) || fmt(',.' + shown + '~r')(x);
+        };
+        var worded = function(v) { return unit ? unit.before + write(v) + unit.after : write(v); };
+        var range = banded ? write(s.lo) + (s.lo < 0 || s.hi < 0 ? ' – ' : '–') + worded(s.hi) : '';
+        return s.median === null ? range : worded(s.median) + (banded ? ' (' + range + ')' : '');
     },
     // Four significant digits for a numeric heading or a plain fraction.
     // Split before localising so the exponent survives any decimal separator
@@ -13178,15 +13215,7 @@ window.AoV = window.AoV || {
         }
         if (!sigfigs) return this._readoutText(fig.view, {median: s.median, lo: banded ? s.lo : null,
             hi: banded ? s.hi : null, banded: true, counts: s.counts}, fig.words);
-        var self = this, p = Math.min(15, sigfigs);
-        var rounded = function(v) { return parseFloat(v.toPrecision(sigfigs)); };
-        var unit = this._compactUnit((banded ? [s.median, s.lo, s.hi] : [s.median]).map(rounded), 0, fig.words);
-        var write = function(v) {
-            var x = rounded(v) / Math.pow(10, unit ? unit.power : 0), a = Math.abs(x);
-            return (a > 0 && a < 1e-4 && self._powerText(fig.fmt, x, p)) || fig.fmt(',.' + p + '~r')(x);
-        };
-        var worded = function(v) { return unit ? unit.before + write(v) + unit.after : write(v); };
-        return worded(s.median) + (banded ? ' (' + write(s.lo) + (s.lo < 0 || s.hi < 0 ? ' – ' : '–') + worded(s.hi) + ')' : '');
+        return this._sigfigsText(fig.fmt, {median: s.median, lo: banded ? s.lo : null, hi: banded ? s.hi : null}, sigfigs, fig.words, true);
     },
 
     // The key columns a summary shows: those the figure draws, and an undrawn

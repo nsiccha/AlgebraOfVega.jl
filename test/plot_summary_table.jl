@@ -515,6 +515,36 @@ Numbers read as in the browser, including a tie (`toPrecision` goes up, Julia's
 end
 
 """
+A positive interval whose width would write one of its numbers as 0 keeps the
+digits its ratio supports, row by row (snag `interval-cell-lo-76c209cc`). Rows
+without a false zero, counts, a true zero, a negative bound and a page's own
+`sigfigs` read as before.
+"""
+@testitem "plot_summary_table writes no positive number as zero" tags=[:summary, :locale] begin
+    using AlgebraOfVega
+    rows = (; g=["a", "b", "c", "d", "e", "f", "h", "i"], m=[12.4, 1720.0, 0.2, 420.03, 43.0, 3.1e-12, 3.0, 3.0],
+        lo=[0.0988, 77.6, 0.02, 417.1, 12.0, 3.0e-12, 0.0, -0.02], hi=[536.0, 71900.0, 40.0, 422.6, 120.0, 3.8e-12, 40.0, 40.0])
+    spec = data(rows) * mapping(:m; y=:g) * pointinterval(bands=[:lo => :hi])
+    # English numbers in full: a number locale that names no units.
+    full = config(config=(; locale=(; number=(; decimal=".", thousands=",", grouping=[3], currency=["\$", ""]))))
+    cells(fig; kw...) = only(plot_summary_table(fig; kw...)).table.m
+    same = ["420.0 (417.1–422.6)", "40 (10–120)", "3.1·10⁻¹² (3·10⁻¹²–3.8·10⁻¹²)", "3 (0–40)", "3 (0 – 40)"]
+    @test cells(spec * full) == ["10 (0.1–500)", "2,000 (80–70,000)", "0.2 (0.02–40)", same...]
+    @test cells(spec) == ["10 (0.1–500)", "2k (0.08–70k)", "0.2 (0.02–40)", same...]
+    @test cells(spec * locale_config(:de))[1:3] == ["10 (0,1–500)", "2\u00a0Tsd. (0,08–70\u00a0Tsd.)", "0,2 (0,02–40)"]
+    @test cells(spec * full; sigfigs=3)[1:5] ==
+        ["12.4 (0.0988–536)", "1,720 (77.6–71,900)", "0.2 (0.02–40)", "420 (417–423)", "43 (12–120)"]
+    # A count's zero is a count.
+    cell(m, lo, hi; kw...) = AlgebraOfVega._summary_cell(AlgebraOfVega._spec_number_locale(Dict()), nothing, m, lo, hi; kw...)
+    @test cell(3.0, 0.25, 40.0) == "3 (0.3–40)"
+    @test cell(3.0, 0.25, 40.0; counts=true) == "3 (0–40)"
+    # The bound is 0 at six decimals only because 5e-7 is stored a little below.
+    @test cell(1.0e-5, 5.0e-7, 2.0e-5) == "1·10⁻⁵ (5·10⁻⁷–2·10⁻⁵)"
+    # Half of the last place reads 1, no zero.
+    @test cell(20.0, 0.5, 40.0) == "20 (1–40)"
+end
+
+"""
 LOCKSTEP. The runtime's "Show summary" pane and `plot_summary_table` read the same
 for every figure shape: heading, caption, columns and every cell, row by row, a
 key by its exact value. A second fixture compares an estimate's text over many
@@ -572,6 +602,10 @@ rows read as estimates for a combination without data).
     append!(triples, Any[(0.0, 0.0, 0.0), (5.0, 5.0, 5.0), (-3.0, -3.0, -3.0), (0.0, -1.0, 1.0), (1.0, 0.0, 9.96), (9999.5, 9990.0, 10010.0),
         (9999.4, 9000.0, 9999.4), (999_950.0, 999_000.0, 1_000_400.0), (3.81e-5, 1.0e-5, 9.99e-5), (3.0, 1.0, 6.0),
         (2015.0, 2010.0, 2020.0), (12.5, 2.5, 22.5), (0.125, 0.025, 0.225), (1.0e15, 9.0e14, 1.1e15), (1.5e21, 1.0e21, 2.0e21)])
+    # Positive intervals one of whose numbers the width would write as 0.
+    append!(triples, Any[(0.35m, 0.015m, 8.5m) for m in magnitudes[1:3:end]])
+    append!(triples, Any[(12.4, 0.0988, 536.0), (1720.0, 0.05, 71900.0), (0.2, 9.6e-5, 40.0), (3.1e-12, 3.0e-12, 3.8e-12),
+        (1.0e-5, 5.0e-7, 2.0e-5), (0.01, 20.0, 900.0), (20.0, 0.5, 40.0), (5.0e-324, 5.0e-324, 1.0e-322)])
     append!(triples, Any[(m, nothing, nothing) for (m, _, _) in triples])
     estimate_cases = Dict(map(("pointinterval", "german-labelled", "english-compact")) do id
         vl = to_vegalite(only(filter(c -> c.id == id, cases)).spec)

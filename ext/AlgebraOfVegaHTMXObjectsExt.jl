@@ -527,7 +527,8 @@ Spec-aware dispatch: takes the original `Layer`, `Layers`, `VegaSpec`, or
 `summary_ci` controls which interval is shown: `:outer` (default — widest
 band, typically 95%), `:inner` (narrowest), or a `Float64` like `0.8` (closest
 prob match — auto path only). A cell is written as the figure's tooltip writes
-it, `22 (13–34)`, its digits set by the interval's width; `summary_sigfigs=N`
+it, `22 (13–34)`, its digits set by the interval's width, or by each number's own
+size where a positive one would read 0, `0.2 (0.02–40)`; `summary_sigfigs=N`
 rounds each number to N significant figures instead.
 
 A name in `table_columns` that no table of the figure has throws an

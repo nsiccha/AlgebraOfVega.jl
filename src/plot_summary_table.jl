@@ -57,9 +57,10 @@ by number or text.
 
 An estimate and its interval are one cell, written as the figure's tooltip
 writes them: `22 (13–34)`, and in the figure's own language (`locale_config`),
-`−0,079 (−0,120 – −0,038)`. The interval's width sets the digits; `sigfigs` gives
-every number that many significant digits instead. Numeric row keys retain their
-values.
+`−0,079 (−0,120 – −0,038)`. The interval's width sets the digits. Where that
+would write a positive number of a positive interval as 0, each number keeps the
+digits its own size needs: `0.2 (0.02–40)`. `sigfigs` gives every number that many
+significant digits instead. Numeric row keys retain their values.
 
 `ci` selects the outer, inner, or nearest requested probability interval.
 `texts` supplies caption words (left out, in the page's language); `labels` maps source names to headings, the

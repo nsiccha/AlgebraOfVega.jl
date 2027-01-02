@@ -41,6 +41,11 @@ end
 # one that three digits state exactly stays short (HTMXObjects from 0.1.300 on,
 # todo `130ihen`): 1.0004 is `1.00` and 7 is `7`. A sum such as 0.1 + 0.2, off
 # 0.3 by rounding error only, counts as exact and is `0.3`.
+#
+# A positive interval whose width would write its lower bound or its estimate as
+# 0 is written as `format_interval(…; log = true)` writes it (snag
+# `interval-cell-lo-76c209cc`), decimal halves and powers of ten included. A
+# number locale without unit words writes it in full, as `compact = false` does.
 @testitem "hover estimates are written as format_interval writes them" setup=[AoVChrome] tags=[:tooltips, :browser, :locale] begin
     using AlgebraOfVega, JSON, HTMXObjects
     import AlgebraOfGraphics
@@ -79,16 +84,27 @@ end
         # The mean of draws whose quantiles are equal lies outside them.
         append!(rows, [(site="m_$i", q50=a, q025=b, q975=b) for (i, (a, b)) in
             enumerate(((0.00312, 0.0), (22430.123, 500.0), (3.14159, 22430.123), (9996.0, 1.0)))])
+        # Positive intervals with a false zero: the reported ones, then wide ones of
+        # every size, with decimal halves and with bounds below 10⁻⁴, and narrow
+        # ones too small for ten decimals.
+        wide = [(12.4, 0.0988, 536.0), (1720.0, 77.6, 71900.0), (82.0, 2.72, 1517.0), (341.0, 13.7, 5679.0),
+            (0.5, 0.02, 40.0), (0.2, 0.02, 40.0), (0.35, 0.025, 45.0), (1720.0, 0.05, 71900.0), (0.2, 9.4e-5, 40.0),
+            (0.2, 9.6e-5, 40.0), (2.0e5, 4.0, 950_000.0), (9600.0, 3.0, 9600.0), (1.0e-5, 5.0e-7, 2.0e-5),
+            (3.1e-12, 3.0e-12, 3.8e-12), (3.0e-161, 2.0e-161, 8.0e-161)]
+        append!(wide, [(0.35 * 10.0^k, a * 10.0^k, b * 10.0^k) for k in -9:10 for (a, b) in ((0.015, 8.5), (0.0042, 37.0))])
+        append!(rows, [(site="w_$i", q50=a, q025=b, q975=c) for (i, (a, b, c)) in enumerate(wide)])
         grid = data((; site=getindex.(rows, :site), q50=getindex.(rows, :q50), q025=getindex.(rows, :q025),
                 q975=getindex.(rows, :q975))) *
             mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=2600)
         mktempdir(prefix="kb-compact-numbers-") do dir
-            page = [vdraw(grid; id="cn-en"), vdraw(grid * locale_config(:de); id="cn-de")]
+            # English numbers with no unit words: every number in full.
+            full = config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:en]["number"])))
+            page = [vdraw(grid; id="cn-en"), vdraw(grid * locale_config(:de); id="cn-de"), vdraw(grid * full; id="cn-full")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = """
             (async function () {
                 const out = {};
-                for (const id of ['cn-en', 'cn-de']) {
+                for (const id of ['cn-en', 'cn-de', 'cn-full']) {
                     for (let i = 0; i < 500 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await new Promise(r => setTimeout(r, 10));
                     const view = AoV.views[id], words = AoV._compactWords(AoV._cur[id].spec), got = {};
                     (function walk(it) {
@@ -114,10 +130,12 @@ end
             @test !isnothing(result)
             if !isnothing(result)
                 r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
-                for (id, lang) in ("cn-en" => :en, "cn-de" => :de)
+                for (id, lang, compact) in (("cn-en", :en, true), ("cn-de", :de, true), ("cn-full", :en, false))
                     @test length(r[id]) == length(rows)
                     misses = [(row.site, get(r[id], row.site, nothing), want) for row in rows
-                        for want in (format_interval(row.q50, row.q025, row.q975; texts=table_texts(lang)),)
+                        if compact || startswith(row.site, "w_")
+                        for want in (format_interval(row.q50, row.q025, row.q975; texts=table_texts(lang), compact,
+                            log=startswith(row.site, "w_")),)
                         if get(r[id], row.site, nothing) != [want, want]]
                     isempty(misses) || @info "hover texts unlike format_interval" id misses
                     @test isempty(misses)
@@ -125,6 +143,16 @@ end
                 # The reference: UebernachtungsPrognose's August 2027.
                 @test r["cn-de"]["g6_1"] == fill("2,24 Mio. (1,96–2,55 Mio.)", 2)
                 @test r["cn-en"]["g6_1"] == fill("2.24M (1.96–2.55M)", 2)
+                # The reported intervals, in full, in English units and in German.
+                for (site, full, en, de) in (("w_1", "10 (0.1–500)", "10 (0.1–500)", "10 (0,1–500)"),
+                        ("w_2", "2,000 (80–70,000)", "2k (0.08–70k)", "2\u00a0Tsd. (0,08–70\u00a0Tsd.)"),
+                        ("w_3", "80 (3–2,000)", "80 (3–2,000)", "80 (3–2.000)"),
+                        ("w_6", "0.2 (0.02–40)", "0.2 (0.02–40)", "0,2 (0,02–40)"),
+                        ("w_14", "3.1·10⁻¹² (3·10⁻¹²–3.8·10⁻¹²)", "3.1·10⁻¹² (3·10⁻¹²–3.8·10⁻¹²)", "3,1·10⁻¹² (3·10⁻¹²–3,8·10⁻¹²)"))
+                    @test r["cn-full"][site] == fill(full, 2)
+                    @test r["cn-en"][site] == fill(en, 2)
+                    @test r["cn-de"][site] == fill(de, 2)
+                end
                 # The values of todo `02287ax`, and 12.35 and 1.005 (decimal halves).
                 for (site, en, de) in (("s_1", "12.3", "12,3"), ("s_2", "0.0912", "0,0912"), ("s_3", "65.9", "65,9"),
                         ("s_4", "4,490", "4.490"), ("s_5", "1,235", "1.235"), ("s_22", "12.4", "12,4"), ("s_23", "1.01", "1,01"),
