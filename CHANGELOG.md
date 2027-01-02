@@ -15,6 +15,16 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.234
+
+- **Values that differ only by rounding get the axis of one value.** A change
+  from baseline of −100% computed in two ways can give −100.00000000000001 and
+  −99.99999999999999. The y axis then read −100.00000000000001,
+  −100.00000000000000, −99.99999999999999. It now reads −200 to 0, as for two
+  values of exactly −100. The same holds for an x axis and a continuous
+  colour, in `vdraw`, `vsave` and bare `to_html(spec)` pages. Values count as
+  one when they lie within 2.2e-13 of each other relative to the larger.
+
 ## 0.2.233
 
 - **A plot kept across a swap takes the new figure's name.** When an htmx

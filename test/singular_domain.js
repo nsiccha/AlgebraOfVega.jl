@@ -3,6 +3,7 @@
 // [0, 1] at 0), a position or a diverging colour at its mid is centred on the
 // value, the labels carry the digits of their step, rows that `updateData`
 // brings re-decide it, and a domain with more than one value is unchanged.
+// Values that differ only by rounding count as one.
 (async function () {
     const failures = [];
     let checks = 0;
@@ -118,6 +119,15 @@
         check(!!y && !!y.domainMin && !!y.domainMax, 'single-point: the y scale carries the widening, got ' + JSON.stringify(y));
         check(!!y && !!y.domainRaw, 'single-point: the y scale keeps its pan/zoom raw domain, got ' + JSON.stringify(y));
         check(!!vg && (vg.scales || []).some(s => s.name === 'y_aov_natural'), 'single-point: the natural y scale is defined');
+
+        // A change of -100% computed in two ways: the axis of equal values;
+        // and rows with a real span bring their own range back.
+        let line = await ready('noisy-line');
+        const change = JSON.stringify(labels(line, 'axis-label').filter(t => t.includes('00') || t.includes('50')));
+        check(change === '["−200","−150","−100","−50"]', 'noisy-line: the y labels of -100, got ' + change);
+        check(labels(line, 'axis-label').every(t => t.length < 6), 'noisy-line: no label in steps of 1e-14, got ' + JSON.stringify(labels(line, 'axis-label')));
+        line = await update('noisy-line', [{x: 1, y: -100}, {x: 2, y: -50}], 'change');
+        check(domain(line, 'y') === '[-102.5,-47.5]', 'noisy-line: a real span keeps its range and air, got ' + domain(line, 'y'));
     } catch (e) {
         failures.push(String(e && e.stack || e));
     }
