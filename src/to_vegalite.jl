@@ -634,8 +634,9 @@ end
 # labelled with the outermost ones ("1e-15" where a y axis cut at 1 starts;
 # snag `clamped-per-pane-8f68fecd`). A clamped scale with a fixed domain (on x
 # too) therefore lists only the values inside that domain, widened to whole
-# powers of ten when the scale is `nice`. When fewer than two lie inside, it
-# lists none and Vega's own ticks, which stay inside the domain, label it.
+# powers of ten when the scale is `nice`. When the domain is computed in Vega,
+# no list is safe here. The browser uses the actual domain for these axes and
+# after zooming a fixed one (see _clampedLogTicksPatch in aov-runtime.js).
 _apply_log_ticks!(spec) = spec
 function _apply_log_ticks!(spec::Dict)
     # A ribbon's interval drawing places its marks at a computed, dodged x
@@ -646,16 +647,24 @@ function _apply_log_ticks!(spec::Dict)
     for ch in ("x", "y"), group in _shared_scale_units(spec, ch)
         any(((enc, _, _),) -> _is_log_scale(get(enc, "scale", nothing)), group) || continue
         any(((enc, _, _),) -> (a = get(enc, "axis", nothing); a isa Dict && (haskey(a, "values") || haskey(a, "tickCount"))), group) && continue
+        fixed = _fixed_log_domain(group)
+        clamped = any(group) do (enc, _, _)
+            s = get(enc, "scale", nothing)
+            s isa AbstractDict && get(s, "clamp", false) === true
+        end
         # On y only: a ribbon's interval drawing widens an authored x domain by
         # its dodge, which could move one drawing's span across two decades.
-        fixed = ch == "y" ? _fixed_log_domain(group) : nothing
-        cut = _clamped_log_domain(group)
-        if !isnothing(fixed)
-            values = _log_tick_values(fixed..., _drawn_log_span(group, fixed...))
-            isnothing(cut) ? _set_log_tick_values!(group, values) : _set_clamped_log_ticks!(group, values, cut)
+        if ch == "y" && !isnothing(fixed)
+            span = _drawn_log_span(group, fixed...)
+            values = _log_tick_values(fixed..., span)
+            clamped ? _set_clamped_log_ticks!(group, values, span) : _set_log_tick_values!(group, values)
             continue
         end
         any(((_, _, rows),) -> isnothing(rows), group) && continue
+        if clamped && isnothing(fixed)
+            _set_log_tick_values!(group, nothing; clamped=true)
+            continue
+        end
         lo, hi = Inf, -Inf
         for (enc, unit, rows) in group
             fields = [source(f) for f in (get(enc, "field", nothing), _field_of(get(get(unit, "encoding", Dict()), ch * "2", nothing))) if f isa AbstractString]
@@ -665,7 +674,8 @@ function _apply_log_ticks!(spec::Dict)
                 lo = min(lo, v); hi = max(hi, v)
             end
         end
-        if !isnothing(cut)
+        if clamped
+            cut = _drawn_log_span(group, fixed...)
             _set_clamped_log_ticks!(group, _log_tick_values((isfinite(lo) ? (lo, hi) : cut)..., cut), cut)
             continue
         end
@@ -683,15 +693,7 @@ _on_log_axis(v, (lo, hi)) = lo * (1 - 1e-9) <= v <= hi * (1 + 1e-9)
 # than two do.
 function _set_clamped_log_ticks!(group, values, cut)
     inside = filter(v -> _on_log_axis(v, cut), values)
-    length(inside) >= 2 && _set_log_tick_values!(group, inside)
-end
-
-# The `(lo, hi)` a clamped log scale group draws, or `nothing` when it does not
-# clamp or has no fixed two-number positive domain.
-function _clamped_log_domain(group)
-    any(((enc, _, _),) -> (s = get(enc, "scale", nothing); s isa AbstractDict && get(s, "clamp", false) === true), group) || return nothing
-    fixed = _fixed_log_domain(group)
-    isnothing(fixed) ? nothing : _drawn_log_span(group, fixed...)
+    _set_log_tick_values!(group, length(inside) >= 2 ? inside : nothing; clamped=true)
 end
 
 # The span a log scale group draws: its fixed domain, else its rows' span
@@ -713,12 +715,20 @@ function _drawn_log_span(group, lo, hi)
     (out(floor, lo), out(ceil, hi))
 end
 
-function _set_log_tick_values!(group, values)
+function _set_log_tick_values!(group, values; clamped=false)
     for (enc, _, _) in group
         haskey(enc, "field") || continue
         get(enc, "axis", Dict()) === nothing && continue
         axis = get!(enc, "axis", Dict{String,Any}())
-        axis isa Dict && (axis["values"] = copy(values))
+        axis isa Dict || continue
+        isnothing(values) || (axis["values"] = copy(values))
+        if clamped
+            # Vega-Lite carries the signal reference to both grid and label
+            # axes. Mark only our own lists, never an author's values/count.
+            # Without a browser patch, keep the full fixed list (no cap) or
+            # ask Vega for ticks inside its computed log domain.
+            axis["tickCount"] = Dict{String,Any}("signal" => isnothing(values) ? "5" : "null", "_aovLogTicks" => true)
+        end
     end
 end
 

@@ -164,6 +164,15 @@ end
 # Whether a quantitative position or paint encoding could draw a single-value
 # domain or take the y range.
 _may_draw_singular_domain(vl) = _encodes_type(vl, ("x", "y", "x2", "y2", "color", "fill", "stroke"), ("quantitative",))
+_uses_clamped_log_ticks(vl) = _any_view(vl) do view
+    enc = get(view, "encoding", nothing)
+    enc isa AbstractDict && any(("x", "y")) do ch
+        c = get(enc, ch, nothing)
+        axis = c isa AbstractDict ? get(c, "axis", nothing) : nothing
+        count = axis isa AbstractDict ? get(axis, "tickCount", nothing) : nothing
+        count isa AbstractDict && get(count, "_aovLogTicks", false) === true
+    end
+end
 # Whether some tooltip or description writes a number no one gave a format.
 _may_write_plain_number(vl) = _any_view(vl) do view
     enc = get(view, "encoding", nothing)
@@ -198,6 +207,7 @@ function _standalone_embed_opts(vl)
         push!(patches, _PAN_ZOOM_CLIP_JS)
         _unlinks_axes(vl) && push!(patches, _FACET_CELL_ZOOM_JS)
     end
+    ticks && _uses_clamped_log_ticks(vl) && push!(patches, js["_clampedLogTicksPatch"])
     _uses_map_zoom(vl) && push!(patches, _MAP_WHEEL_PATCH_JS)
     if _may_write_plain_number(vl)
         js = _vendor_asset(_AOV_RUNTIME_FILE).patches

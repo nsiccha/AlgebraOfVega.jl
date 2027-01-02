@@ -42,6 +42,16 @@ using TestItemRunner
         config(facet=(; linkyaxes=:none, ylabels=:panel)) * extra
     end
 
+    # A page can replace the rows without rebuilding the figure. The two
+    # ends of the y scale read the first and last row in the browser.
+    function live_axes()
+        rows = (; x=[1.0, 100, 1e4], y=[0.1, 10, 3e4])
+        ends = [Dict("expr" => "data('series')[0].y"), Dict("expr" => "peek(data('series')).y")]
+        data(rows; name="series") * mapping(:x, :y) * visual(Lines) *
+            config(scales=scales(X=(; scale=log10, nice=false, clamp=true, domain=(1.0, 1e4)),
+                Y=(; scale=log10, nice=false, clamp=true, domain=ends)))
+    end
+
     function units(node, out=Dict{String,Any}[])
         node isa Dict || return out
         haskey(node, "mark") && push!(out, node)
@@ -209,6 +219,14 @@ end
     # The doses span 5 to 320, under two decades: 1-2-5 values from 10 to 100.
     @test only(xtickvalues(lines(scales(X=(; scale=log10, domain=(10.0, 100.0), clamp=true))))) == [10.0, 20.0, 50.0, 100.0]
     @test only(xtickvalues(lines(scales(X=(; scale=log10, domain=(10.0, 100.0)))))) == AoV._LOG_TICKS_125
+    # No fixed list can safely label a domain computed from future rows.
+    live = to_vegalite(live_axes())
+    @test !haskey(live["encoding"]["y"]["axis"], "values")
+    @test occursin("_aovLogTicks", AoV._standalone_embed_opts(live))
+    own = to_vegalite(live_axes() * config(encoding=(; x=(; axis=(; values=[1, 17, 1000])), y=(; axis=(; tickCount=4)))))
+    @test own["encoding"]["x"]["axis"]["values"] == [1, 17, 1000]
+    @test own["encoding"]["y"]["axis"]["tickCount"] == 4
+    @test !occursin("_aovLogTicks", AoV._standalone_embed_opts(own))
 end
 
 @testitem "vsave draws the cut-off panel on its own clamped domain" setup=[AoVPerPanelYKeysFixtures] tags=[:static, :regression] begin
@@ -239,7 +257,8 @@ end
                 "return o.apply(console, arguments); }; });</script>"
             page = "<div style='width:900px'>" *
                 html(with_plot_caption(exposure_figure(), CaptionSpec(; title="Exposure by dose"); plot_id="pk-row")) *
-                "</div><div style='width:900px'>" * html(vdraw(exposure_figure(facet=:layout); id="pk-wrap")) * "</div>"
+                "</div><div style='width:900px'>" * html(vdraw(exposure_figure(facet=:layout); id="pk-wrap")) *
+                html(vdraw(live_axes(); id="live-axes")) * "</div>"
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "per_panel_y_keys_browser.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * capture * head * "<body>" * page *

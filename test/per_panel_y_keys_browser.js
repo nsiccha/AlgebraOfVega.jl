@@ -87,16 +87,47 @@
                 JSON.stringify([outside, d0, d1]));
         }
     }
-    // The label texts of the axis on `scale`, in scenegraph order.
-    function axisLabels(view, scale) {
+    // Include hidden labels and grid lines. Overlap removal can hide a
+    // wrong label without removing the stack of ticks at the same pixel.
+    function axisItems(view, scale, role) {
         const out = [];
         (function walk(item, inAxis) {
             const m = item.mark;
             const here = inAxis || (!!m && m.role === 'axis' && !!item.datum && item.datum.scale === scale);
-            if (here && m && m.role === 'axis-label') out.push(String(item.text));
+            if (here && m && m.role === role) out.push(item);
             (item.items || []).forEach(c => walk(c, here));
         })(view.scenegraph().root, false);
         return out;
+    }
+    function axisLabels(view, scale) {
+        return axisItems(view, scale, 'axis-label').map(item => String(item.text));
+    }
+    function ticks(view, scale, domain, want) {
+        const same = (a, b) => a.length === b.length && a.every((v, i) => near(v, b[i]));
+        const got = view.scale(scale).domain();
+        check(same(got, domain), scale + ': domain ' + got + ', expected ' + domain);
+        for (const role of ['axis-label', 'axis-grid']) {
+            const values = axisItems(view, scale, role).map(item =>
+                role === 'axis-label' ? Number(String(item.text).replace(/,/g, '')) : item.datum.value);
+            values.sort((a, b) => a - b);
+            check(same(values, want), scale + ' ' + role + ' on ' + domain + ': ' + values + ', expected ' + want);
+        }
+    }
+    async function panelZoom(id, view) {
+        const refs = AoV._zoomFieldSignals(AoV._results[id].vgSpec.signals);
+        const keys = Object.keys(refs).filter(k => k.startsWith('grid_p2['));
+        if (!keys.length) throw new Error(id + ': missing panel zoom ' + JSON.stringify(refs));
+        // A wrapped panel can bind both x and y to the same selection.
+        function zoom(range) {
+            for (const key of keys) view.signal(refs[key], range);
+            return view.runAsync();
+        }
+        await zoom([3, 3000]);
+        ticks(view, 'concat_2_y', [3, 3000], [10, 100, 1000]);
+        await zoom([0.01, 1e7]);
+        ticks(view, 'concat_2_y', [0.01, 1e7], [0.01, 0.1, 1, 10, 100, 1000, 1e4, 1e5, 1e6, 1e7]);
+        await zoom(null);
+        ticks(view, 'concat_2_y', [0.3, 3e5], [1, 10, 100, 1000, 1e4, 1e5]);
     }
 
     try {
@@ -105,8 +136,24 @@
         AoV.setRibbonView('pk-row', 'intervals');
         view = await ready('pk-row', view);
         checkPanels('pk-row', view, 'intervals', ['rule']);
+        await panelZoom('pk-row', view);
         const wrap = await ready('pk-wrap');
         checkPanels('pk-wrap', wrap, 'ribbons', ['area', 'line']);
+        await panelZoom('pk-wrap', wrap);
+
+        const live = await ready('live-axes');
+        ticks(live, 'y', [0.1, 30000], [0.1, 1, 10, 100, 1000, 1e4]);
+        AoV.updateData('live-axes', [{x: 1, y: 6}, {x: 1e4, y: 9}], 'series');
+        for (let i = 0; i < 200 && live.scale('y').domain()[0] !== 6; i++) await sleep(10);
+        ticks(live, 'y', [6, 9], [6, 7, 8, 9]);
+        await live.signal('grid_x', [3, 3000]).signal('grid_y', [1, 100]).runAsync();
+        ticks(live, 'x', [3, 3000], [10, 100, 1000]);
+        ticks(live, 'y', [1, 100], [1, 2, 5, 10, 20, 50, 100]);
+        await live.signal('grid_x', [0.1, 1e5]).runAsync();
+        ticks(live, 'x', [0.1, 1e5], [0.1, 1, 10, 100, 1000, 1e4, 1e5]);
+        await live.signal('grid_x', null).signal('grid_y', null).runAsync();
+        ticks(live, 'x', [1, 1e4], [1, 10, 100, 1000, 1e4]);
+        ticks(live, 'y', [6, 9], [6, 7, 8, 9]);
 
         samples.errors = window.AOV_ERRORS.slice();
         check(window.AOV_ERRORS.length === 0, 'console errors or warnings: ' + JSON.stringify(window.AOV_ERRORS));
