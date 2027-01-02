@@ -9,39 +9,12 @@
     const failures = [];
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const pause = () => new Promise(resolve => setTimeout(resolve, 10));
-    async function ready(id, previous) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && view !== previous && !AoV._inFlight[id] && !(AoV._adopting || {})[id]) return view;
-            await pause();
-        }
-        throw new Error(id + ': embed did not complete');
-    }
+    const {sleep: pause, ready, items, one, pointerAt, clickAt, leave} = plotBrowser({pathPoints: false});
     const hovers = [], links = [];
     ['aov:hover', 'aov:hoverend'].forEach(name => document.addEventListener(name,
         e => hovers.push({type: e.type, target: e.target.id, detail: e.detail})));
     document.addEventListener('htmxo:link', e => links.push(e.detail));
 
-    // Scenegraph items matching `pred`, with their position in view coordinates.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds;
-                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2, left: dx + b.x1, top: dy + b.y1});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
-    function one(view, what, pred) {
-        const found = items(view, pred);
-        if (found.length !== 1) throw new Error(what + ': expected one scenegraph item, found ' + found.length);
-        return found[0];
-    }
     const symbol = (field, value) => item => item.mark.role === 'mark' && item.mark.marktype === 'symbol' &&
         item.datum && item.datum[field] === value;
     // The opacity each data mark of a kind is drawn with, by its row's `field`.
@@ -54,36 +27,6 @@
         return out;
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    // A pointer at view coordinates (x, y): through the view origin PLUS its
-    // padding, as Vega maps it (see test/mark_click.js).
-    function pointerAt(id, x, y) {
-        const view = AoV.views[id];
-        const canvas = document.querySelector('#' + id + ' canvas');
-        const rect = canvas.getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, clientX: rect.left + origin[0] + pad.left + x,
-            clientY: rect.top + origin[1] + pad.top + y, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        canvas.dispatchEvent(new PointerEvent('pointermove', opts));
-        canvas.dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    // A click as a pointer sends it (see test/mark_click.js).
-    function clickAt(id, at) {
-        const view = AoV.views[id];
-        const canvas = document.querySelector('#' + id + ' canvas');
-        const rect = canvas.getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, clientX: rect.left + origin[0] + pad.left + at.x,
-            clientY: rect.top + origin[1] + pad.top + at.y, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        canvas.dispatchEvent(new PointerEvent('pointermove', opts));
-        canvas.dispatchEvent(new PointerEvent('pointerdown', opts));
-        canvas.dispatchEvent(new PointerEvent('pointerup', opts));
-        canvas.dispatchEvent(new MouseEvent('click', opts));
-    }
-    // The pointer leaves the plot: the canvas loses it, then the element.
-    function leave(id) {
-        const canvas = document.querySelector('#' + id + ' canvas');
-        canvas.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, pointerId: 1, pointerType: 'mouse'}));
-        canvas.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
-        document.getElementById(id).dispatchEvent(new PointerEvent('pointerleave', {pointerId: 1, pointerType: 'mouse'}));
-    }
     // The events a pointer action sent, after Vega's mouseout/mouseover pair settles.
     async function during(fn) {
         hovers.length = 0;

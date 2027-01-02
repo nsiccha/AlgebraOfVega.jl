@@ -8,44 +8,7 @@
     const failures = [];
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    async function ready(id) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && !AoV._inFlight[id]) return view;
-            await sleep(10);
-        }
-        throw new Error(id + ': embed did not complete');
-    }
-    // Scenegraph items matching `pred`, with their centre in view coordinates
-    // (as test/pointer_through.js finds them).
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds;
-                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
-    const surface = id => document.querySelector('#' + id + ' canvas, #' + id + ' svg');
-    function hoverAt(id, at) {
-        const view = AoV.views[id], rect = surface(id).getBoundingClientRect();
-        const origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
-            clientX: rect.left + origin[0] + pad.left + at.x, clientY: rect.top + origin[1] + pad.top + at.y};
-        surface(id).dispatchEvent(new PointerEvent('pointermove', opts));
-        surface(id).dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    function leave(id) {
-        const opts = {bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        surface(id).dispatchEvent(new PointerEvent('pointerout', opts));
-        surface(id).dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
-    }
+    const {sleep, ready, items, hoverAt, out: leave} = plotBrowser({pathPoints: false});
     // The shown tooltip's cells, read as the reporter read them, once it shows.
     async function shownCells() {
         for (let i = 0; i < 50; i++) {

@@ -58,7 +58,7 @@ end
 @testitem "hover events, keyed highlight and link groups in the browser" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
     link = config(link=(; group="probes", key=:kenn))
     size = config(width=240, height=160)
 
@@ -119,7 +119,7 @@ end
                 # The hand-written faceted spec, in group "fits".
                 to_node(raw; id="hh-raw")]
             head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "hover_highlight.js"), String)
+            driver = plot_driver("hover_highlight.js")
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
             output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu

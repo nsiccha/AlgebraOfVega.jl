@@ -9,15 +9,7 @@
     const failures = [];
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    async function ready(id, previous) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && view !== previous && !AoV._inFlight[id]) return view;
-            await sleep(10);
-        }
-        throw new Error(id + ': embed did not complete');
-    }
+    const {sleep, ready, one, surface, client, clickAt, hoverAt, leave} = plotBrowser({pathPoints: false});
     const events = [], links = [];
     ['aov:click', 'aov:hover', 'aov:hoverend'].forEach(name => document.addEventListener(name,
         e => events.push({type: e.type, target: e.target.id, datum: e.detail.datum})));
@@ -25,26 +17,6 @@
     const take = () => events.splice(0);
     const show = got => JSON.stringify(got.map(e => [e.type, e.target, e.datum]));
 
-    // Scenegraph items matching `pred`, with their position in view coordinates.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds;
-                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2,
-                    x1: dx + b.x1, x2: dx + b.x2, y1: dy + b.y1, y2: dy + b.y2});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
-    function one(view, what, pred) {
-        const found = items(view, pred);
-        if (found.length !== 1) throw new Error(what + ': expected one scenegraph item, found ' + found.length);
-        return found[0];
-    }
     // The scenegraph's marks (not items) of one marktype.
     function marks(view, type) {
         const out = [];
@@ -53,36 +25,6 @@
             (node.items || []).forEach(walk);
         })(view.scenegraph().root);
         return out;
-    }
-    const surface = id => document.querySelector('#' + id + ' canvas, #' + id + ' svg');
-    // The client point of view coordinates (x, y): through the view origin
-    // PLUS its padding, as Vega maps it (see test/mark_click.js).
-    function client(id, at, view) {
-        view = view || AoV.views[id];
-        const rect = surface(id).getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        return {x: rect.left + origin[0] + pad.left + at.x, y: rect.top + origin[1] + pad.top + at.y};
-    }
-    function mouse(id, at) {
-        const p = client(id, at);
-        return {bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-    }
-    function clickAt(id, at) {
-        const opts = mouse(id, at), target = surface(id);
-        target.dispatchEvent(new PointerEvent('pointermove', opts));
-        target.dispatchEvent(new PointerEvent('pointerdown', opts));
-        target.dispatchEvent(new PointerEvent('pointerup', opts));
-        target.dispatchEvent(new MouseEvent('click', opts));
-    }
-    function hoverAt(id, at) {
-        const opts = mouse(id, at), target = surface(id);
-        target.dispatchEvent(new PointerEvent('pointermove', opts));
-        target.dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    function leave(id) {
-        const target = surface(id), opts = {bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        target.dispatchEvent(new PointerEvent('pointerout', opts));
-        target.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
-        document.getElementById(id).dispatchEvent(new PointerEvent('pointerleave', {...opts, bubbles: false}));
     }
     // A finger tap, in Chrome's order (see test/touch_input.js); the runtime
     // cancels the touchend of a tap on a mark.

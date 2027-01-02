@@ -14,54 +14,17 @@
     const failures = [];
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const {sleep, ready, items, surface, moveTo, hoverAt, out: leave} = plotBrowser({pathPoints: false});
     const MARK = '\u2060';
     const plain = s => String(s).replace(/\u2060[\u2060\u200c]*$/, '');
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-    async function ready(id, prev) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && view !== prev && !AoV._inFlight[id]) return view;
-            await sleep(10);
-        }
-        throw new Error(id + ': embed did not complete');
-    }
     async function bareView() {
         for (let i = 0; i < 500; i++) {
             if (window.__aovBare && window.__aovBare.length) return window.__aovBare[0].view;
             await sleep(10);
         }
         throw new Error('bare: vegaEmbed did not resolve');
-    }
-    // Scenegraph items matching `pred`, with their centre in view coordinates.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds;
-                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
-    const surface = id => document.querySelector('#' + id + ' canvas, #' + id + ' svg');
-    function moveTo(target, clientX, clientY) {
-        const opts = {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
-            clientX, clientY};
-        target.dispatchEvent(new PointerEvent('pointermove', opts));
-        target.dispatchEvent(new MouseEvent('mousemove', opts));
-    }
-    function hoverAt(id, view, at) {
-        const rect = surface(id).getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        moveTo(surface(id), rect.left + origin[0] + pad.left + at.x, rect.top + origin[1] + pad.top + at.y);
-    }
-    function leave(id) {
-        surface(id).dispatchEvent(new PointerEvent('pointerout', {bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse'}));
-        surface(id).dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
     }
     // The shown tooltip's key and value cells, once it shows `want` among its values.
     async function shown(want) {
@@ -102,7 +65,7 @@
         // last cell and stop there. Dispatching straight to the canvas would
         // bypass the browser hit test that used to give the move to the cell.
         surface(id).scrollIntoView({block: 'center'});
-        hoverAt(id, view, items(view, bar('1'))[0]);
+        hoverAt(id, items(view, bar('1'))[0], view);
         const first = await shown('100%');
         if (!first || first.valText[2] !== '100%') throw new Error(id + ': first bar did not show 100%');
         const cell = first.vals[2].getBoundingClientRect();
@@ -137,7 +100,7 @@
             if (pts.length) {
                 const keys = Object.keys(pts[0].item.tooltip || {});
                 check(same(keys, ['Value', 'Value' + MARK, 'Value' + MARK + MARK]), 'auto: point tooltip keyed ' + JSON.stringify(keys));
-                hoverAt('auto', auto, pts[0]);
+                hoverAt('auto', pts[0]);
                 const s = await shown('3');
                 check(s !== null && same(s.keyText.map(plain), ['Value', 'Value', 'Value']) && same(s.valText, ['1', '2', '3']),
                     'auto: the hovered point shows ' + JSON.stringify(s && [s.keyText, s.valText]));
@@ -151,7 +114,7 @@
             check(hp.length === 1, 'hand: expected one point, got ' + hp.length);
             if (hp.length) {
                 check(same(Object.keys(hp[0].item.tooltip || {}), ['V', 'V' + MARK]), 'hand: tooltip keyed ' + JSON.stringify(Object.keys(hp[0].item.tooltip || {})));
-                hoverAt('hand', hand, hp[0]);
+                hoverAt('hand', hp[0]);
                 const s = await shown('2');
                 check(s !== null && same(s.keyText.map(plain), ['V', 'V']) && same(s.valText, ['1', '2']),
                     'hand: the hovered point shows ' + JSON.stringify(s && [s.keyText, s.valText]));
@@ -169,7 +132,7 @@
                 const keys = Object.keys(pp[0].item.tooltip || {});
                 check(same(keys.map(plain).sort(), ['AUC', 'Dose (mg)', 'Dose (mg)']) && keys.indexOf('Dose (mg)' + MARK) !== -1,
                     'pick: remapped tooltip keyed ' + JSON.stringify(keys));
-                hoverAt('pick', pick, pp[0]);
+                hoverAt('pick', pp[0]);
                 const s = await shown('q');
                 check(s !== null && s.valText.indexOf('3') !== -1 && s.valText.indexOf('9') !== -1 && s.valText.indexOf('q') !== -1,
                     'pick: the hovered point shows ' + JSON.stringify(s && [s.keyText, s.valText]));

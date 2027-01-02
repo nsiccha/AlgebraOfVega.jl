@@ -130,7 +130,7 @@ end
 
 @testitem "A hovered heatmap cell's tooltip names its rows by the mapping labels in the browser" setup=[AoVChrome, AoVTooltipLabelFixtures] tags=[:regression, :browser] begin
     using HTMX
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     if isempty(chrome)
         @test_skip "headless Chrome is not installed"
@@ -145,7 +145,7 @@ end
                 "pick" => data(pts) * mapping(:x => "Dose (mg)", :y => "AUC"; color=:g => "Arm") * visual(Scatter) *
                     config(width=300, height=200))
             head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "tooltip_labels.js"), String)
+            driver = plot_driver("tooltip_labels.js")
             plots = join(html(vdraw(figures[id]; id)) for id in sort!(collect(keys(figures))))
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
                 "<script>" * driver * "</script></body>")

@@ -128,7 +128,7 @@ end
 
 @testitem "inspectable=false: the pointer reaches the mark beneath in the browser" setup=[AoVChrome, AoVPointerThroughFixtures] tags=[:regression, :browser, :interactivity] begin
     using JSON, HTMX, HTMXObjects
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
     # A cell chart with its values written over the bars: the labels let the
     # pointer through to the bars (the runtime's own cell-chart compile).
     cell_rows = (; site=repeat([1, 2], inner=2), k=repeat(["a", "b"], 2), n=[3, 1, 2, 4])
@@ -155,7 +155,7 @@ end
             shim = "<script>window.__ptViews = {}; (function () { var embed = window.vegaEmbed; " *
                 "window.vegaEmbed = function (el, spec, opts) { var p = embed.apply(this, arguments); " *
                 "p.then(function (r) { if (typeof el === 'string') window.__ptViews[el] = r.view; }); return p; }; })();</script>"
-            driver = read(joinpath(@__DIR__, "pointer_through.js"), String)
+            driver = plot_driver("pointer_through.js")
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * shim * join(html(p) for p in page) * bare *
                 "<div id='pt-svg'></div><table id='pt-cells'>" * html(HTMX.h.tr(cells[1])) * html(HTMX.h.tr(cells[2])) *
