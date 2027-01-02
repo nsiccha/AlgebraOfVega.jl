@@ -318,6 +318,13 @@ end
     @test alt["_aov"]["maxSigdigits"] === 4 && limits(alt) == ["4"]
     stack = to_vegalite(vconcat(interval * config(max_sigdigits=4), interval * config(max_sigdigits=4)))
     @test stack["_aov"]["maxSigdigits"] === 4 && limits(stack) == ["4"]
+    # One readout serves the stack, so a limit set on either panel, or the first
+    # of two, holds for the tooltips of both.
+    for (a, b) in ((config(max_sigdigits=4), config()), (config(), config(max_sigdigits=4)),
+            (config(max_sigdigits=4), config(max_sigdigits=9)))
+        one = to_vegalite(vconcat(interval * a, interval * b))
+        @test one["_aov"]["maxSigdigits"] === 4 && limits(one) == ["4"]
+    end
     for bad in (0, 16, -1, true, 2.5, "4", :four, nothing)
         err = try config(max_sigdigits=bad); nothing catch e; e end
         @test err isa ArgumentError && occursin("1 to 15", err.msg) && occursin(repr(bad), err.msg)

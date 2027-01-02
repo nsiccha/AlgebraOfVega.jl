@@ -25,8 +25,8 @@ failing at run time with a `MethodError`.
 - **`config(max_sigdigits=N)`** (1 to 15) sets the most significant digits of all
   intervals of a figure in those four places, as `max_sigdigits` does for
   `HTMXObjects.format_interval`. A number above four shows more of a very narrow
-  interval. Counts, estimates without an interval, `summary_sigfigs` and `sigfigs`
-  are not affected.
+  interval. In a `vconcat` stack, one panel's number holds for all panels. Counts,
+  estimates without an interval, `summary_sigfigs` and `sigfigs` are not affected.
 - **A word stands before a negative bound instead of a dash:** `−3 (−10 to 2)` in
   place of `−3 (−10 – 2)`, and `−3 (−10 bis 2)` with `locale_config(:de)`, as in
   HTMXObjects' tables. A locale of your own can name the word in
