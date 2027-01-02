@@ -33,6 +33,15 @@ using TestItemRunner
     dated = data((; t=Date(2026, 3, 1) .+ Day.(0:2), y=1:3)) * mapping(:t, :y) * visual(Stairs)
     @test lowered(dated, (; stops=[DateTime(2026, 3, 1, 12)], focus=Date(2026, 3, 2))) ==
         Dict("stops" => ["2026-03-01T12:00:00Z"], "focus" => "2026-03-02")
+    # The encoding uses an escaped Vega-Lite path. Date detection needs
+    # the literal key, including when several layers share the table.
+    day = Symbol("time.day[1]")
+    days = NamedTuple{(day, :y)}((Date(2026, 3, 1) .+ Day.(0:2), 1:3))
+    dated_layers = data(days) * mapping(day, :y) * (visual(Stairs) + visual(Scatter))
+    opts = (; stops=[DateTime(2026, 3, 1, 12)], focus=Date(2026, 3, 2))
+    @test lowered(dated_layers, opts) == lowered(dated, opts)
+    @test lowered(dated_layers, (; focus=opts.focus))["focus"] == "2026-03-02"
+    @test lowered(dated_layers, (; stops=opts.stops))["stops"] == ["2026-03-01T12:00:00Z"]
 
     # In a stack each panel keeps its own options, and the readout is on.
     stack = to_vegalite(vconcat(steps * config(readout=(; hold=true)), data(rows) * mapping(:t, :y) * visual(Scatter)))
@@ -82,8 +91,12 @@ end
     band = data(bounds) * (mapping(:t => "Seconds", :lo => "Share (%)", :hi) * visual(Band; interpolate="step-after") +
         mapping(:t => "Seconds", :y => "Share (%)") * visual(Stairs))
     # Stops given as dates among times, and as times among dates.
-    zoned(t, stops, focus) = data((; t, level=[1.0, 3, 2])) * mapping(:t => "Time", :level => "Level") * visual(Stairs) *
-        config(height=120, readout=(; hold=true, stops, focus))
+    function zoned(t, stops, focus)
+        day = Symbol("time.day")
+        rows = NamedTuple{(day, :level)}((t, [1.0, 3, 2]))
+        data(rows) * mapping(day => "Time", :level => "Level") * visual(Stairs) *
+            config(height=120, readout=(; hold=true, stops, focus))
+    end
     # An empirical distribution drawn from raw rows keeps their notes.
     sample = data((; v=[1.0, 2, 4, 9], n=["w", "x", "y", "z"])) * mapping(:v => "Value") * visual(ECDFPlot) *
         config(height=120, readout=(; hold=true, note=:n))
@@ -103,7 +116,7 @@ end
             plots = [vdraw(curve(jobs; readout=keyed); id="st-keyed"), vdraw(curve(jobs); id="st-plain"),
                 vdraw(curve(ended; readout=(; hold=true)); id="st-ended"), vdraw(curve(ended); id="st-gap"),
                 vdraw(timed; id="st-timed"),
-                vdraw((curve(jobs) + curved) * config(readout=(; hold=true, stops=[3, 19])); id="st-mixed"),
+                vdraw((curve(jobs) + curved) * config(readout=(; hold=true, stops=[3, 3.01, 19])); id="st-mixed"),
                 vdraw(band * config(height=120, readout=(; hold=true, note=:n)); id="st-band"),
                 vdraw(zoned(t .+ Hour.([-24, 0, 24]), [Date(2026, 3, 1), Date(2026, 3, 2)], Date(2026, 3, 1)); id="st-times"),
                 vdraw(zoned(Date(2026, 3, 1) .+ Day.([0, 2, 4]), [DateTime(2026, 3, 2, 12), DateTime(2026, 3, 3)], Date(2026, 3, 3)); id="st-dates"),

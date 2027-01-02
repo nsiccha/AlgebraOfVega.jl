@@ -10546,7 +10546,7 @@ window.AoV = window.AoV || {
             k = Math.max(k, 0);
             i = step > 0 ? 0 : panels[k].stops.length - 1;
         } else if (k < 0) {
-            if (this._readoutFocus(id)) return;
+            if (this._readoutFocus(id, panels)) return;
             k = step > 0 ? 0 : panels.length - 1;
             i = step > 0 ? 0 : panels[k].stops.length - 1;
         } else {
@@ -10566,17 +10566,21 @@ window.AoV = window.AoV || {
         var self = this, scopes = this._readoutScopes(view, plan);
         return (plan.stacked ? [this._readoutSpan(scopes)] : scopes).filter(Boolean).map(function(scope) {
             var items = plan.stacked ? self._readoutAllItems(plan, scopes) : self._readoutItems(plan, scope);
-            var p = {scope: scope, items: items, keys: self._readoutKeys(plan, scope), stops: self._readoutStops(items, scope)};
-            if (p.keys.stops) p.stops = self._readoutGivenStops(view, p, p.keys.stops);
+            var keys = self._readoutKeys(plan, scope), held = self._readoutHoldsAll(items);
+            // Focus and custom stops snap to the same rows. Held lines can
+            // read anywhere, so only their default stops need a row list.
+            var rows = held && keys.stops ? null : self._readoutStops(items, scope);
+            var p = {scope: scope, items: items, keys: keys, snap: held ? null : rows};
+            p.stops = keys.stops ? self._readoutGivenStops(view, p, keys.stops) : rows;
             return p;
         }).filter(function(p) { return p.stops.length; });
     },
     // The keyboard reaching a plot opens its readout at the `focus` option's
     // x, in the first panel that shows it. Returns whether it did.
-    _readoutFocus: function(id) {
+    _readoutFocus: function(id, panels) {
         var self = this, st = this._readouts[id], view = this.views[id];
         if (!st || !st.plan || !view || st.at) return false;
-        return this._readoutPanels(view, st.plan).some(function(p) {
+        return (panels || this._readoutPanels(view, st.plan)).some(function(p) {
             var stop = p.keys.focus === null ? null : self._readoutGivenStops(view, p, [p.keys.focus])[0];
             return !!stop && self._readoutStop(id, view, p, stop);
         });
@@ -10606,11 +10610,18 @@ window.AoV = window.AoV || {
     _readoutGivenStops: function(view, panel, given) {
         var self = this, scope = panel.scope, scale = this._readoutScale(view, scope), seen = new Set();
         if (!scale) return [];
-        var rows = this._readoutHoldsAll(panel.items) ? null : this._readoutStops(panel.items, scope);
+        var rows = panel.snap;
         return given.map(function(v) {
             var x = scope.x + scale(v);
             if (!(x >= scope.x - 0.5 && x <= scope.x + scope.width + 0.5)) return null;
-            return rows ? self._readoutNearest(rows, x) : {value: v, x: x};
+            if (!rows) return {value: v, x: x};
+            var i = self._readoutLowerBound(rows, 'x', x);
+            // Keep the first row in screen order on a tie, including
+            // several values drawn at the same pixel.
+            if (i && (i === rows.length || x - rows[i-1].x <= rows[i].x - x)) {
+                i = self._readoutLowerBound(rows, 'x', rows[i-1].x);
+            }
+            return rows[i];
         }).filter(function(s) {
             if (!s || seen.has(s.value)) return false;
             seen.add(s.value);
@@ -10628,6 +10639,16 @@ window.AoV = window.AoV || {
         }
         return null;
     },
+    // First row whose sorted field reaches the target, or the end.
+    _readoutLowerBound: function(rows, field, target) {
+        var lo = 0, hi = rows.length;
+        while (lo < hi) {
+            var mid = Math.floor((lo + hi) / 2);
+            if (rows[mid][field] < target) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    },
     // The x positions the arrow keys stop at in a panel, left to right: each x
     // value drawn inside it, and each histogram bin that holds none of them.
     _readoutStops: function(items, scope) {
@@ -10643,9 +10664,14 @@ window.AoV = window.AoV || {
             s.x = (s.lo + s.hi) / 2;
         });
         var stops = Array.from(values.values());
-        bins.forEach(function(b) {
-            if (!stops.some(function(s) { return !s.bin && s.value >= b.bin.lo && s.value <= b.bin.hi; })) stops.push(b);
-        });
+        if (bins.size) {
+            // A reversed axis and dodged marks need not be in value order.
+            var byValue = stops.slice().sort(function(a, b) { return a.value - b.value; });
+            bins.forEach(function(b) {
+                var i = this._readoutLowerBound(byValue, 'value', b.bin.lo);
+                if (i === byValue.length || byValue[i].value > b.bin.hi) stops.push(b);
+            }, this);
+        }
         return stops.sort(function(a, b) { return a.x - b.x; });
     },
     // The index of the next stop from x value `v` in direction `step`, whether

@@ -25,14 +25,11 @@ struct LinkOptions
 end
 LinkOptions(group::String, key::String) = LinkOptions(group, key, :hover, true)
 
-const _LINK_KEYS = (:group, :key, :on, :address)
 const _LINK_REQUIRED = (:group, :key)
 
 _link_options(o::LinkOptions) = o
 function _link_options(nt::NamedTuple)
-    unknown = [k for k in keys(nt) if k ∉ _LINK_KEYS]
-    isempty(unknown) || throw(ArgumentError(
-        "config(link=…): unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(_LINK_KEYS, ", "))."))
+    _check_config_keys(nt, "config(link=…)", fieldnames(LinkOptions))
     all(k -> haskey(nt, k), _LINK_REQUIRED) || throw(ArgumentError(
         "config(link=…) needs the group name and the key column, e.g. `config(link=(; group=\"probes\", key=:kenn))`."))
     nt.group isa Union{Symbol,AbstractString} && !isempty(string(nt.group)) || throw(ArgumentError(
@@ -61,11 +58,13 @@ Record the plot's link group under `_aov.link`. At least one layer's table must
 have the key column; a layer without it (a base map) takes part in no link.
 """
 function _apply_link!(spec::Dict, drawable, opts::LinkOptions)
-    any(l -> !isnothing(_frame_table(l, opts.key)), _frame_layers(drawable)) || throw(ArgumentError(
+    key = Symbol(opts.key)
+    kinds = _temporal_columns(drawable, (key,))
+    haskey(kinds, key) || throw(ArgumentError(
         "config(link=(; group=$(repr(opts.group)), key=:$(opts.key))): no layer's table has a `$(opts.key)` column. " *
         "`key` names the column whose value identifies an item, the same value the other members of the group key their items by."))
     link = Dict{String,Any}("group" => opts.group, "key" => opts.key)
-    kind = _link_temporal(drawable, opts.key)
+    kind = kinds[key]
     isnothing(kind) || (link["temporal"] = kind)
     if opts.on === :click
         link["on"] = "click"
@@ -75,19 +74,23 @@ function _apply_link!(spec::Dict, drawable, opts::LinkOptions)
     spec
 end
 
-# Whether the key column holds dates ("date") or date-times ("datetime"):
-# Vega holds such a field as epoch milliseconds, so the runtime writes it back
-# as Julia writes the value (`string(x)`, what a table keys its rows by)
-# before comparing it with another member's key. `nothing` for other keys.
-function _link_temporal(drawable, key::String)
-    for l in _frame_layers(drawable)
-        t = _frame_table(l, key)
-        isnothing(t) && continue
-        T = Base.nonmissingtype(eltype(Tables.getcolumn(t, Symbol(key))))
-        T <: Dates.Date && return "date"
-        T <: TimeType && return "datetime"
+# Links and keyboard stops need the first temporal type for each literal
+# column name. A present non-temporal column is still a valid link key.
+# Walk shared tables once even when many layers encode different x fields.
+function _temporal_columns(drawable, names)
+    kinds = Dict{Symbol,Union{Nothing,String}}()
+    seen = Base.IdSet{Any}()
+    for layer in _frame_layers(drawable)
+        table = extract_data(layer)
+        (isnothing(table) || table in seen) && continue
+        push!(seen, table)
+        for key in Tables.columnnames(table)
+            key in names && isnothing(get(kinds, key, nothing)) || continue
+            T = Base.nonmissingtype(eltype(Tables.getcolumn(table, key)))
+            kinds[key] = T <: Dates.Date ? "date" : T <: TimeType ? "datetime" : nothing
+        end
     end
-    nothing
+    kinds
 end
 
 # --- Bound inputs carried by links between reports ---
@@ -164,16 +167,12 @@ struct SelectGroupOptions
     initial::Vector{String}
 end
 
-const _SELECT_GROUP_KEYS = (:field, :group, :initial)
-
 # `config(select=…)`: a column or columns keep their dropdown meaning
 # (`add_select_filters!`); a NamedTuple follows a link group's click selection.
 _select_option(o::SelectGroupOptions) = o
 _select_option(x) = x
 function _select_option(nt::NamedTuple)
-    unknown = [k for k in keys(nt) if k ∉ _SELECT_GROUP_KEYS]
-    isempty(unknown) || throw(ArgumentError(
-        "config(select=(; …)): unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(_SELECT_GROUP_KEYS, ", "))."))
+    _check_config_keys(nt, "config(select=(; …))", fieldnames(SelectGroupOptions))
     haskey(nt, :field) && haskey(nt, :group) || throw(ArgumentError(
         "config(select=(; …)) follows a link group's click selection and needs the key column and the group, " *
         "e.g. `config(select=(; field=:cell, group=\"cells\", initial=\"A1\"))`; for a dropdown write `config(select=:field)`."))
@@ -325,14 +324,10 @@ struct ReadoutOptions
     note::Union{Nothing,String}
 end
 
-const _READOUT_KEYS = (:hold, :stops, :focus, :note)
-
 _readout_option(b::Bool) = b
 _readout_option(o::ReadoutOptions) = o
 function _readout_option(nt::NamedTuple)
-    unknown = [k for k in keys(nt) if k ∉ _READOUT_KEYS]
-    isempty(unknown) || throw(ArgumentError(
-        "config(readout=(; …)): unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(_READOUT_KEYS, ", "))."))
+    _check_config_keys(nt, "config(readout=(; …))", fieldnames(ReadoutOptions))
     hold = get(nt, :hold, false)
     hold isa Bool || throw(ArgumentError(
         "config(readout=(; …)): `hold` is `true` (a step line lists the value it holds at any x) or `false` (the default: only at its rows' x); got $(repr(hold))."))
@@ -377,24 +372,28 @@ function _apply_readout!(spec::Dict, drawable, opts::ReadoutOptions)
             "`visual(Stairs)` or `visual(ECDFPlot)`."))
         lowered["hold"] = true
     end
-    xs = Any[something(opts.stops, ())...]
-    isnothing(opts.focus) || push!(xs, opts.focus)
     dates = false
-    if !isempty(xs)
+    if !isnothing(opts.stops) || !isnothing(opts.focus)
         types = Set{Any}()
+        fields = Set{Symbol}()
         _each_encoded(spec) do node, _
             x = _as_dict(get(node["encoding"], "x", nothing))
             isnothing(x) && return
             push!(types, get(x, "type", nothing))
             field = get(x, "field", nothing)
-            dates |= field isa AbstractString && _link_temporal(drawable, String(field)) == "date"
+            field isa AbstractString && push!(fields, Symbol(_vl_field_name(field)))
         end
         temporal, numeric = "temporal" in types, "quantitative" in types
-        for x in xs
+        # All stops have the same kind, validated in _readout_option.
+        stop = isnothing(opts.stops) ? nothing : first(opts.stops)
+        for x in (stop, opts.focus)
+            isnothing(x) && continue
             (x isa TimeType ? numeric && !temporal : temporal && !numeric) && throw(ArgumentError(
                 "config(readout=(; …)): `stops` and `focus` are values on the x axis, which holds " *
                 "$(temporal ? "dates or times" : "numbers"); got $(repr(x))."))
         end
+        dates = (stop isa TimeType || opts.focus isa TimeType) && !isempty(fields) &&
+            "date" in values(_temporal_columns(drawable, fields))
     end
     isnothing(opts.stops) || (lowered["stops"] = Any[_readout_x_json(x, dates) for x in opts.stops])
     isnothing(opts.focus) || (lowered["focus"] = _readout_x_json(opts.focus, dates))

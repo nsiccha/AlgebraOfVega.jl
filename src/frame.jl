@@ -21,14 +21,11 @@ struct FrameOptions
     start::Any          # a frame value, `:first` or `:last`
 end
 
-const _FRAME_KEYS = (:field, :interval, :loop, :start)
-
 _frame_options(o::FrameOptions) = o
 _frame_options(field::Union{Symbol,AbstractString,Pair}) = _frame_options((; field))
 function _frame_options(nt::NamedTuple)
-    unknown = [k for k in keys(nt) if k ∉ _FRAME_KEYS]
-    isempty(unknown) || throw(ArgumentError(
-        "config(frame=…): unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(_FRAME_KEYS, ", "))."))
+    # Frame order comes from the field's sorter, never a separate option.
+    _check_config_keys(nt, "config(frame=…)", (:field, :interval, :loop, :start))
     haskey(nt, :field) || throw(ArgumentError(
         "config(frame=(; …)) needs the frame column as `field`, e.g. `config(frame=(; field=:year))`."))
     field = nt.field

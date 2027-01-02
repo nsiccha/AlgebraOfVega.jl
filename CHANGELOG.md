@@ -15,6 +15,13 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.234
+
+- **Keyboard readouts keep dates on the right day.** When a date column
+  has a name such as `time.day`, `focus` and `stops` now use the same time
+  zone as the plotted dates. Choosing many stops on a chart also avoids
+  searching every row for each stop.
+
 ## 0.2.233
 
 - **A plot kept across a swap takes the new figure's name.** When an htmx
