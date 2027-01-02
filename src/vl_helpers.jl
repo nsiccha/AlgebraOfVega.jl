@@ -312,6 +312,12 @@ function config(; kwargs...)
     Config(props)
 end
 
+function _check_config_keys(nt, context, allowed)
+    unknown = [k for k in keys(nt) if k ∉ allowed]
+    isempty(unknown) || throw(ArgumentError(
+        "$context: unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(allowed, ", "))."))
+end
+
 # `config(data_export=false)` keeps a layer's rows out of its figure's ⬇ CSV and
 # "Show data": context such as a reference line, which the automatic rule would
 # count because it maps a column onto a position (`_apply_layer_options!`).

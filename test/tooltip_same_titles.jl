@@ -133,7 +133,7 @@ end
 
 @testitem "Hovering a mark shows every tooltip row, under titles that read the same" setup=[AoVChrome, AoVTooltipSameTitleFixtures] tags=[:regression, :browser] begin
     import HTMX
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
     chrome = something(Sys.which("google-chrome"), Sys.which("chromium"), "")
     function run_page(dir, name, body, marker)
         path = joinpath(dir, name)
@@ -160,7 +160,7 @@ end
             cases = lockstep_cases()
             lockstep = JSON.json(Dict("cases" => cases, "expected" => map(AlgebraOfVega._distinct_tooltip_titles, cases)))
             head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "tooltip_same_titles.js"), String)
+            driver = plot_driver("tooltip_same_titles.js")
             plots = join(html(vdraw(figures[id]; id)) for id in sort!(collect(keys(figures))))
             report = run_page(dir, "page.html", "<!doctype html><meta charset='utf-8'>" * head * "<body>" * plots *
                 "<script>window.AOV_LOCKSTEP = " * lockstep * ";</script><script>" * driver * "</script></body>",

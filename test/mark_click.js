@@ -9,55 +9,14 @@
     const failures = [];
     let checks = 0;
     const check = (ok, message) => { checks++; if (!ok) failures.push(message); };
-    const pause = () => new Promise(resolve => setTimeout(resolve, 10));
-    async function ready(id, previous) {
-        for (let i = 0; i < 500; i++) {
-            const view = AoV.views[id];
-            if (view && view !== previous && !AoV._inFlight[id] && !(AoV._adopting || {})[id]) return view;
-            await pause();
-        }
-        throw new Error(id + ': embed did not complete');
-    }
+    const {sleep: pause, ready, items, one, clickAt} = plotBrowser({pathPoints: false});
     const events = [];
     document.addEventListener('aov:click', e => events.push({target: e.target.id, detail: e.detail}));
 
-    // Scenegraph items matching `pred`, with their position in view coordinates.
-    function items(view, pred) {
-        const out = [];
-        (function walk(item, dx, dy) {
-            if (item.mark && pred(item)) {
-                const b = item.bounds;
-                out.push({item, x: dx + (b.x1 + b.x2) / 2, y: dy + (b.y1 + b.y2) / 2, left: dx + b.x1, top: dy + b.y1});
-            }
-            const gx = item.mark && item.mark.marktype === 'group' ? dx + (item.x || 0) : dx;
-            const gy = item.mark && item.mark.marktype === 'group' ? dy + (item.y || 0) : dy;
-            (item.items || []).forEach(child => walk(child, gx, gy));
-        })(view.scenegraph().root, 0, 0);
-        return out;
-    }
-    function one(view, what, pred) {
-        const found = items(view, pred);
-        if (found.length !== 1) throw new Error(what + ': expected one scenegraph item, found ' + found.length);
-        return found[0];
-    }
-    // Click at view coordinates (x, y), as a pointer would. Vega maps a pointer
-    // through the view origin PLUS its padding; `view.origin()` alone lands a
-    // padding short, which misses a small mark such as a point.
-    function clickAt(id, x, y) {
-        const view = AoV.views[id];
-        const canvas = document.querySelector('#' + id + ' canvas');
-        const rect = canvas.getBoundingClientRect(), origin = view.origin(), pad = view.padding();
-        const opts = {bubbles: true, cancelable: true, clientX: rect.left + origin[0] + pad.left + x,
-            clientY: rect.top + origin[1] + pad.top + y, pointerId: 1, isPrimary: true, pointerType: 'mouse'};
-        canvas.dispatchEvent(new PointerEvent('pointermove', opts));
-        canvas.dispatchEvent(new PointerEvent('pointerdown', opts));
-        canvas.dispatchEvent(new PointerEvent('pointerup', opts));
-        canvas.dispatchEvent(new MouseEvent('click', opts));
-    }
     // The events one click dispatched.
     function clicked(id, at) {
         events.length = 0;
-        clickAt(id, at.x, at.y);
+        clickAt(id, at);
         return events.slice();
     }
     // The events a drag dispatched: a press at path[0], the pointer moving
@@ -185,9 +144,9 @@
         check(got.length === 1 && got[0].detail.datum.panel === '2' && got[0].detail.datum.v === 4,
             'facet: ' + JSON.stringify(got.map(e => e.detail.datum)));
         const short = one(view, 'panel 2 bar a', item => isRow('k', 'a')(item) && item.datum.panel === '2');
-        got = clicked('mc-facet', {x: short.x, y: short.top - 5});
-        check(short.top > 10 && got.length === 0,
-            'facet: a click on empty cell space (bar top ' + short.top + ') dispatched ' + got.length + ' events');
+        got = clicked('mc-facet', {x: short.x, y: short.y1 - 5});
+        check(short.y1 > 10 && got.length === 0,
+            'facet: a click on empty cell space (bar top ' + short.y1 + ') dispatched ' + got.length + ' events');
 
         // An htmx-style swap: a new element with the same id and its own embed.
         // The same spec updates the plot in place (its view stays); a changed

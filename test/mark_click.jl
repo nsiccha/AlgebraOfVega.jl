@@ -11,7 +11,7 @@ using TestItemRunner
 @testitem "mark clicks in the browser: one aov:click per data-mark click, on every view" setup=[AoVChrome] tags=[:regression, :browser, :interactivity] begin
     using AlgebraOfVega, JSON
     import AlgebraOfGraphics
-    html(x) = sprint(show, MIME"text/html"(), x)
+    include(joinpath(@__DIR__, "browser_checks.jl"))
 
     points = (; x=[1.0, 2.0, 3.0], y=[1.0, 4.0, 9.0], g=["a", "b", "c"])
     scatter = data(points) * mapping(:x, :y; color=:g) * visual(Scatter)
@@ -49,7 +49,7 @@ using TestItemRunner
                     geoshape(geojson) + data(kitas) * mapping(:lon, :lat) * visual(Scatter)) *
                     config(width=300, height=100); id="mc-mappts")]
             head = join(html(n) for n in vega_head(; source=:inline))
-            driver = read(joinpath(@__DIR__, "mark_click.js"), String)
+            driver = plot_driver("mark_click.js")
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
                 "<body style='width:800px'>" * join(html(p) for p in page) * "<script>" * driver * "</script></body>")
             output = chrome_output(`$chrome --headless=new --no-sandbox --disable-gpu
