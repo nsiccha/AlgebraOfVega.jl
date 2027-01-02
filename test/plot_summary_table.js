@@ -51,7 +51,8 @@
             await ready(id);
             const figure = document.getElementById(id).closest('figure');
             const details = figure.querySelector('details.aov-data-preview');
-            const source = AoV.views[id].data('source_0');
+            // The first table's dataset: `source_0`, or the name a page gave it.
+            const source = AoV.views[id].data(AoV._figureTables(id)[0].dataset);
             const before = JSON.stringify(source);
             AoV._lazyRenderDataView(details, 'pretty');
             const got = paneSections(details.querySelector('.aov-data-pretty-body'),
