@@ -11126,6 +11126,9 @@ window.AoV = window.AoV || {
     // A positive interval whose width would write one of its numbers as 0
     // keeps the digits its ratio supports instead (`_logDigits`, decision
     // `0ozfn8q`): `0.2 (0.02–40)`, not `0 (0–40)`.
+    // No number has more digits than `_digitLimit` leaves it: four in an
+    // interval as narrow as a computation's tolerance, `1.000 (1.000–1.000)`.
+    // `form` (`_intervalForm`) is the plot's own limit and its range word.
     // Without an interval (decision `0n8bisj`): an estimate whose
     // bounds are missing (`s.banded`) as HTMXObjects' `format_interval`
     // writes it, from 10,000 on at two significant digits in its unit
@@ -11136,22 +11139,25 @@ window.AoV = window.AoV || {
     // LOCKSTEP: `_estimate_expr` and the calculates before it in
     // src/analysis_to_vl.jl (the tooltip row; the same arithmetic, so both
     // show the same text).
-    _readoutText: function(view, s, words) {
+    _readoutText: function(view, s, words, form) {
         var loc = view.locale ? view.locale() : null;
         var fmt = function(spec) { return loc && loc.format ? loc.format(spec) : function(v) { return String(v); }; };
         if (s.lo === null) return this._loneText(fmt, s.median, !!s.banded, words);
         var vals = s.median === null ? [s.lo, s.hi] : [s.median, s.lo, s.hi];
         var w = s.hi - s.lo, max = Math.max.apply(null, vals.map(Math.abs));
         var sets = isFinite(w) && w > 1e-12 * Math.max(Math.abs(s.lo), Math.abs(s.hi));
-        var e = sets ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1) :
+        var top = Math.max.apply(null, vals.filter(isFinite).map(Math.abs));
+        var k = s.counts ? 99 : this._digitLimit(sets, w, top, form);
+        var e = sets ? Math.max(-10, Math.floor(Math.log(w) / Math.LN10 + 1e-12) - 1, this._limitPlace(top, k)) :
             max > 0 && isFinite(max) ? Math.floor(Math.log(max) / Math.LN10 + 1e-12) - 2 : -2;
-        var digits = sets && !s.counts ? this._logDigits(vals, s.lo, s.hi, e) : 0;
+        var digits = s.counts ? 0 : Math.min(14, k, sets ? this._logDigits(vals, s.lo, s.hi, e) : k);
         if (digits) {
-            // A little more, so that a decimal half rounds up (`_shortText`).
+            // A little more, so that a decimal half rounds up (`_shortText`);
+            // a fifteenth digit would show it.
             var up = function(v) { return v === null ? null : v * 1.000000000000001; };
-            return this._sigfigsText(fmt, {median: up(s.median), lo: up(s.lo), hi: up(s.hi)}, digits, words, false);
+            return this._sigfigsText(fmt, {median: up(s.median), lo: up(s.lo), hi: up(s.hi)}, digits, words, false, form);
         }
-        var sep = s.lo < 0 || s.hi < 0 ? ' – ' : '–';
+        var sep = this._rangeSign(s, form);
         var unit = this._compactUnit(vals, e, words), self = this;
         // Whole counts (`s.counts`, a predictive histogram's) drop the zeros the
         // place would give them.
@@ -11174,6 +11180,32 @@ window.AoV = window.AoV || {
         var range = f(s.lo) + sep + a + f(s.hi) + b;
         return s.median === null ? range : a + f(s.median) + b + ' (' + range + ')';
     },
+    // How a plot writes its intervals: `limit`, the most significant digits
+    // (`config(max_sigdigits=N)`), null without one, and `to`, its locale's word
+    // between bounds of which one is negative, where a dash would read as a
+    // minus: `−3 (−10 to 2)`. LOCKSTEP: `_apply_estimate_units!` in
+    // src/analysis_to_vl.jl and `plot_summary_table`.
+    _intervalForm: function(spec) {
+        var loc = spec && spec.config && spec.config.locale, aov = spec && spec._aov;
+        return {limit: (aov && aov.maxSigdigits) || null, to: (loc && loc.words && loc.words.to) || 'to'};
+    },
+    _rangeSign: function(s, form) {
+        return s.lo < 0 || s.hi < 0 ? ' ' + (form ? form.to : 'to') + ' ' : '–';
+    },
+    // The most significant digits of an interval's numbers: the plot's limit;
+    // without one, four where the width `w` is below 1/100,000 of the largest
+    // number, `top`, which is a computation's tolerance and no uncertainty
+    // (decision `0gdrk47`), else more than a number has; 0 where no width sets
+    // the digits, three then. `_limitPlace`: the place 10^e of the largest's last
+    // digit at that limit, a carry counted (9.9996 is `10.00`). LOCKSTEP:
+    // `_estimate_limit_expr` and `_estimate_place_expr` in src/analysis_to_vl.jl,
+    // `_digit_limit` and `_limit_place` in src/number_text.jl.
+    _digitLimit: function(sets, w, top, form) {
+        return (form && form.limit) || (!sets ? 0 : w < 1e-5 * top ? 4 : 99);
+    },
+    _limitPlace: function(top, k) {
+        return Math.floor(Math.log(top / (1 - Math.pow(10, -k) / 2)) / Math.LN10 + 1e-12) - k + 1;
+    },
     // The significant digits each number of a positive interval is written at
     // where its width's place 10^e would write one of `vals` as 0, else 0:
     // those HTMXObjects' `log` rounding takes from `hi / lo`, one from a ratio
@@ -11189,7 +11221,7 @@ window.AoV = window.AoV || {
     // number at `p` significant digits, in the unit of the largest, and below
     // 10⁻⁴ as a power of ten; beside a unit only with `unitPowers`.
     // LOCKSTEP: `_estimate_text` with `sigfigs` in src/number_text.jl.
-    _sigfigsText: function(fmt, s, p, words, unitPowers) {
+    _sigfigsText: function(fmt, s, p, words, unitPowers, form) {
         var self = this, shown = Math.min(15, p), banded = s.lo !== null;
         var rounded = function(v) { return parseFloat(v.toPrecision(p)); };
         var vals = (banded ? [s.median, s.lo, s.hi] : [s.median]).filter(function(v) { return v !== null; });
@@ -11199,7 +11231,7 @@ window.AoV = window.AoV || {
             return (a > 0 && a < 1e-4 && (unitPowers || !unit) && self._powerText(fmt, x, shown)) || fmt(',.' + shown + '~r')(x);
         };
         var worded = function(v) { return unit ? unit.before + write(v) + unit.after : write(v); };
-        var range = banded ? write(s.lo) + (s.lo < 0 || s.hi < 0 ? ' – ' : '–') + worded(s.hi) : '';
+        var range = banded ? write(s.lo) + this._rangeSign(s, form) + worded(s.hi) : '';
         return s.median === null ? range : worded(s.median) + (banded ? ' (' + range + ')' : '');
     },
     // Four significant digits for a numeric heading or a plain fraction.
@@ -11361,6 +11393,7 @@ window.AoV = window.AoV || {
         // uncoloured series), which then reads as it does alone.
         var titles = st.plan.panelTitles || {}, groups = [];
         var cur = self._cur[id], words = self._compactWords(cur && cur.spec);
+        var form = self._intervalForm(cur && cur.spec);
         entries.forEach(function(s) {
             var g = groups[groups.length - 1];
             if (!g || g.panel !== s.panel) groups.push(g = {panel: s.panel, rows: []});
@@ -11391,7 +11424,7 @@ window.AoV = window.AoV || {
                 // A note's number is written as a value is.
                 var note = s.note === null || s.note === undefined ? '' :
                     ' · ' + (typeof s.note === 'number' ? self._readoutText(view, {median: s.note, lo: null}, words) : String(s.note));
-                row.appendChild(document.createTextNode(label + ': ' + self._readoutText(view, s, words) + note));
+                row.appendChild(document.createTextNode(label + ': ' + self._readoutText(view, s, words, form) + note));
                 box.appendChild(row);
             });
         });
@@ -12329,7 +12362,7 @@ window.AoV = window.AoV || {
         var view = this.views[id], cur = this._cur[id], spec = (cur && cur.spec) || this._origSpecs[id];
         var loc = view && view.locale ? view.locale() : null, made = {};
         return {view: view, loc: loc, facts: this._columnFacts(spec, g && g.plots), meta: (spec && spec._aovSummary) || {},
-            words: this._compactWords(spec),
+            words: this._compactWords(spec), form: this._intervalForm(spec),
             fmt: function(f) {
                 return made[f] || (made[f] = loc && loc.format ? loc.format(f) : function(v) { return String(v); });
             }};
@@ -13214,8 +13247,8 @@ window.AoV = window.AoV || {
             return String(s.median) + (banded ? ' (' + s.lo + '–' + s.hi + ')' : '');
         }
         if (!sigfigs) return this._readoutText(fig.view, {median: s.median, lo: banded ? s.lo : null,
-            hi: banded ? s.hi : null, banded: true, counts: s.counts}, fig.words);
-        return this._sigfigsText(fig.fmt, {median: s.median, lo: banded ? s.lo : null, hi: banded ? s.hi : null}, sigfigs, fig.words, true);
+            hi: banded ? s.hi : null, banded: true, counts: s.counts}, fig.words, fig.form);
+        return this._sigfigsText(fig.fmt, {median: s.median, lo: banded ? s.lo : null, hi: banded ? s.hi : null}, sigfigs, fig.words, true, fig.form);
     },
 
     // The key columns a summary shows: those the figure draws, and an undrawn
