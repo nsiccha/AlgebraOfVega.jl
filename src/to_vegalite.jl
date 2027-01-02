@@ -623,10 +623,10 @@ end
 # is what the axis shows; otherwise (and on x) the span of the rows the plot
 # carries, over every encoding that shares the scale
 # (its y2/x2 field too); an authored axis `values` or `tickCount`, or rows read
-# from an address with no fixed domain, keep Vega's ticks. The values are the
-# whole sequence from 1e-15 to 1e15 (Vega draws those inside the scale's
-# domain), so zooming, streamed rows and a data-only `update_spec` keep them:
-# only a span that crosses two decades changes the spec.
+# from an address with no fixed domain, keep Vega's ticks. Keep the usual
+# decades (-15 to 15) for zooming, streamed rows and data-only updates, and
+# extend the sequence to cover the drawn axis. Vega draws the values inside
+# the scale's domain.
 #
 # A scale that clamps is the exception. Vega keeps a listed value whose
 # position lies on the axis, and a clamped scale puts every value outside its
@@ -1413,29 +1413,57 @@ _is_log_scale(s::Dict) = get(s, "type", nothing) == "log"
 _is_log_scale(_) = false
 _field_of(d::Dict) = get(d, "field", nothing)
 _field_of(_) = nothing
-const _LOG_TICKS_125 = Float64[parse(Float64, string(f, "e", e)) for e in -15:15 for f in (1, 2, 5)]
-const _LOG_TICKS_10 = Float64[parse(Float64, string("1e", e)) for e in -15:15]
+# Read each decimal directly: 5e-324 is representable even though 1e-324 is
+# not, and at the other end only 1e308 fits in the last decade.
+function _log_ticks(decades, factors)
+    ticks = Float64[]
+    for e in decades, f in factors
+        v = tryparse(Float64, string(f, "e", e))
+        isnothing(v) || push!(ticks, v)
+    end
+    ticks
+end
+const _LOG_DECADES = -15:15
+const _LOG_TICKS_125 = _log_ticks(_LOG_DECADES, (1, 2, 5))
+const _LOG_TICKS_10 = _log_ticks(_LOG_DECADES, (1,))
+
 # The values an axis lists for data over `(lo, hi)`, drawn over `axis`.
 function _log_tick_values(lo, hi, axis)
-    axis[1] < axis[2] && count(v -> _on_log_axis(v, axis), _LOG_TICKS_125) < 3 && return _even_log_ticks(axis)
-    log10(hi) - log10(lo) <= 2 ? _LOG_TICKS_125 : _LOG_TICKS_10
+    # Rounding out a finite domain with nice can reach zero or infinity.
+    a, b = clamp.(Float64.(axis), nextfloat(0.0), floatmax(Float64))
+    start = min(first(_LOG_DECADES), floor(Int, log10(a)))
+    stop = max(last(_LOG_DECADES), ceil(Int, log10(b)))
+    decades = start:stop
+    # Every full decade contains at least three 1-2-5 ticks. Only a shorter
+    # axis can need even steps, including a fixed axis narrower than its rows.
+    dense = log10(hi) - log10(lo) <= 2
+    short = a < b < 10a
+    if dense || short
+        ticks = decades == _LOG_DECADES ? _LOG_TICKS_125 : _log_ticks(decades, (1, 2, 5))
+        short && count(v -> _on_log_axis(v, axis), ticks) < 3 && return _even_log_ticks((a, b), ticks)
+        dense && return ticks
+    end
+    decades == _LOG_DECADES ? _LOG_TICKS_10 : _log_ticks(decades, (1,))
 end
 
 # The multiples of the largest step (1, 2 or 5 times a power of ten) that has
 # three or more on `axis`; beyond the axis the 1-2-5 values, for a zoom out.
-function _even_log_ticks(axis)
+function _even_log_ticks(axis, usual)
     lo, hi = axis
-    e = ceil(Int, log10(hi - lo))
-    while true
+    # Two decades below the rounded-up span the step is at most a tenth
+    # of the span. Stop there even if too few distinct floats fit.
+    top = ceil(Int, log10(hi - lo))
+    for e in top:-1:top-2
         for f in (5, 2, 1)
-            # Dividing by a whole power of ten gives the decimal itself (0.3).
-            value(k) = e < 0 ? k * f / exp10(-e) : k * f * exp10(e)
-            step = value(1)
-            ticks = Float64[value(k) for k in ceil(Int, lo / step - 1e-9):floor(Int, hi / step + 1e-9)]
-            length(ticks) >= 3 && return sort!(append!(ticks, filter(v -> !_on_log_axis(v, axis), _LOG_TICKS_125)))
+            step = tryparse(Float64, string(f, "e", e))
+            isnothing(step) && continue
+            ks = ceil(Int, lo / step - 1e-9):floor(Int, hi / step + 1e-9)
+            length(ks) >= 3 || continue
+            ticks = unique!(_log_ticks(e:e, (k * f for k in ks)))
+            length(ticks) >= 3 && return sort!(append!(ticks, filter(v -> !_on_log_axis(v, axis), usual)))
         end
-        e -= 1
     end
+    usual
 end
 
 # The `ch` encodings of a spec tree with their unit and the rows that unit
