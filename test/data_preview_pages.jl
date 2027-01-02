@@ -28,6 +28,12 @@ using TestItemRunner
         label=["item $(mod(31i, 97))" for i in 1:n], code=["$(mod(13i, 40)):$(i % 7)" for i in 1:n],
         note=[i % 5 == 0 ? "" : "n$(i % 3)" for i in 1:n])
     points(n) = data(rows(n)) * mapping(:x, :y) * visual(Scatter) * config(; width=200, height=80)
+    # Estimates over 16 magnitudes. Two of three intervals are so wide that the
+    # lower bound reads above 0 only by its own size (test/plot_summary_table.jl).
+    estimates(n) = let m = [10.0^(16 * mod(37i, n) / n - 10) for i in 1:n], narrow = [i % 3 == 0 for i in 1:n]
+        data((; x=Float64.(1:n), m, lo=ifelse.(narrow, 0.99m, 0.1m), hi=ifelse.(narrow, 1.01m, 20m))) *
+            mapping(:x, :m) * lineribbon(bands=[:lo => :hi]) * config(; width=200, height=80)
+    end
     # The runtime builds the pages when a preview opens; the page's bytes are as before.
     @test !occursin("aov-table-pager", html(with_plot_caption(points(1001), "Bytes"; plot_id="dp-bytes")))
 
@@ -41,6 +47,8 @@ using TestItemRunner
                 h.div(; style="width:700px")(with_plot_caption(points(2500), "Pages"; plot_id="dp-pages")),
                 h.div(; style="width:700px")(with_plot_caption(points(2500), "Seiten"; plot_id="dp-de", texts=de)),
                 h.div(; style="width:700px")(with_plot_caption(points(1001), "No CSV"; plot_id="dp-nocsv", data_download=false)),
+                h.div(; style="width:700px")(with_plot_caption(estimates(10), "Few"; plot_id="dp-few-estimates")),
+                h.div(; style="width:700px")(with_plot_caption(estimates(1201), "Many"; plot_id="dp-many-estimates")),
                 # The public entry point, into a container of the app's.
                 h.div(; style="width:700px")(vdraw(points(2500); id="dp-app"), h.div(; id="dp-app-box")),
             )
@@ -59,7 +67,7 @@ using TestItemRunner
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 80
+                @test report["checks"] >= 100
                 @test isempty(report["failures"])
                 @info "data preview pages browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))

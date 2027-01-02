@@ -115,15 +115,18 @@ end
             # significant digits in full, `1,437,000`). `k22`, `k224`,
             # `bn`, `tn`: thousands to trillions. `carry`: its upper bound rounds
             # up to 1,000,000, so all three take millions. `under`: the largest
-            # rounds to 9,940, below 10,000, and stays in full.
+            # rounds to 9,940, below 10,000, and stays in full. `decades`: positive,
+            # and its width would write the estimate and the lower bound as 0 (snag
+            # `interval-cell-lo-76c209cc`). `tenfold`: as wide, but no number reads
+            # 0. `zero` has a true zero and `signed` a negative bound: as before.
             summ = (; site=["wide", "neg", "flat", "small", "count", "decade", "half", "lone",
-                    "k22", "k224", "carry", "bn", "tn", "under"],
+                    "k22", "k224", "carry", "bn", "tn", "under", "decades", "tenfold", "zero", "signed"],
                 q50=[139.2, -0.2, 2.0, 0.0512, 2237982.0, 1234.0, -2250.0, 1437000.0,
-                    22300.0, 22430.0, 999_800.0, 2.3e9, 1.2e13, 9870.0],
+                    22300.0, 22430.0, 999_800.0, 2.3e9, 1.2e13, 9870.0, 0.2, 43.0, 3.0, 3.0],
                 q025=[134.8, -0.9, 2.0, 0.0301, 1961148.0, 1000.0, -2500.0, NaN,
-                    13100.0, 21510.0, 990_000.0, 2.1e9, 1.1e13, 9800.0],
+                    13100.0, 21510.0, 990_000.0, 2.1e9, 1.1e13, 9800.0, 0.02, 12.0, 0.0, -0.02],
                 q975=[144.4, 0.4, 2.0, 0.0789, 2547167.0, 2000.0, -1500.0, NaN,
-                    34200.0, 23320.0, 999_960.0, 2.5e9, 1.3e13, 9940.0])
+                    34200.0, 23320.0, 999_960.0, 2.5e9, 1.3e13, 9940.0, 40.0, 120.0, 40.0, 40.0])
             spec = data(summ) * mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) *
                 config(width=300, height=160)
             dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5],
@@ -164,6 +167,11 @@ end
                 for (let i = 0; i < 300; i++) { await new Promise(r => setTimeout(r, 10)); if (!AoV._inFlight['te-rib']) break; }
                 await new Promise(r => setTimeout(r, 200));
                 out['te-rib-other'] = estimates('te-rib');
+                // Rows the page sends later: each is rounded anew, whichever way.
+                AoV.updateData('te-de', [{site: 'wide', q50: 12.4, q025: 0.0988, q975: 536},
+                    {site: 'decades', q50: 420.03, q025: 417.1, q975: 422.6}]);
+                for (let i = 0; i < 300 && Object.keys(estimates('te-de')).length !== 2; i++) await new Promise(r => setTimeout(r, 10));
+                out['te-de-later'] = estimates('te-de');
                 const pre = document.createElement('pre'); pre.id = 'aov-tooltip-estimates';
                 pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
             })();
@@ -203,6 +211,12 @@ end
                 @test r["te-en"]["tn"] == "12.0T (11.0–13.0T)"
                 @test r["te-de"]["tn"] == "12,0 Bio. (11,0–13,0 Bio.)"
                 @test r["te-de"]["under"] == "9.870 (9.800–9.940)"
+                @test r["te-en"]["decades"] == "0.2 (0.02–40)"
+                @test r["te-de"]["decades"] == r["te-hand"]["decades"] == "0,2 (0,02–40)"
+                @test r["te-en"]["tenfold"] == "40 (10–120)"
+                @test r["te-en"]["zero"] == "3 (0–40)"
+                @test r["te-en"]["signed"] == "3 (0 – 40)"
+                @test r["te-de-later"] == Dict("wide" => "10 (0,1–500)", "decades" => "420,0 (417,1–422,6)")
                 @test r["te-rib"]["A@1"] == "1.0 (0.5–1.5)" || r["te-rib"]["A@1.0"] == "1.0 (0.5–1.5)"
                 @test any(==("2.5 (2.0–3.0)"), values(r["te-rib-other"]))
             end
@@ -248,8 +262,9 @@ end
         alt = vl["_aov"]["ribbonView"]["alt"]
         @test !isempty(units(vl)) && all(==(want), units(vl))
         @test !isempty(units(alt)) && all(==(want), units(alt))
-        # Four calculates, in the order each reads the one before.
-        @test all(==(["__aov_estimate_place", "__aov_estimate_size", "__aov_estimate_unit", "__aov_estimate"]),
+        # The calculates, in the order each reads the ones before.
+        @test all(==(["__aov_estimate_place", "__aov_estimate_digits", "__aov_estimate_powers", "__aov_estimate_size",
+                "__aov_estimate_unit", "__aov_estimate"]),
             filter(!isempty, order(vl)))
     end
     # An app may name its own words through the locale: the threshold too.

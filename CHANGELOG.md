@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.237
+
+- **A positive estimate or bound no longer reads 0 beside its interval.** The
+  width of an interval sets one rounding place for its three numbers, so a
+  median of 0.2 with bounds 0.02 and 40 read `0 (0–40)`. Where that would write
+  a positive number of a positive interval as 0, each number now keeps the
+  digits its own size needs: `0.2 (0.02–40)`, as
+  `HTMXObjects.format_interval(…; log = true)` writes it. The tooltip, the
+  readout, "Show summary" and `plot_summary_table` agree, each row on its own.
+  All other rows keep their digits, and so do counts, intervals with a zero or
+  negative bound, `summary_sigfigs` and `sigfigs`. Data, downloads and sorting
+  keep the exact numbers.
+
 ## 0.2.236
 
 - **A table without intervals is no longer captioned as one.** In a figure of a

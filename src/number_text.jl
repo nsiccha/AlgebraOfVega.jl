@@ -182,12 +182,27 @@ end
 
 _interval_separator(lo, hi) = lo < 0 || hi < 0 ? " – " : "–"
 
+# `_logDigits`: the significant digits of each number of a positive interval
+# whose width's place 10^e would write one of them as 0, else 0.
+function _log_digits(point, lo, hi, e)
+    reads_zero(v) = e > 0 ? iszero(_at_place(v, e)) : iszero(_decimal_digits(v, e))
+    lo > 0 && point > 0 && (reads_zero(lo) || reads_zero(point)) || return 0
+    # A ratio past the largest double is infinite, and so are its decades.
+    decades = log(hi / lo) / log(10.0)
+    isfinite(decades) ? clamp(1 - _decade(decades), 1, 15) : 1
+end
+
 # `_readoutText`: the three numbers rounded at the second significant digit of
-# the interval's width, from 10,000 on in the unit of the largest.
+# the interval's width, from 10,000 on in the unit of the largest. Where that
+# would write a positive number of a positive interval as 0, each keeps the
+# significant digits the interval's ratio supports.
 function _estimate_text(loc, words, point::Float64, lo::Float64, hi::Float64; counts=false)
     width, largest = hi - lo, max(abs(point), abs(lo), abs(hi))
     sets = isfinite(width) && width > 1e-12 * max(abs(lo), abs(hi))
     e = sets ? max(-10, _decade(width) - 1) : largest > 0 ? _decade(largest) - 2 : -2
+    digits = sets && !counts ? _log_digits(point, lo, hi, e) : 0
+    # A little more, so that a decimal half rounds up (`_short_text`).
+    digits > 0 && return _estimate_text(loc, words, point * 1.000000000000001, (lo, hi) .* 1.000000000000001, digits; unit_powers=false)
     unit = _compact_unit((point, lo, hi), e, words)
     power, before, after = something(unit, (0, "", ""))
     signed(v) = (v < 0 ? -1 : 1) * _at_place(abs(v), e)
@@ -201,15 +216,17 @@ function _estimate_text(loc, words, point::Float64, lo::Float64, hi::Float64; co
     string(before, write(point), after, " (", write(lo), _interval_separator(lo, hi), before, write(hi), after, ")")
 end
 
-# The same form with each number at `sigfigs` significant digits.
-function _estimate_text(loc, words, point::Float64, bounds, sigfigs::Integer)
+# `_sigfigsText`: the same form with each number at `sigfigs` significant digits,
+# one below 10⁻⁴ as a power of ten; `unit_powers=false` writes it out beside a
+# unit, as HTMXObjects does.
+function _estimate_text(loc, words, point::Float64, bounds, sigfigs::Integer; unit_powers=true)
     p = min(15, Int(sigfigs))
     rounded(v) = _js_round(v, sigfigs)
     unit = _compact_unit(map(rounded, (point, bounds...)), 0, words)
     power, before, after = something(unit, (0, "", ""))
     function write(v)
         x = rounded(v) / 10.0^power
-        small = 0 < abs(x) < 1e-4 ? _power_text(loc, x, p) : nothing
+        small = 0 < abs(x) < 1e-4 && (unit_powers || isnothing(unit)) ? _power_text(loc, x, p) : nothing
         isnothing(small) ? _d3_rounded(loc, x, p; trim=true) : small
     end
     text = string(before, write(point), after)

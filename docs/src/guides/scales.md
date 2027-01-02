@@ -78,6 +78,37 @@ set one for the whole figure with
 row needs `"type" => "quantitative"` to be written as a number. This behavior
 requires AlgebraOfVega 0.2.204 or later.
 
+## Estimates with their intervals
+
+The tooltip, the readout and "Show summary" write an estimate and its interval as
+one text. The interval's width sets where all three numbers are rounded:
+`420.0 (417.1–422.6)`. Where that would write a positive number of a positive
+interval as 0, each number in that row is rounded by its own size, to one
+significant digit if the upper bound is at least ten times the lower one:
+
+```@example scales
+exposure = (drug=["A", "B", "C"], median=[1720, 0.2, 420.03],
+            lower=[77.6, 0.02, 417.1], upper=[71900, 40, 422.6])
+intervals = data(exposure) * mapping(:median => "Concentration (mg/L)"; y=:drug => "Drug") *
+    pointinterval(bands=[:lower => :upper], probs=[0.95])
+only(plot_summary_table(intervals)).table.median
+```
+
+From 10,000 on the numbers take a unit. A number locale without unit words writes
+them in full, here in English:
+
+```@example scales
+full_numbers = config(config=(; locale=(; number=(;
+    decimal=".", thousands=",", grouping=[3], currency=["\$", ""]))))
+only(plot_summary_table(intervals * full_numbers)).table.median
+```
+
+Intervals with a zero or negative bound, and a predictive histogram's counts,
+always follow the width, so a small estimate can still read 0 there.
+`summary_sigfigs` on `with_plot_caption` sets fixed significant digits for the
+summary alone. Data and downloads keep the exact values. This rounding requires
+AlgebraOfVega 0.2.237 or later.
+
 ## Axis titles
 
 An axis is titled with its mapping's label, `mapping(:time => "Time (h)")`. A scale's `label` titles it instead: `scales(Y=(label="Draws",))` names the count axis of a `histogram()` or `frequency()`, which no mapping labels, and replaces the mapping's label on a mapped axis. The axis attributes `config(axis=(ylabel="Draws",))` and `xlabel=` do the same and win over a scale's `label`, as in AlgebraOfGraphics. An empty label hides the title. A generated tooltip names the column by the same title. This requires AlgebraOfVega 0.2.159 or later.

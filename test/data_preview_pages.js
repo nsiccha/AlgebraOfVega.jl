@@ -212,6 +212,31 @@
         buttonOf(ncTop, 'next').click();
         check(range(pagers(noCsv)[0]) === 'Rows 1,001–1,001 of 1,001' && shown(noCsv).length === 1, 'the last page of 1,001 rows');
 
+        // "Show summary" sorts by the exact estimate, which its text rounds and
+        // may write with a unit or a power of ten: whole, and a page at a time.
+        for (const id of ['dp-few-estimates', 'dp-many-estimates']) {
+            await ready(id);
+            const details = previewOf(id);
+            details.open = true;
+            AoV._lazyRenderDataView(details, 'pretty');
+            const pane = details.querySelector('.aov-data-pretty-body');
+            const paged = id === 'dp-many-estimates';
+            check(pagers(pane).length === (paged ? 2 : 0), id + ' has ' + pagers(pane).length + ' pagers');
+            const last = tr => tr.cells[tr.cells.length - 1];
+            const texts = [...pane.querySelectorAll('tbody > tr')].map(tr => last(tr).textContent);
+            check(texts.length === (paged ? 1000 : 10), id + ' shows ' + texts.length + ' rows');
+            for (const part of ['·10', 'k (', '0.']) check(texts.some(t => t.includes(part)), id + ': no estimate with ' + part);
+            same(texts.filter(t => /^0 \(|\(0–/.test(t)), [], id + ': positive numbers written as 0');
+            const want = AoV._figureTables(id)[0].rows.map(r => r.m).sort((a, b) => a - b);
+            for (const dir of ['ascending', 'descending']) {
+                const th = [...pane.querySelectorAll('th')].pop();
+                th.click();
+                check(th.getAttribute('aria-sort') === dir, id + ' is ' + th.getAttribute('aria-sort') + ', not ' + dir);
+                const got = (paged ? allPages(pane) : shown(pane)).map(t => Number(t.split('|').pop()));
+                same(got, dir === 'ascending' ? want : want.slice().reverse(), id + ' ' + dir + ' by the estimate');
+            }
+        }
+
         // The public entry point, into a container of the app's.
         const box = el('dp-app-box');
         AoV.showPlotData('dp-app', box, {});
