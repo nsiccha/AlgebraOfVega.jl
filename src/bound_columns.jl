@@ -107,9 +107,8 @@ _data_with(d, key, value) = (c = copy(d); c[key] = value; c)
 
 const _BOUND_LOWERED = "AoV computes the rows this figure draws from them in Julia: an interval or ribbon " *
     "summary of raw draws, a faceted or ridgeline `density()`, a faceted figure whose layers draw different " *
-    "tables (merged into one dataset), the channel picker's combined or broadcast columns, or a " *
-    "`lineribbon(bands=…)` with a group at a single x, whose glyph marks the rows (`__single_x__`; " *
-    "`single_x_glyph=false` leaves them as given). The browser's columns cannot replace such rows. Refresh " *
+    "tables (merged into one dataset), or the channel picker's combined or broadcast columns. " *
+    "The browser's columns cannot replace such rows. Refresh " *
     "this figure from the server with `update_spec(id, spec)`, or draw the bound columns as they are: plain " *
     "marks, the analyses Vega-Lite computes (`linear()`, `histogram()`, an unfaceted `density()`, …), or a " *
     "summary the browser module computes, drawn with `pointinterval(bands=…)` or `lineribbon(bands=…)`."

@@ -578,20 +578,17 @@ end
 # x-extent and renders nothing. The glyph replaces it with a vertical pointinterval:
 # each band → a `rule` (y=lo→y2=hi) with the same widest-thin→narrowest-thick
 # strokeWidth ramp as analysis_to_vl(::PointIntervalAnalysis), the median → a stroked
-# white `point` (matching _interval_point_layer). Grouped series get an `xOffset` by
-# color so they don't stack on the same x. `filter_expr` (a VL predicate string)
-# scopes these layers to just the single-x rows when overlaid on a normal ribbon —
-# so multi-x groups keep their area/line and only single-x groups get the glyph.
-# A fixed ribbon colour (`fixed_mark`) colours the rules; the median point keeps
-# its white fill and dark ring. (decisions `1ipps5p`, `1liuv2o`.)
-function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
-        x_type::String, color=_mapped(nothing), filter_expr=nothing,
-        fixed_mark::Dict{String,Any}=Dict{String,Any}())
+# white `point` (matching _interval_point_layer). Groups at one x stand on each other:
+# the x is continuous, where Vega-Lite drops an `xOffset` with a warning.
+# `_single_x_transform` scopes these layers to the single-x groups, so multi-x groups
+# keep their area/line. A fixed ribbon colour (`fixed_mark`) colours the rules; the
+# median point keeps its white fill and dark ring. (decisions `1ipps5p`, `1liuv2o`.)
+function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols, group_fields;
+        x_type::String, color=_mapped(nothing), fixed_mark::Dict{String,Any}=Dict{String,Any}())
     stroke_widths = _band_ramp(1.5, 8.0, length(band_cols))
     x_enc() = let e = Dict{String,Any}("field" => x_field, "type" => x_type)
         x_label != x_field && (e["title"] = x_label); e
     end
-    _ft() = Dict{String,Any}[Dict{String,Any}("filter" => filter_expr)]
     layers = Dict{String,Any}[]
     for (i, (lo_col, hi_col)) in enumerate(band_cols)
         enc = Dict{String,Any}(
@@ -599,65 +596,57 @@ function _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
             "y" => Dict{String,Any}("field" => lo_col, "type" => "quantitative", "title" => y_label),
             "y2" => Dict{String,Any}("field" => hi_col),
         )
-        if !isnothing(color.field)
-            enc["color"] = _nominal_enc(color)
-            enc["xOffset"] = Dict{String,Any}("field" => color.field, "type" => "nominal")
-        end
+        isnothing(color.field) || (enc["color"] = _nominal_enc(color))
         mark = merge(Dict{String,Any}("type" => "rule", "strokeWidth" => stroke_widths[i]), fixed_mark)
-        l = Dict{String,Any}("mark" => mark, "encoding" => enc, _AOV_INTERVAL => true)
-        isnothing(filter_expr) || (l["transform"] = _ft())
-        push!(layers, l)
+        push!(layers, Dict{String,Any}("mark" => mark, "encoding" => enc, _AOV_INTERVAL => true))
     end
     pt_enc = Dict{String,Any}(
         "x" => x_enc(),
         "y" => Dict{String,Any}("field" => median_col, "type" => "quantitative", "title" => y_label),
     )
-    !isnothing(color.field) && (pt_enc["xOffset"] = Dict{String,Any}("field" => color.field, "type" => "nominal"))
-    pt = Dict{String,Any}(
+    push!(layers, Dict{String,Any}(
         "mark" => Dict{String,Any}("type" => "point", "filled" => true, "size" => 60,
             "color" => "white", "stroke" => "#333", "strokeWidth" => 1.5),
         "encoding" => pt_enc,
-    )
-    isnothing(filter_expr) || (pt["transform"] = _ft())
-    push!(layers, pt)
+    ))
+    for l in layers
+        l["transform"] = _single_x_transform(x_field, group_fields)
+        l["_lr_glyph"] = true
+    end
     layers
 end
 
-# Tag each summary row with `__single_x__`: does its drawing group (color × facet ×
-# detail — the fields that split one line/area) collapse to a single x value? Such
-# groups render nothing as area/line, so they get the glyph overlay instead. Returns
-# whether ANY group is single-x — only then is tagging applied + the overlay added,
-# so plots with no single-x group are emitted byte-identically to before. (`1liuv2o`.)
-function _mark_single_x_groups!(summary, x_field, group_fields)
-    counts = Dict{Any,Set{Any}}()
-    for row in summary
-        haskey(row, x_field) || continue
-        key = Tuple(get(row, f, nothing) for f in group_fields)
-        push!(get!(Set{Any}, counts, key), row[x_field])
+# Keep the rows of the groups (colour × facet × detail, the fields that split one
+# line/area) that have one x value. The browser counts them, so the glyph follows the
+# rows it draws: those of a table a page fills (`AoV.updateData`), reads from an
+# address or computes, which Julia never sees (snag `a-figure-whose-p-a117485b`). A
+# row without an x is no mark and does not count.
+# LOCKSTEP: `_GLYPH_COUNT` and `_regroupGlyph` in vendor/aov-runtime.js, and
+# `_has_single_x_group`.
+const _RIBBON_GLYPH_COUNT = "__aov_x_count"
+_single_x_transform(x_field, group_fields) = Any[
+    Dict{String,Any}("filter" => "isValid($(_vl_field_expr(x_field)))"),
+    Dict{String,Any}("joinaggregate" => Any[Dict{String,Any}(
+        "op" => "distinct", "field" => x_field, "as" => _RIBBON_GLYPH_COUNT)], "groupby" => copy(group_fields)),
+    Dict{String,Any}("filter" => "datum.$_RIBBON_GLYPH_COUNT === 1")]
+
+# A glyph layer no row reaches yet. It takes the figure's legend, but what the
+# legend's symbols, the labels and the "Show intervals" switch look like is read
+# from the layers that draw (`_standby`).
+const _STANDBY = "_aovStandby"
+_standby(unit) = get(unit, _STANDBY, false) === true
+
+# Whether `rows` hold such a group, by the same count.
+function _has_single_x_group(rows, x_field, group_fields)
+    # Each group's only x so far, `missing` once it has two.
+    only_x = Dict{Any,Any}()
+    groups = isempty(group_fields) ? Iterators.repeated(()) : zip((_row_values(rows, f) for f in group_fields)...)
+    for (x, group) in zip(_row_values(rows, x_field), groups)
+        (isnothing(x) || ismissing(x)) && continue
+        prev = get!(only_x, group, x)
+        ismissing(prev) || isequal(prev, x) || (only_x[group] = missing)
     end
-    any(length(xs) == 1 for xs in values(counts)) || return false
-    for row in summary
-        key = Tuple(get(row, f, nothing) for f in group_fields)
-        row["__single_x__"] = length(get(counts, key, Set{Any}())) == 1
-    end
-    true
-end
-# A `bands=` table's rows still held as its columns: the same groups and marks,
-# read from and written as columns (every row has every key).
-function _mark_single_x_groups!(t::_TableRows, x_field, group_fields)
-    isnothing(_columns_if_unbuilt(t)) && return _mark_single_x_groups!(_rows!(t), x_field, group_fields)
-    xs = _column_values(t, x_field)
-    isnothing(xs) && return false
-    gcols = [_column_values(t, f) for f in group_fields]
-    at(c, i) = _vl_safe(c[firstindex(c) + i - 1])
-    keyof(i) = Tuple(isnothing(c) ? nothing : at(c, i) for c in gcols)
-    counts = Dict{Any,Set{Any}}()
-    for i in 1:t.n
-        push!(get!(Set{Any}, counts, keyof(i)), at(xs, i))
-    end
-    any(length(s) == 1 for s in values(counts)) || return false
-    _set_row_values!(t, "__single_x__", Bool[length(counts[keyof(i)]) == 1 for i in 1:t.n])
-    true
+    any(!ismissing, values(only_x))
 end
 
 function _ribbon_templates(x_field, x_label, y_label, median_col, band_cols;
@@ -720,13 +709,13 @@ function _ribbon_to_vl(
     facet=nothing, show_line::Bool=true, is_sublayer::Bool=false,
     estimate,
     single_x_glyph::Bool=true, facet_fields::Vector{String}=String[],
-    fixed_color=nothing, data=nothing, on_marked_rows=nothing
+    fixed_color=nothing, data=nothing, page_fills::Bool=false
 )
     # `estimate`: what the tooltip says the line and the widest band are
     # (`_estimate_tooltip`'s point and width).
     # `data`: the dataset when it is not `summary` itself (a `bands=` table's
-    # own rows, `data_to_vl`), and `on_marked_rows` is called when the single-x
-    # glyph below marks `summary`'s rows in Julia.
+    # own rows, `data_to_vl`), and `page_fills` whether the page can draw other
+    # rows than `summary` (`_page_fills`).
     summary_data = something(data, Dict{String,Any}("values" => summary))
     # A fixed `visual(; color=…)` colours every ribbon mark. A colour mapping
     # wins, as it does for plain marks (Vega-Lite encoding over mark property,
@@ -783,20 +772,23 @@ function _ribbon_to_vl(
 
     # M2 single-x overlay: any group (color × facet × detail) that collapses to one x
     # renders nothing as area/line, so overlay a pointinterval glyph scoped to just
-    # those rows via a `__single_x__` filter. Multi-x groups keep their ribbon; only
+    # those groups (`_single_x_transform`). Multi-x groups keep their ribbon; only
     # single-x groups become visible. Opt out with `single_x_glyph=false`. Subsumes the
     # old whole-plot fallback: an all-single-x plot is every group being single-x. The
     # glyph layers are intentionally NOT `_lr_layer`-tagged, so the interactive legend
-    # rebuild (js_runtime `_aov.lineribbon`) preserves them untouched. (`1liuv2o`.)
+    # rebuild (js_runtime `_aov.lineribbon`) preserves them. (`1liuv2o`.)
+    #
+    # A table a page fills gets the overlay whatever its rows are now. With no
+    # single-x group among them it draws nothing yet (`_STANDBY`).
     if single_x_glyph
-        group_fields = String[]
-        !isnothing(color.field) && push!(group_fields, color.field)
-        append!(group_fields, facet_fields)
-        append!(group_fields, detail_fields)
-        if _mark_single_x_groups!(summary, x_field, group_fields)
-            isnothing(on_marked_rows) || on_marked_rows()
-            append!(layers, _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols;
-                x_type, color, filter_expr="datum.__single_x__", fixed_mark))
+        group_fields = String[facet_fields; detail_fields]
+        isnothing(color.field) || pushfirst!(group_fields, color.field)
+        now = _has_single_x_group(summary, x_field, group_fields)
+        if now || page_fills
+            glyph = _ribbon_glyph_layers(x_field, x_label, y_label, median_col, band_cols, group_fields;
+                x_type, color, fixed_mark)
+            now || foreach(l -> l[_STANDBY] = true, glyph)
+            append!(layers, glyph)
         end
     end
 
@@ -928,15 +920,10 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
 
     # The dataset is the table's own rows, written as a plain layer's
     # (`data_to_vl`): a page fills it by name, reads it from an address or binds
-    # it to the browser's columns. The single-x glyph marks these rows in Julia
-    # (`__single_x__`), which rows a page sends lack, so a named or addressed
-    # table is refused then; a bound one is refused at render (`_bound_dataset`).
+    # it to the browser's columns.
     rows = data_to_vl(table)
     values = get(rows, "values", nothing)
     summary = values isa AbstractVector{<:AbstractDict{String}} ? values : table_to_rows(table)
-    marked() = _refuse_by_url(table, "$(_tidybayes_name(a)) marks its rows in Julia (`__single_x__`) when a " *
-        "group sits at a single x, for that group's point-and-interval glyph (`single_x_glyph=false` leaves " *
-        "them as given)")
 
     _ribbon_to_vl(summary, x_field, x_label, y_label, median_col, band_cols;
         x_type=_ribbon_x_type(Tables.getcolumn(table, Symbol(x_field))),
@@ -945,7 +932,7 @@ function analysis_to_vl(a::PrecomputedRibbonAnalysis, layer::Layer; is_sublayer=
         estimate=_bands_estimate(median_col, first(band_cols), a.probs, a.point),
         single_x_glyph=a.single_x_glyph, facet_fields,
         fixed_color=_analysis_fixed_color(layer, _ribbon_name(a)),
-        data=rows, on_marked_rows=marked)
+        data=rows, page_fills=_page_fills(table, summary))
 end
 
 function analysis_to_vl(a::DotIntervalAnalysis, layer::Layer; is_sublayer=false)

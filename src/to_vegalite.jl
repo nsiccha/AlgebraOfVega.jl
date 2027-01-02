@@ -1240,7 +1240,7 @@ function _apply_legend_swatches!(spec::Dict)
         coloured = [i for i in scopes[s] if !_unit_is_composite(i.unit) && !isnothing(_legend_color_field(i))]
         if isempty(coloured)
             free = [i for i in scopes[s] if _recolourable(i.unit)]
-            look = _legend_swatch(free)
+            look = _legend_swatch(filter(i -> !_standby(i.unit), free))
             isnothing(look) || foreach(i -> i.unit["_aovSwatch"] = deepcopy(look), free)
             continue
         end
@@ -1248,7 +1248,7 @@ function _apply_legend_swatches!(spec::Dict)
             foreach(i -> _set_legend!(i, "color", nothing), coloured)
             continue
         end
-        look = _legend_swatch(coloured)
+        look = _legend_swatch(filter(i -> !_standby(i.unit), coloured))
         isnothing(look) && continue
         for i in coloured
             color = Dict{String,Any}(i.encoding["color"])
@@ -1409,7 +1409,7 @@ _collect_labelled!(out, node, label, above, faceted) = nothing
 function _collect_labelled!(out, node::Dict, label, above, faceted)
     own = get(node, "_aov_label", nothing)
     own isa AbstractString && (label = own)
-    haskey(node, "mark") && !isnothing(label) && push!(out, (node, label, copy(above), faceted))
+    haskey(node, "mark") && !isnothing(label) && !_standby(node) && push!(out, (node, label, copy(above), faceted))
     sub = get(node, "layer", nothing)
     sub isa AbstractVector && foreach(s -> _collect_labelled!(out, s, label, vcat(above, [node]), faceted), sub)
     for key in ("hconcat", "vconcat", "concat")

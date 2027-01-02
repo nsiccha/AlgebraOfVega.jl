@@ -15,6 +15,19 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.239
+
+- **A ribbon that a page fills draws a line with one x value.** A group with a
+  single x has no line or band, so `lineribbon` and `ribbon` draw it as a point
+  with its intervals (`single_x_glyph`). Julia chose those groups and marked
+  their rows, so a `bands=` table with such a group was refused when it had a
+  name, came from `by_url` or held bound columns, and a table filled later drew
+  nothing for the group. The browser now chooses them from the rows it draws.
+  The glyph follows every `AoV.updateData`, and the Intervals drawing shows each
+  group once. The rows no longer carry a `__single_x__` column, in the figure,
+  "Show data" or ⬇ CSV. An unnamed table drawn with rows, none of them such a
+  group, is lowered as before, without the glyph's layers.
+
 ## 0.2.238
 
 - **A very narrow interval no longer gets a long row of digits.** A ratio that is 1

@@ -162,9 +162,6 @@ end
     end
     for (what, f) in (
             "a ribbon summary of raw draws" => () -> to_node(data(rows) * mapping(:x, :y) * lineribbon(); id = "u-r"),
-            # Each (g, k) group at a single x: the glyph marks the rows.
-            "a bands= ribbon whose glyph marks the rows" => () -> to_node(
-                data(rows) * mapping(:x, :y; color = :g) * lineribbon(bands = [:y => :y], detail = [:k]); id = "u-r"),
             "a function in a mapping" => () -> to_node(
                 data(rows) * mapping(:x => (v -> 2v), :y) * visual(Lines); id = "u-r"),
             "a list of columns" => () -> to_node(
@@ -179,9 +176,9 @@ end
         @test occursin("update_spec", message)
         isempty(message) && @info "not refused: $what"
     end
-    # Without the glyph that ribbon draws its columns as given.
+    # A `bands=` ribbon draws its columns as given, also where a (g, k) group has one x.
     @test !isnothing(bound_marker(bound_html(to_node(data(rows) * mapping(:x, :y; color = :g) *
-        lineribbon(bands = [:y => :y], detail = [:k], single_x_glyph = false); id = "u-noglyph"))))
+        lineribbon(bands = [:y => :y], detail = [:k]); id = "u-glyph"))))
     # With the scales given apart (`vdraw(spec, scales)`), as with them in the spec.
     @test bound_marker(bound_html(vdraw(data(rows) * mapping(:x, :y; color = :g) * visual(Lines),
         scales(Color = (; palette = ["#1b9e77", "#d95f02"])); id = "u-scales"))).marker["dataset"] == "source_0"

@@ -220,7 +220,7 @@
         id = 'rk-empty';
         view = await ready(id);
         check(Object.keys(drawn(view)).length === 0, 'empty: nothing drawn');
-        check(AoV._cur[id].spec.layer.every(l => l._lr_proto), 'empty: template layers');
+        check(AoV._cur[id].spec.layer.every(l => l._lr_proto || l._aovStandby), 'empty: template layers');
         const emptyParams = params(AoV._cur[id].spec);
         send('empty_A');
         view = await ready(id, view);

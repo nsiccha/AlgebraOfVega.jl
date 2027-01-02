@@ -106,9 +106,6 @@ end
             "gradient_interval()" => data(by_url(draws, url)) * mapping(:value, y=:g) * gradient_interval(),
             "dotinterval()" => data(by_url(draws, url)) * mapping(:value, y=:g) * dotinterval(),
             "lineribbon()" => data(by_url(draws, url)) * mapping(:x, :value; group=:draw) * lineribbon(),
-            # Groups a and b each at a single x: the glyph marks the rows.
-            "ribbon(bands=…) marks its rows" => data(by_url(bands, url)) * mapping(:x, :m; color=:g) *
-                ribbon(bands=[:lo => :hi]),
             "A faceted density()" => data(by_url(draws, url)) * mapping(:value; col=:g) * density(),
             "density() with `y=`" => data(by_url(draws, url)) * mapping(:value; y=:g) * density()]
         msg = refused(spec)
@@ -116,10 +113,10 @@ end
         @test !isnothing(msg) && occursin("\"$url\"", msg) && occursin("without `by_url`", msg)
     end
     # A `bands=` summary draws the table's own rows, so they are read from the
-    # address (snag `aov-pointinterva-686fb49a`).
+    # address (snag `aov-pointinterva-686fb49a`), also where a group has one x.
     for spec in (data(by_url(bands, url)) * mapping(:m, y=:g) * pointinterval(bands=[:lo => :hi]),
                  data(by_url(bands, url)) * mapping(:x, :m) * ribbon(bands=[:lo => :hi]),
-                 data(by_url(bands, url)) * mapping(:x, :m; color=:g) * ribbon(bands=[:lo => :hi], single_x_glyph=false))
+                 data(by_url(bands, url)) * mapping(:x, :m; color=:g) * ribbon(bands=[:lo => :hi]))
         d = to_vegalite(spec)["data"]
         @test d == Dict("url" => url, "format" => Dict("type" => "json"))
     end

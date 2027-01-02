@@ -47,12 +47,14 @@ function _tag_interval!(x)
 end
 
 # The number of interval units and of other drawn units in a lowered spec. A
-# helper unit that never draws (a sparse facet's bounds sublayer, opacity 0)
-# is neither. `fixed` counts the units a `config(intervals=false)` keeps out of
-# the switch, which are among the other drawn ones.
+# helper unit that never draws (a sparse facet's bounds sublayer, opacity 0) or
+# does not draw yet (`_standby`) is neither. `fixed` counts the units a
+# `config(intervals=false)` keeps out of the switch, which are among the other
+# drawn ones.
 function _interval_unit_counts(spec)
     n = Ref(0); others = Ref(0); fixed = Ref(0)
     _foreach_mark_unit(spec) do unit
+        _standby(unit) && return
         tag = get(unit, _AOV_INTERVAL, nothing)
         if tag === true
             n[] += 1

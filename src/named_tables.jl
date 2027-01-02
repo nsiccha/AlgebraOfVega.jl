@@ -74,6 +74,13 @@ function _refuse_named(table, why::AbstractString)
         "`update_spec(id, spec)`, or leave the table unnamed (`data(table)`)."))
 end
 
+# Whether the page can draw other rows than `rows`, the table's rows at
+# lowering: it sends them by the table's name, reads them from its address,
+# computes them (`bound`), or fills a figure drawn without any. The file `vsave`
+# writes keeps its rows.
+_page_fills(table, rows) = !_rows_inline() && (isempty(rows) || !isnothing(_table_name(table)) ||
+    _is_by_url(table) || !isnothing(_bound_binding(table)))
+
 # Every inline `data` object of a lowered spec (`{"values": [...]}`, with its
 # `name` if it has one), the other drawing of a ribbon view (`_aov`) included:
 # it reads the same datasets.

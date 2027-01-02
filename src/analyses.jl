@@ -234,7 +234,9 @@ or `:mean`) state what the columns hold, as for `pointinterval(bands=…)`; a
 lineribbon of raw draws always draws the median and takes no `point`. `detail` preserves grouping columns. A color mapping identifies
 separate series; fixed `visual(; color=...)` colors a series without grouping.
 
-At a single x position, `single_x_glyph=true` uses an interval glyph.
+A group with a single x position has no line or band to draw.
+`single_x_glyph=true` draws it as an interval glyph, also when a page sends
+such rows to a `bands` table it fills (`AoV.updateData`).
 Over at most 12 numeric x values (a dose ladder), coloured or not, the figure
 can also be drawn as point-intervals, and the `intervals` option picks the
 drawing it starts in. Use `ribbon_view` to inspect that choice before rendering.
@@ -642,8 +644,7 @@ end
 # `compute_ribbon_summary`, `compute_density_summary`, the quantile dots and the
 # `linear()`/`smooth()` bands) are `_Row`s written in a reader's column order:
 # the keys as mapped (position, colour, facets, details), then the estimate,
-# then each interval's lower and upper bound. A helper a caller adds later, such
-# as `__single_x__`, comes after them. ⬇ CSV and "Show data" list a dataset's
+# then each interval's lower and upper bound. ⬇ CSV and "Show data" list a dataset's
 # columns in its rows' order (`AoV._rowColumns`), and a `Dict` row's order is
 # its hash order, which changes with the set of columns and between Julia
 # versions (§R8 of the primer).
