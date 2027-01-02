@@ -100,7 +100,7 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
         meta = meta isa Dict ? meta : Dict{String,Any}()
         push!(readouts, get(meta, "readout", nothing))
         haskey(meta, "link") && push!(links, meta["link"])
-        for key in ("legendInteraction", "legendZoom", "theme", "inkPalette", "maxWidth")
+        for key in ("legendInteraction", "legendZoom", "theme", "inkPalette", "maxWidth", "maxSigdigits")
             haskey(meta, key) && !haskey(aov, key) && (aov[key] = meta[key])
         end
         summary = get(kid, "_aovSummary", nothing)
@@ -161,6 +161,10 @@ function to_vegalite(s::VConcat; interactive::Bool=true, auto_remap::Union{Nothi
     end
     isempty(caps) || (aov["tickCap"] = caps)
     top["_aov"] = aov
+    # The panels' tooltips write an interval as the stack's one readout does: by
+    # the digit limit, and by a locale other than English, that the stack took from
+    # its panels.
+    _apply_estimate_units!(top)
     # An authored width (`config(width=…)` on a panel) sizes every panel, the widest.
     isempty(widths) || foreach(p -> p["width"] = maximum(widths), top["vconcat"])
     # The "Show intervals" switch, when a panel draws interval marks beside

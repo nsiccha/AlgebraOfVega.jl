@@ -66,7 +66,7 @@ using TestItemRunner
     # A consumer's own table takes the figure's headings from the same summary.
     t = only(plot_summary_table(effect))
     own = html(render_table(t.table; t.caption, t.columns))
-    @test occursin("Effekt auf die Miete (log)", own) && occursin("−0,079 (−0,120 – −0,038)", own) && !occursin(">q50<", own)
+    @test occursin("Effekt auf die Miete (log)", own) && occursin("−0,079 (−0,120 bis −0,038)", own) && !occursin(">q50<", own)
     # The form of the list is checked without a plot as well.
     @test_throws ArgumentError with_plot_caption(nothing, "None"; plot_id="tl-nothing", table_columns=[1])
     @test with_plot_caption(nothing, "None"; plot_id="tl-nothing", table_columns=ok) !== nothing

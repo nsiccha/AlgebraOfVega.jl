@@ -41,13 +41,15 @@ end
 # what an estimate's tooltip row holds, `median (95% interval)`, German
 # `Median (95%-Intervall)`, after the value's label; their names and placeholders
 # are `PlotTexts`', whose texts word a summary's caption and are the page's, not the
-# figure's. The others name a predictive histogram's tooltip rows, legend entries
-# and axes. `locale_config` carries them as `config.locale.words`.
+# figure's. `to` stands between an interval's bounds where one is negative, `−3 (−10
+# to 2)`, as in HTMXObjects' `table_texts(lang).interval_signed` (decision
+# `0gdrk47`; test/compact_numbers.jl pins it). The others name a predictive
+# histogram's tooltip rows, legend entries and axes. `locale_config` carries them as `config.locale.words`.
 const _LOCALE_WORDS = Dict(
-    :en => Dict{String,Any}("median" => "median", "mean" => "mean", "interval" => "{point} ({width} interval)",
+    :en => Dict{String,Any}("median" => "median", "mean" => "mean", "interval" => "{point} ({width} interval)", "to" => "to",
         "bin" => "Bin", "observed" => "Observed", "predictive_median" => "Predictive median", "band" => "{width} interval",
         "value" => "Value", "count" => "Count"),
-    :de => Dict{String,Any}("median" => "Median", "mean" => "Mittelwert", "interval" => "{point} ({width}-Intervall)",
+    :de => Dict{String,Any}("median" => "Median", "mean" => "Mittelwert", "interval" => "{point} ({width}-Intervall)", "to" => "bis",
         "bin" => "Klasse", "observed" => "Beobachtet", "predictive_median" => "Prädiktiver Median", "band" => "{width}-Intervall",
         "value" => "Wert", "count" => "Anzahl"))
 const _LOCALE_WORD_PLACEHOLDERS = Dict("interval" => (:point, :width), "band" => (:width,))
@@ -156,7 +158,8 @@ interval is written in, in the interval tooltip row and the readout, from
 `format_interval` writes them. The same row's title is worded by
 `config.locale.words`, whose `median`, `mean` and `interval` a plot may replace:
 `Level (cm): Mittelwert (95%-Intervall)` with `:de`,
-`Level (cm): mean (95% interval)` otherwise. `bin`, `observed`,
+`Level (cm): mean (95% interval)` otherwise. Its `to` stands between the bounds of an
+interval that reaches below 0: `−3 (−10 to 2)`, `−3 (−10 bis 2)` with `:de`. `bin`, `observed`,
 `predictive_median` and `band` name the tooltip rows and legend entries of
 [`ppc_histogram`](@ref), and `value` and `count` its axes: "Klasse",
 "Beobachtet", "Prädiktiver Median", "95%-Intervall", "Wert" and "Anzahl" with

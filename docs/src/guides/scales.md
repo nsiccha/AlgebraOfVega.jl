@@ -83,8 +83,8 @@ requires AlgebraOfVega 0.2.204 or later.
 The tooltip, the readout and "Show summary" write an estimate and its interval as
 one text. The interval's width sets where all three numbers are rounded:
 `420.0 (417.1–422.6)`. Where that would write a positive number of a positive
-interval as 0, each number in that row is rounded by its own size, to one
-significant digit if the upper bound is at least ten times the lower one:
+interval as 0, each number is rounded by its own size, to one significant digit
+if the upper bound is at least ten times the lower one:
 
 ```@example scales
 exposure = (drug=["A", "B", "C"], median=[1720, 0.2, 420.03],
@@ -95,7 +95,7 @@ only(plot_summary_table(intervals)).table.median
 ```
 
 From 10,000 on the numbers take a unit. A number locale without unit words writes
-them in full, here in English:
+them in full:
 
 ```@example scales
 full_numbers = config(config=(; locale=(; number=(;
@@ -103,11 +103,27 @@ full_numbers = config(config=(; locale=(; number=(;
 only(plot_summary_table(intervals * full_numbers)).table.median
 ```
 
-Intervals with a zero or negative bound, and a predictive histogram's counts,
-always follow the width, so a small estimate can still read 0 there.
+An interval narrower than 1/100,000 of its largest number has at most four
+significant digits. A word in the figure's language sets off a negative bound:
+
+```@example scales
+checks = (check=["Ratio", "Change"], median=[1, -3.2], lower=[1, -9.9], upper=[1.0000001, 2.1])
+tolerance = data(checks) * mapping(:median => "Value"; y=:check => "Check") *
+    pointinterval(bands=[:lower => :upper], probs=[0.95])
+only(plot_summary_table(tolerance)).table.median
+```
+
+`config(max_sigdigits=N)` sets this limit (1 to 15) for every interval:
+
+```@example scales
+[only(plot_summary_table(tolerance * config(max_sigdigits=n))).table.median for n in (2, 9)]
+```
+
+Intervals with a zero or negative bound, and a histogram's counts, are never
+rounded by size, so small estimates can read 0 there.
 `summary_sigfigs` on `with_plot_caption` sets fixed significant digits for the
-summary alone. Data and downloads keep the exact values. This rounding requires
-AlgebraOfVega 0.2.237 or later.
+summary alone. Data and downloads stay exact. This requires AlgebraOfVega
+0.2.238 or later.
 
 ## Axis titles
 

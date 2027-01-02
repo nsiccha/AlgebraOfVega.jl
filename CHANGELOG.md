@@ -15,6 +15,24 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.238
+
+- **A very narrow interval no longer gets a long row of digits.** A ratio that is 1
+  up to a solver's tolerance read `1.00000000 (1.00000000–1.00000010)`. An interval
+  narrower than 1/100,000 of its largest number now has at most four significant
+  digits, `1.000 (1.000–1.000)`. The tooltip, the readout, "Show summary" and
+  `plot_summary_table` agree. Every wider interval keeps its digits.
+- **`config(max_sigdigits=N)`** (1 to 15) sets the most significant digits of all
+  intervals of a figure in those four places, as `max_sigdigits` does for
+  `HTMXObjects.format_interval`. A number above four shows more of a very narrow
+  interval. In a `vconcat` stack, one panel's number holds for all panels. Counts,
+  estimates without an interval, `summary_sigfigs` and `sigfigs` are not affected.
+- **A word stands before a negative bound instead of a dash:** `−3 (−10 to 2)` in
+  place of `−3 (−10 – 2)`, and `−3 (−10 bis 2)` with `locale_config(:de)`, as in
+  HTMXObjects' tables. A locale of your own can name the word in
+  `config.locale.words.to`. Code or a test that compares these texts has to expect
+  the word.
+
 ## 0.2.237
 
 - **A positive estimate or bound no longer reads 0 beside its interval.** The

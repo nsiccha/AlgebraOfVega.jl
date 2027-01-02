@@ -16,6 +16,8 @@
         @test words["trillion"] == t.compact_trillion
         @test words["from"] == t.compact_from
         @test sort(collect(keys(words))) == ["billion", "from", "million", "thousand", "trillion"]
+        # The word between bounds of which one is negative.
+        @test t.interval_signed == "{estimate} ({lower} $(AlgebraOfVega._LOCALE_WORDS[lang]["to"]) {upper})"
     end
     # The runtime's English words, used without a locale (`_compactWords`).
     js = read(joinpath(pkgdir(AlgebraOfVega), "vendor", "aov-runtime.js"), String)
@@ -27,11 +29,12 @@ end
 
 # The tooltip row (a Vega expression) and the readout (`_readoutText`) against
 # `format_interval` over magnitudes from 10⁻³ to 10¹³, in English and German.
-# Outside this grid the two differ on purpose or by an older choice: a negative
-# bound (AoV writes `−5 (−8 – −2)`, HTMXObjects `-5 (-8 to -2)` in English and
-# `−5 (−8 bis −2)` in German), an infinite bound and a number below 10⁻⁴ or from
-# 10¹⁵ up (AoV in full, HTMXObjects `∞` and powers of ten), and decimal halves in
-# an interval whose width sets the digits (AoV rounds the binary value there).
+# Outside this grid the two differ on purpose or by an older choice: the minus of
+# English numbers (AoV writes `−5 (−8 to −2)`, HTMXObjects `-5 (-8 to -2)`), the
+# range word of a negative bound that reads 0 (`3 (0 to 40)`, HTMXObjects `3 (0–40)`),
+# an infinite bound and a number below 10⁻⁴ or from 10¹⁵ up (AoV in full,
+# HTMXObjects `∞` and powers of ten), and decimal halves in an interval whose width
+# sets the digits (AoV rounds the binary value there).
 #
 # Where no width sets the digits, both keep three significant digits and every
 # whole unit (HTMXObjects from 0.1.297 on, todo `02287ax`): an estimate whose
@@ -46,6 +49,10 @@ end
 # 0 is written as `format_interval(…; log = true)` writes it (snag
 # `interval-cell-lo-76c209cc`), decimal halves and powers of ten included. A
 # number locale without unit words writes it in full, as `compact = false` does.
+#
+# An interval narrower than 1/100,000 of its largest number is written as with
+# `max_sigdigits = 4`, and every interval of a figure with `config(max_sigdigits=N)`
+# as with that (snag `writing-an-inter-15b276a5`, decision `0gdrk47`).
 @testitem "hover estimates are written as format_interval writes them" setup=[AoVChrome] tags=[:tooltips, :browser, :locale] begin
     using AlgebraOfVega, JSON, HTMXObjects
     import AlgebraOfGraphics
@@ -98,25 +105,32 @@ end
         append!(rows, [(site="w_$i", q50=a, q025=b, q975=c) for (i, (a, b, c)) in enumerate(wide)])
         # Decimal halves round up at every size (HTMXObjects from 0.1.365 on).
         append!(rows, [(site="h_$k", q50=decimal(3.5, k), q025=decimal(0.15, k), q975=decimal(85, k)) for k in -9:10])
+        # Widths a millionth of the numbers, with a carry to a further digit and the
+        # next unit, and intervals with a negative bound.
+        append!(rows, [(site="n$(k)_$i", q50=a * 10.0^k, q025=b * 10.0^k, q975=c * 10.0^k) for k in -3:13
+            for (i, (a, b, c)) in enumerate(((1.0, 1.0, 1.000001), (2.237982, 2.237981, 2.237984), (9.9996, 9.999597, 9.999603)))])
+        append!(rows, [(site="v$(k)_$i", q50=a * 10.0^k, q025=b * 10.0^k, q975=c * 10.0^k) for k in -3:13
+            for (i, (a, b, c)) in enumerate(((-3.2, -9.7, 2.1), (-5.13, -8.27, -2.38), (-3.0, -3.000002, -3.0)))])
         grid = data((; site=getindex.(rows, :site), q50=getindex.(rows, :q50), q025=getindex.(rows, :q025),
                 q975=getindex.(rows, :q975))) *
             mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=2600)
         mktempdir(prefix="kb-compact-numbers-") do dir
             # English numbers with no unit words: every number in full.
             full = config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:en]["number"])))
-            page = [vdraw(grid; id="cn-en"), vdraw(grid * locale_config(:de); id="cn-de"), vdraw(grid * full; id="cn-full")]
+            page = [vdraw(grid; id="cn-en"), vdraw(grid * locale_config(:de); id="cn-de"), vdraw(grid * full; id="cn-full"),
+                vdraw(grid * locale_config(:de) * config(max_sigdigits=4); id="cn-four"), vdraw(grid * config(max_sigdigits=3); id="cn-three")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = """
             (async function () {
                 const out = {};
-                for (const id of ['cn-en', 'cn-de', 'cn-full']) {
+                for (const id of ['cn-en', 'cn-de', 'cn-full', 'cn-four', 'cn-three']) {
                     for (let i = 0; i < 500 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await new Promise(r => setTimeout(r, 10));
-                    const view = AoV.views[id], words = AoV._compactWords(AoV._cur[id].spec), got = {};
+                    const view = AoV.views[id], words = AoV._compactWords(AoV._cur[id].spec), form = AoV._intervalForm(AoV._cur[id].spec), got = {};
                     (function walk(it) {
                         const d = it.datum;
                         if (d && d.__aov_estimate !== undefined && d.site !== undefined)
                             got[d.site] = [d.__aov_estimate, AoV._readoutText(view, d.q025 === null || d.q025 === undefined || isNaN(d.q025) ?
-                                {median: d.q50, lo: null, hi: null, banded: true} : {median: d.q50, lo: d.q025, hi: d.q975}, words)];
+                                {median: d.q50, lo: null, hi: null, banded: true} : {median: d.q50, lo: d.q025, hi: d.q975}, words, form)];
                         (it.items || []).forEach(walk);
                     })(view.scenegraph().root);
                     out[id] = got;
@@ -135,13 +149,18 @@ end
             @test !isnothing(result)
             if !isnothing(result)
                 r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
-                for (id, lang, compact) in (("cn-en", :en, true), ("cn-de", :de, true), ("cn-full", :en, false))
+                for (id, lang, compact, limit) in (("cn-en", :en, true, nothing), ("cn-de", :de, true, nothing), ("cn-full", :en, false, nothing),
+                        ("cn-four", :de, true, 4), ("cn-three", :en, true, 3))
                     @test length(r[id]) == length(rows)
                     by_size(row) = startswith(row.site, r"[wh]_")
+                    # Four digits for a negligible width; none for a lone estimate.
+                    narrow(row) = startswith(row.site, "n") || startswith(row.site, "v") && endswith(row.site, "_3")
+                    most(row) = isnan(row.q025) ? nothing : isnothing(limit) && narrow(row) ? 4 : limit
                     misses = [(row.site, get(r[id], row.site, nothing), want) for row in rows
                         if compact || by_size(row)
-                        for want in (format_interval(row.q50, row.q025, row.q975;
-                            texts=table_texts(lang), compact, log=by_size(row)),)
+                        for want in (replace(format_interval(row.q50, row.q025, row.q975;
+                            texts=table_texts(lang), compact, log=by_size(row),
+                            max_sigdigits=most(row)), "-" => "−"),)
                         if get(r[id], row.site, nothing) != [want, want]]
                     isempty(misses) || @info "hover texts unlike format_interval" id misses
                     @test isempty(misses)

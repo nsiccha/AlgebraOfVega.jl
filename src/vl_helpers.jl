@@ -286,6 +286,11 @@ keys stop at, `focus` is the x it opens at when the keyboard reaches the plot, a
 legend selection also zoom each panel's axes to the selected entries' marks.
 `intervals=false` leaves out the "Show intervals" switch of a figure whose
 intervals are part of its message; they stay drawn ([`intervals_switch`](@ref)).
+`max_sigdigits=4` limits an estimate and its interval to that many significant
+digits (1 to 15) in the tooltip, the readout and the summary, as it does for
+HTMXObjects' `format_interval`. Without it, only an interval narrower than 1/100,000
+of its largest number is limited, to four digits, `1.000 (1.000–1.000)`; a higher
+number shows more of such a width. An estimate without an interval is not limited.
 `data_export=false` keeps a layer's rows out of a captioned figure's ⬇ CSV and
 "Show data" (context such as a reference line): `data(ref) * mapping(:y) *
 visual(HLines) * config(data_export=false) + spec`.
@@ -308,6 +313,7 @@ function config(; kwargs...)
     haskey(props, :readout) && (props[:readout] = _readout_option(props[:readout]))
     haskey(props, :intervals) && (props[:intervals] = _intervals_option(props[:intervals]))
     haskey(props, :legend_zoom) && (props[:legend_zoom] = _legend_zoom_option(props[:legend_zoom]))
+    haskey(props, :max_sigdigits) && (props[:max_sigdigits] = _max_sigdigits_option(props[:max_sigdigits]))
     haskey(props, :data_export) && (props[:data_export] = _data_export_option(props[:data_export]))
     Config(props)
 end
@@ -317,6 +323,16 @@ function _check_config_keys(nt, context, allowed)
     isempty(unknown) || throw(ArgumentError(
         "$context: unknown option$(length(unknown) > 1 ? "s" : "") $(join(repr.(unknown), ", ")); the options are $(join(allowed, ", "))."))
 end
+
+# `config(max_sigdigits=N)`: the most significant digits of an interval's numbers in
+# every text AoV writes of them. LOCKSTEP: `_estimate_limit_expr`
+# (src/analysis_to_vl.jl), `_digit_limit` (src/number_text.jl) and `_digitLimit` in
+# vendor/aov-runtime.js.
+_max_sigdigits_option(n::Integer) = !(n isa Bool) && 1 <= n <= 15 ? Int(n) : _refuse_max_sigdigits(n)
+_max_sigdigits_option(x) = _refuse_max_sigdigits(x)
+_refuse_max_sigdigits(x) = throw(ArgumentError(
+    "config(max_sigdigits=…) is the most significant digits of an estimate and its interval, a whole number from 1 to 15; got $(repr(x))."))
+_spec_max_sigdigits(spec) = _spec_get(_spec_get(spec, "_aov"), "maxSigdigits")
 
 # `config(data_export=false)` keeps a layer's rows out of its figure's ⬇ CSV and
 # "Show data": context such as a reference line, which the automatic rule would
