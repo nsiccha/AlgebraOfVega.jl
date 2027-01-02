@@ -69,11 +69,12 @@ end
             for k in -3:13 for (i, (a, b, c)) in enumerate(shapes)]
         # Estimates whose bounds are missing, from 10,000 on (decision
         # `0n8bisj`): two significant digits in the unit, carries into the next
-        # digit (9,996,000 is 10M) and the next unit (999,700 is 1.0M). Each is the
-        # decimal itself: 9.995 * 10.0^5 is 999499.9999999999, which HTMXObjects
-        # rounds as 999,500 from 0.1.365 on and AoV as it stands.
+        # digit (9,996,000 is 10M) and the next unit (999,700 is 1.0M). Written as
+        # decimals: 9.995 * 10.0^5 is 999499.9999999999, and HTMXObjects (from
+        # 0.1.365 on) drops digits past the 15th as rounding error, AoV does not.
+        decimal(m, k) = parse(Float64, "$(m)e$k")
         mants = (1.437, 2.243517, 9.996, 9.9997, 9.4, 1.0, 5.55, 2.63456, 7.64, 9.995)
-        append!(rows, [(site="l$(k)_$i", q50=parse(Float64, "$(m)e$k"), q025=NaN, q975=NaN)
+        append!(rows, [(site="l$(k)_$i", q50=decimal(m, k), q025=NaN, q975=NaN)
             for k in 4:13 for (i, m) in enumerate(mants)])
         append!(rows, [(site="l_$i", q50=x, q025=NaN, q975=NaN)
             for (i, x) in enumerate((9996.0, 9999.7, 999_700.0, 999_400.0, 99_960.0, 9_996_000.0))])
@@ -102,12 +103,8 @@ end
             (3.1e-12, 3.0e-12, 3.8e-12), (3.0e-161, 2.0e-161, 8.0e-161)]
         append!(wide, [(0.36 * 10.0^k, a * 10.0^k, b * 10.0^k) for k in -9:10 for (a, b) in ((0.016, 8.6), (0.0042, 37.0))])
         append!(rows, [(site="w_$i", q50=a, q025=b, q975=c) for (i, (a, b, c)) in enumerate(wide)])
-        # Decimal halves round up at every size. HTMXObjects 0.1.363 rounds a few
-        # down (3.5e-5 to 3·10⁻⁵: its scaling falls just below the half), so each
-        # is compared with the text of the numbers rounded up.
-        decimals(ms, k) = Tuple(parse(Float64, "$(m)e$k") for m in ms)
-        halves = Dict("h_$k" => decimals((4, 0.2, 90), k) for k in -9:10)
-        append!(rows, [(; site="h_$k", zip((:q50, :q025, :q975), decimals((3.5, 0.15, 85), k))...) for k in -9:10])
+        # Decimal halves round up at every size (HTMXObjects from 0.1.365 on).
+        append!(rows, [(site="h_$k", q50=decimal(3.5, k), q025=decimal(0.15, k), q975=decimal(85, k)) for k in -9:10])
         # Widths a millionth of the numbers, with a carry to a further digit and the
         # next unit, and intervals with a negative bound.
         append!(rows, [(site="n$(k)_$i", q50=a * 10.0^k, q025=b * 10.0^k, q975=c * 10.0^k) for k in -3:13
@@ -155,13 +152,13 @@ end
                 for (id, lang, compact, limit) in (("cn-en", :en, true, nothing), ("cn-de", :de, true, nothing), ("cn-full", :en, false, nothing),
                         ("cn-four", :de, true, 4), ("cn-three", :en, true, 3))
                     @test length(r[id]) == length(rows)
-                    by_size(row) = startswith(row.site, "w_") || haskey(halves, row.site)
+                    by_size(row) = startswith(row.site, r"[wh]_")
                     # Four digits for a negligible width; none for a lone estimate.
                     narrow(row) = startswith(row.site, "n") || startswith(row.site, "v") && endswith(row.site, "_3")
                     most(row) = isnan(row.q025) ? nothing : isnothing(limit) && narrow(row) ? 4 : limit
                     misses = [(row.site, get(r[id], row.site, nothing), want) for row in rows
                         if compact || by_size(row)
-                        for want in (replace(format_interval(get(halves, row.site, (row.q50, row.q025, row.q975))...;
+                        for want in (replace(format_interval(row.q50, row.q025, row.q975;
                             texts=table_texts(lang), compact, log=by_size(row),
                             max_sigdigits=most(row)), "-" => "−"),)
                         if get(r[id], row.site, nothing) != [want, want]]
