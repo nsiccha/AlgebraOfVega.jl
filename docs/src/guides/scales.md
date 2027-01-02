@@ -80,13 +80,11 @@ requires AlgebraOfVega 0.2.204 or later.
 
 ## Estimates with their intervals
 
-An interval or ribbon shows its estimate and bounds as one text, in the tooltip,
-in the readout and under "Show summary". The width of the interval sets where all
-three numbers are rounded: `420.0 (417.1–422.6)`. A positive interval can span so
-many magnitudes that this would write its lower bound or its estimate as 0. Each
-of its numbers is then rounded by its own size, to one significant digit where
-the upper bound is at least ten times the lower one. Every row is rounded on its
-own, so one figure can hold both kinds:
+The tooltip, the readout and "Show summary" write an estimate and its interval as
+one text. The interval's width sets where all three numbers are rounded:
+`420.0 (417.1–422.6)`. Where that would write a positive number of a positive
+interval as 0, each number in that row is rounded by its own size, to one
+significant digit if the upper bound is at least ten times the lower one:
 
 ```@example scales
 exposure = (drug=["A", "B", "C"], median=[1720, 0.2, 420.03],
@@ -96,8 +94,8 @@ intervals = data(exposure) * mapping(:median => "Concentration (mg/L)"; y=:drug 
 only(plot_summary_table(intervals)).table.median
 ```
 
-From 10,000 on the numbers take a unit, here thousands. To write them in full,
-give the figure a number locale without unit words. This is the English one:
+From 10,000 on the numbers take a unit. A number locale without unit words writes
+them in full, here in English:
 
 ```@example scales
 full_numbers = config(config=(; locale=(; number=(;
@@ -105,11 +103,11 @@ full_numbers = config(config=(; locale=(; number=(;
 only(plot_summary_table(intervals * full_numbers)).table.median
 ```
 
-An interval with a zero or negative bound, and the counts of a predictive
-histogram, always follow the width, so a small estimate can still read 0 there.
-`summary_sigfigs` on `with_plot_caption` sets a fixed number of significant digits
-for the summary alone. The data and the downloads keep the exact values. Keeping
-small positive numbers above 0 requires AlgebraOfVega 0.2.237 or later.
+Intervals with a zero or negative bound, and a predictive histogram's counts,
+always follow the width, so a small estimate can still read 0 there.
+`summary_sigfigs` on `with_plot_caption` sets fixed significant digits for the
+summary alone. Data and downloads keep the exact values. This rounding requires
+AlgebraOfVega 0.2.237 or later.
 
 ## Axis titles
 
