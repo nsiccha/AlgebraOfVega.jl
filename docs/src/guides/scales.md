@@ -83,8 +83,8 @@ requires AlgebraOfVega 0.2.204 or later.
 The tooltip, the readout and "Show summary" write an estimate and its interval as
 one text. The interval's width sets where all three numbers are rounded:
 `420.0 (417.1–422.6)`. Where that would write a positive number of a positive
-interval as 0, each number in that row is rounded by its own size, to one
-significant digit if the upper bound is at least ten times the lower one:
+interval as 0, each number is rounded by its own size, to one significant digit
+if the upper bound is at least ten times the lower one:
 
 ```@example scales
 exposure = (drug=["A", "B", "C"], median=[1720, 0.2, 420.03],
