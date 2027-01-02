@@ -69,9 +69,11 @@ end
             for k in -3:13 for (i, (a, b, c)) in enumerate(shapes)]
         # Estimates whose bounds are missing, from 10,000 on (decision
         # `0n8bisj`): two significant digits in the unit, carries into the next
-        # digit (9,996,000 is 10M) and the next unit (999,700 is 1.0M).
+        # digit (9,996,000 is 10M) and the next unit (999,700 is 1.0M). Each is the
+        # decimal itself: 9.995 * 10.0^5 is 999499.9999999999, which HTMXObjects
+        # rounds as 999,500 from 0.1.365 on and AoV as it stands.
         mants = (1.437, 2.243517, 9.996, 9.9997, 9.4, 1.0, 5.55, 2.63456, 7.64, 9.995)
-        append!(rows, [(site="l$(k)_$i", q50=m * 10.0^k, q025=NaN, q975=NaN)
+        append!(rows, [(site="l$(k)_$i", q50=parse(Float64, "$(m)e$k"), q025=NaN, q975=NaN)
             for k in 4:13 for (i, m) in enumerate(mants)])
         append!(rows, [(site="l_$i", q50=x, q025=NaN, q975=NaN)
             for (i, x) in enumerate((9996.0, 9999.7, 999_700.0, 999_400.0, 99_960.0, 9_996_000.0))])
