@@ -203,8 +203,8 @@
         // series, under its y title; the uncoloured panel below unheaded ---
         const scen = await ready('ro-stack-scenarios');
         const expected = ['Day: 2', 'Plasma (ng/mL)', 'S1: 120 (60–240)', 'S2: 1,200 (900–1,500)',
-            'PBMC (%)', 'S1: −49.8 (−53.5 – −46.5)', 'S2: −40.0 (−44.0 – −36.0)',
-            'CSF (%)', 'S1: −50.2 (−53.3 – −45.1)', 'S2: −30 (−35 – −25)', 'Dose (mg): 100'];
+            'PBMC (%)', 'S1: −49.8 (−53.5 to −46.5)', 'S2: −40.0 (−44.0 to −36.0)',
+            'CSF (%)', 'S1: −50.2 (−53.3 to −45.1)', 'S2: −30 (−35 to −25)', 'Dose (mg): 100'];
         const lines2 = items(scen, mark('line', 'day', 2));
         check(lines2.length >= 4, 'stack: ' + lines2.length + ' line items at day 2');
         // From the top panel and from the bottom one: the same box.
@@ -255,7 +255,7 @@
         // width of 1,907, at its hundreds (before snag `interval-tooltip-12d2eef3`,
         // every digit of a width from 100 up: `241 (−1,209 – 698)`).
         got3 = await readLine('ro-overlay', 'x', 3, -3);
-        check(same(got3, ['Iteration: 3', 'Log density (nats): 200 (−1,200 – 700)']),
+        check(same(got3, ['Iteration: 3', 'Log density (nats): 200 (−1,200 to 700)']),
             'line with points over an area: ' + JSON.stringify(got3));
         got3 = await readLine('ro-scatterlines', 'hour', 11, 3);
         check(same(got3, ['Hour: 11', 'Added dose rate: 0.4096']), 'ScatterLines: ' + JSON.stringify(got3));
@@ -323,13 +323,20 @@
             [enView, enWords, {median: 65.89553, lo: 65.89553, hi: 65.89553}, '65.9 (65.9–65.9)'],
             [enView, enWords, {median: null, lo: 4490.304, hi: 4490.304}, '4,490–4,490'],
             [deView, deWords, {median: null, lo: 22430.123, hi: 22430.123}, '22,4–22,4\u00a0Tsd.'],
-            [enView, enWords, {median: -0.42, lo: -0.42, hi: -0.42}, '−0.42 (−0.42 – −0.42)'],
+            [enView, enWords, {median: -0.42, lo: -0.42, hi: -0.42}, '−0.42 (−0.42 to −0.42)'],
             [enView, enWords, {median: 2243517, lo: null, hi: null, banded: true}, '2.2M'],
             [deView, null, {median: 2237982, lo: 1961148, hi: 2547167}, '2.240.000 (1.960.000–2.550.000)'],
             [enView, enWords, {median: 2237982, lo: 1961148, hi: 2547167}, '2.24M (1.96–2.55M)'],
             [enView, enWords, {median: 999800, lo: 990000, hi: 999960}, '0.9998M (0.9900–1.0000M)'],
-            [enView, enWords, {median: -2250, lo: -2500, hi: -1500}, '−2,300 (−2,500 – −1,500)']]) {
-            const text = AoV._readoutText(view, s, words);
+            [enView, enWords, {median: -2250, lo: -2500, hi: -1500}, '−2,300 (−2,500 to −1,500)'],
+            // The locale's word between bounds of which one is negative, with and
+            // without an estimate (decision `0gdrk47`).
+            [deView, deWords, {median: -2250, lo: -2500, hi: -1500}, '−2.300 (−2.500 bis −1.500)'],
+            [deView, deWords, {median: null, lo: -5, hi: 2}, '−5,0 bis 2,0'],
+            // A width that is only a solver's tolerance, alone too.
+            [enView, enWords, {median: 1, lo: 1, hi: 1.0000001}, '1.000 (1.000–1.000)'],
+            [deView, deWords, {median: null, lo: 1, hi: 1.0000001}, '1,000–1,000']]) {
+            const text = AoV._readoutText(view, s, words, AoV._intervalForm(AoV._cur[view === deView ? 'ro-counts' : 'ro-series'].spec));
             check(text === want, 'readout text ' + JSON.stringify(s) + ': ' + JSON.stringify(text));
         }
 

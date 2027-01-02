@@ -42,7 +42,7 @@
 
         // The reporter's figure.
         same(tables('tl-effect', 'pretty'), [[['Baujahr', 'Effekt auf die Miete (log)'],
-            ['1918', '−0,048 (−0,086 – −0,008)'], ['1943', '−0,079 (−0,120 – −0,038)'], ['1997', '0,33 (0,25–0,40)']]], 'German summary');
+            ['1918', '−0,048 (−0,086 bis −0,008)'], ['1943', '−0,079 (−0,120 bis −0,038)'], ['1997', '0,33 (0,25–0,40)']]], 'German summary');
         same(tables('tl-effect', 'raw'), [[['art', 'Baujahr', 'mean', 'q025', 'Effekt auf die Miete (log)', 'q975'],
             ['baujahr', '1918', '−0,048', '−0,086', '−0,048', '−0,008'],
             ['baujahr', '1943', '−0,0795', '−0,12', '−0,0785', '−0,038'],

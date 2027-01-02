@@ -208,7 +208,7 @@ end
 # rule of HTMXObjects' `IntervalEstimate` and of the readout), in the plot's
 # number locale (`locale_config`). A Vega-Lite `calculate` writes it on each
 # layer that shows the tooltip, so it follows the rows the plot holds after
-# `update_data`. A bound below zero is set off by a spaced dash, `−0.2 (−0.9 – 0.4)`.
+# `update_data`. A bound below zero is set off by a word, `−0.2 (−0.9 to 0.4)`.
 # That digit's place is 10^e, e the width's decade less one, at any magnitude:
 # a width of 586,019 rounds to ten thousands, `2,240,000 (1,960,000–2,550,000)`,
 # halves away from zero; a place below 1 is that many decimals (at most 10).
@@ -231,6 +231,18 @@ end
 # a number is a power of ten, `3.1·10⁻¹² (3·10⁻¹²–3.8·10⁻¹²)`. Counts
 # (`count_bounds`) keep the width's place.
 #
+# An interval narrower than 1/100,000 of its largest number is a computation's
+# tolerance, no uncertainty: its numbers have at most four significant digits,
+# `1.000 (1.000–1.000)` and not `1.00000000 (1.00000000–1.00000010)`. A figure's
+# `config(max_sigdigits=N)` is that limit for every interval, as it is for
+# HTMXObjects' `format_interval` (decision `0gdrk47`): the place is the last digit
+# of the largest number at N or the width's, whichever is coarser, a row with
+# digits of its own has no more than N, and one of zero width has N. Counts have
+# no limit.
+#
+# Where a bound is negative a word stands between the two, since a dash beside a
+# minus is hard to read: `−3 (−10 to 2)`, German `−3 (−10 bis 2)`.
+#
 # From 10,000 on, counted once rounded, the three numbers are written in the
 # unit of the largest, thousands to trillions, in the words of the plot's
 # locale: `2.24M (1.96–2.55M)`, German `2,24 Mio. (1,96–2,55 Mio.)`, the unit
@@ -245,18 +257,22 @@ end
 # three digits above (decision `0n8bisj`, prong estimate).
 #
 # Vega expressions bind no names, so calculates build it, each reading the ones
-# before: the place's exponent e, the digits of a row the width would write a
-# false zero in (0 for any other) with its numbers' powers of ten, the largest
-# number rounded, the unit (`[power, before, after]`, `[0, '', '']` in full) and
-# the text. Only the unit depends on the locale; `_apply_estimate_units!` writes
-# it once the spec's config is final, the English words standing until then.
+# before: the limit of digits, the place's exponent e, the digits of a row the
+# width would write a false zero in (0 for any other) with its numbers' powers of
+# ten, the largest number rounded, the unit (`[power, before, after]`,
+# `[0, '', '']` in full), the word between signed bounds and the text. Only the
+# limit, the unit and the word depend on the figure's settings and locale;
+# `_apply_estimate_units!` writes them once the spec's config is final, the
+# defaults and English words standing until then.
 # LOCKSTEP: `_readoutText` in vendor/aov-runtime.js (the same arithmetic).
 const _ESTIMATE_FIELD = "__aov_estimate"
+const _ESTIMATE_LIMIT = "__aov_estimate_limit"
 const _ESTIMATE_PLACE = "__aov_estimate_place"
 const _ESTIMATE_DIGITS = "__aov_estimate_digits"
 const _ESTIMATE_POWERS = "__aov_estimate_powers"
 const _ESTIMATE_SIZE = "__aov_estimate_size"
 const _ESTIMATE_UNIT = "__aov_estimate_unit"
+const _ESTIMATE_TO = "__aov_estimate_to"
 _datum_expr(f) = "datum[" * _vl_json(string(f)) * "]"
 _valid_expr(f) = "isValid(" * _datum_expr(f) * ")"
 # Whether the width sets the digits: finite and more than rounding error.
@@ -277,13 +293,27 @@ function _short_expr(x)
     "(abs($x) >= 100 && abs($x) < 1e15 ? format($x, ',.0f') : " *
         "format($y, format($y, '.12~r') == format($y, '.3~r') ? ',.3~r' : ',.3r'))"
 end
-# The place: with both bounds, the width's decade less one, or where the width
-# sets none, the third digit of the largest number; without them, the
+# The largest number of an interval whose width sets its digits, an infinite or
+# missing estimate left out.
+_largest_expr(point, lo, hi) = "max(abs(" * _datum_expr(lo) * "), abs(" * _datum_expr(hi) * "), isFinite(" *
+    _datum_expr(point) * ") ? abs(" * _datum_expr(point) * ") : 0)"
+# The most significant digits of a row without a limit of its figure's: four in an
+# interval of negligible width, more than a number has in any other, and 0 where
+# no width sets the digits, which has three (`_short_expr`).
+_estimate_limit_expr(point, lo, hi) = _sets_digits_expr(lo, hi) * " ? (" * _datum_expr(hi) * " - " * _datum_expr(lo) *
+    " < 1e-5 * " * _largest_expr(point, lo, hi) * " ? 4 : 99) : 0"
+# The place: with both bounds, the width's decade less one, or that of the last
+# digit the limit leaves the largest number, a carry counted (9.9996 is `10.00` at
+# four), if it is coarser; where the width sets none, the third digit of the
+# largest number; without them, the
 # place HTMXObjects' compact rounding (`_compact_round(v, ::_CompactDigits, u)`)
 # writes a lone estimate at: one below its decade, but no finer than its unit
 # 10^u0, and one place up after a carry (9,996,000 is `10M`); a carry into the
 # next unit (999,700) rounds at its own decade and is written with one decimal.
-function _estimate_place_expr(point, lo, hi)
+function _estimate_place_expr(point, lo, hi; count_bounds=false)
+    k = _datum_expr(_ESTIMATE_LIMIT)
+    limit = count_bounds ? "" : ", floor(log(" * _largest_expr(point, lo, hi) * " / (1 - pow(10, -" * k *
+        ") / 2)) / LN10 + 1e-12) - " * k * " + 1"
     w = "(" * _datum_expr(hi) * " - " * _datum_expr(lo) * ")"
     m = "max(abs(" * _datum_expr(point) * "), abs(" * _datum_expr(lo) * "), abs(" * _datum_expr(hi) * "))"
     a = "abs(" * _datum_expr(point) * ")"
@@ -294,31 +324,33 @@ function _estimate_place_expr(point, lo, hi)
     lone = "(" * carry * " && (" * d * " + 1) % 3 == 0 && " * d * " + 1 <= 12 ? " * d * " : " * carry * " && " *
         p0 * " < " * u0 * " ? " * p0 * " + 1 : " * p0 * ")"
     "(" * _valid_expr(lo) * " && " * _valid_expr(hi) * " ? (" * _sets_digits_expr(lo, hi) *
-        " ? max(-10, floor(log(" * w * ") / LN10 + 1e-12) - 1) : " * m * " > 0 && isFinite(" * m * ") ? floor(log(" *
+        " ? max(-10, floor(log(" * w * ") / LN10 + 1e-12) - 1" * limit * ") : " * m * " > 0 && isFinite(" * m * ") ? floor(log(" *
         m * ") / LN10 + 1e-12) - 2 : -2) : " * _valid_expr(point) * " && " * a * " > 0 && isFinite(" * a * ") ? " *
         lone * " : -2)"
 end
 # The significant digits of a positive interval one of whose numbers would read 0
 # at the place e, else 0. HTMXObjects' `log = true`: one digit from a ratio of 10
-# on, two from 1.26 (a tenth of a decade), and so on. A place above the units
-# rounds the number itself; below, the text tells, since `f` rounds the binary
-# value (5e-7 at six decimals is 0).
+# on, two from 1.26 (a tenth of a decade), and so on, within the limit. A place
+# above the units rounds the number itself; below, the text tells, since `f`
+# rounds the binary value (5e-7 at six decimals is 0). Where no width sets the
+# digits, the figure's own limit, 0 without one. At most 14: a fifteenth would
+# show what `_half_up_expr` adds.
 function _estimate_digits_expr(point, lo, hi)
-    d, e = _datum_expr, _datum_expr(_ESTIMATE_PLACE)
+    d, e, k = _datum_expr, _datum_expr(_ESTIMATE_PLACE), _datum_expr(_ESTIMATE_LIMIT)
     decimals = "'.' + -" * e * " + 'f'"
     reads_zero(f) = "(" * e * " > 0 ? round(" * d(f) * " / pow(10, " * e * ")) == 0 : format(" * d(f) * ", " * decimals *
         ") == format(0, " * decimals * "))"
-    _valid_expr(point) * " && " * _valid_expr(lo) * " && " * _valid_expr(hi) * " && " * d(point) * " > 0 && " * d(lo) *
-        " > 0 && " * _sets_digits_expr(lo, hi) * " && (" * reads_zero(lo) * " || " * reads_zero(point) *
-        ") ? min(15, max(1, 1 - floor(log(log(" * d(hi) * " / " * d(lo) * ") / LN10) / LN10 + 1e-12))) : 0"
+    "!(" * _valid_expr(point) * " && " * _valid_expr(lo) * " && " * _valid_expr(hi) * ") ? 0 : !" * _sets_digits_expr(lo, hi) *
+        " ? min(14, " * k * ") : " * d(point) * " > 0 && " * d(lo) * " > 0 && (" * reads_zero(lo) * " || " * reads_zero(point) *
+        ") ? min(14, " * k * ", max(1, 1 - floor(log(log(" * d(hi) * " / " * d(lo) * ") / LN10) / LN10 + 1e-12))) : 0"
 end
 # A little more than the number, so that a decimal half rounds up (`_short_expr`).
 _half_up_expr(f) = "(" * _datum_expr(f) * " * 1.000000000000001)"
 # The `n` of each number's 10^-n once it is rounded at its digits: 9.96e-12 is
-# 1·10⁻¹¹ at two.
+# 1·10⁻¹¹ at two. A zero has none.
 function _estimate_powers_expr(point, lo, hi)
     k = _datum_expr(_ESTIMATE_DIGITS)
-    power(f) = "-floor(log(" * _half_up_expr(f) * " / (1 - pow(10, -" * k * ") / 2)) / LN10 + 1e-12)"
+    power(f) = "-floor(log((abs(" * _half_up_expr(f) * ") || 1) / (1 - pow(10, -" * k * ") / 2)) / LN10 + 1e-12)"
     k * " > 0 ? [" * join(map(power, (point, lo, hi)), ", ") * "] : []"
 end
 # The number `f`, the `i`th of the three, at those digits in the row's unit, or
@@ -342,7 +374,8 @@ function _estimate_size_expr(point, lo, hi; count_bounds=false)
     at_place = "(" * e * " > 0 ? round(" * a * " / pow(10, " * e * ")) * pow(10, " * e * ") : round(" * a *
         " * pow(10, -" * e * ")) / pow(10, -" * e * "))"
     count_bounds && return at_place
-    k, top = _datum_expr(_ESTIMATE_DIGITS), "max(" * _half_up_expr(point) * ", " * _half_up_expr(hi) * ")"
+    k = _datum_expr(_ESTIMATE_DIGITS)
+    top = "max(" * join(("abs(" * _half_up_expr(f) * ")" for f in (point, lo, hi)), ", ") * ")"
     last_digit = "pow(10, floor(log(" * top * ") / LN10 + 1e-12) - " * k * " + 1)"
     k * " > 0 ? round(" * top * " / " * last_digit * ") * " * last_digit * " : " * at_place
 end
@@ -380,7 +413,7 @@ function _estimate_expr(point, lo, hi; count_bounds=false)
     # Without a width that sets digits, in the unit or (10^0) in full.
     short(f) = _short_expr("(" * d(f) * " / pow(10, " * power * "))")
     worded(f, text=unit) = before * " + " * text(f) * " + " * after
-    sep = "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? ' – ' : '–')"
+    sep = count_bounds ? "'–'" : "(" * d(lo) * " < 0 || " * d(hi) * " < 0 ? " * d(_ESTIMATE_TO) * " : '–')"
     sets = _sets_digits_expr(lo, hi)
     short_range = short(lo) * " + " * sep * " + " * worded(hi, short)
     if count_bounds
@@ -389,7 +422,7 @@ function _estimate_expr(point, lo, hi; count_bounds=false)
     end
     ok(f) = "isValid(" * d(f) * ")"
     by_digits = before * " + " * _estimate_digits_text(point, 0) * " + " * after * " + ' (' + " * _estimate_digits_text(lo, 1) *
-        " + '–' + " * before * " + " * _estimate_digits_text(hi, 2) * " + " * after * " + ')'"
+        " + " * sep * " + " * before * " + " * _estimate_digits_text(hi, 2) * " + " * after * " + ')'"
     ok(point) * " && " * ok(lo) * " && " * ok(hi) * " ? (" * d(_ESTIMATE_DIGITS) * " > 0 ? " * by_digits * " : !" *
         sets * " ? " * worded(point, short) *
         " + ' (' + " * short_range * " + ')' : " * power * " > 0 ? " * worded(point) * " + ' (' + " *
@@ -431,27 +464,38 @@ end
 # `__src` filter goes in front.
 function _push_estimate!(layer::Dict, point, lo, hi; field=_ESTIMATE_FIELD, count_bounds=false)
     t = get(layer, "transform", nothing)
-    digits = count_bounds ? () :
-        ((_estimate_digits_expr(point, lo, hi), _ESTIMATE_DIGITS), (_estimate_powers_expr(point, lo, hi), _ESTIMATE_POWERS))
+    # Counts are never negative, and have no limit and no digits of their own.
+    uncounted(calcs...) = count_bounds ? () : calcs
     calcs = Any[Dict{String,Any}("calculate" => expr, "as" => as) for (expr, as) in (
-        (_estimate_place_expr(point, lo, hi), _ESTIMATE_PLACE), digits...,
+        uncounted((_estimate_limit_expr(point, lo, hi), _ESTIMATE_LIMIT))...,
+        (_estimate_place_expr(point, lo, hi; count_bounds), _ESTIMATE_PLACE),
+        uncounted((_estimate_digits_expr(point, lo, hi), _ESTIMATE_DIGITS), (_estimate_powers_expr(point, lo, hi), _ESTIMATE_POWERS))...,
         (_estimate_size_expr(point, lo, hi; count_bounds), _ESTIMATE_SIZE),
-        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT), (_estimate_expr(point, lo, hi; count_bounds), field))]
+        (_estimate_unit_expr(_COMPACT_WORDS[:en]), _ESTIMATE_UNIT),
+        uncounted((_estimate_to_expr(_LOCALE_WORDS[:en]), _ESTIMATE_TO))...,
+        (_estimate_expr(point, lo, hi; count_bounds), field))]
     t isa AbstractVector ? prepend!(t, calcs) : (layer["transform"] = calcs)
     layer
 end
 
-# The tooltip row's unit in the words of the spec's locale (`_spec_compact_words`),
-# on every layer that writes one; a finishing pass, since a locale composed onto
-# the figure (`locale_config`) is only in the spec's config once it is lowered.
+_estimate_to_expr(words) = _vl_json(" " * words["to"] * " ")
+
+# The tooltip row's unit and range word in the words of the spec's locale
+# (`_spec_compact_words`, `_spec_locale_words`) and its limit of digits the
+# figure's (`config(max_sigdigits=N)`), on every layer that writes one; a finishing
+# pass, since a setting or locale composed onto the figure (`locale_config`) is only
+# in the spec once it is lowered.
 # Each ribbon drawing reads its own config (`_each_ribbon_view!`), so the walk
 # leaves `_aov` alone.
 function _apply_estimate_units!(spec::Dict)
-    words = _spec_compact_words(spec)
-    words == _COMPACT_WORDS[:en] && return spec
-    expr = _estimate_unit_expr(words)
-    walk(n::AbstractDict) = if get(n, "as", nothing) == _ESTIMATE_UNIT && haskey(n, "calculate")
-        n["calculate"] = expr
+    units, words, limit = _spec_compact_words(spec), _spec_locale_words(spec), _spec_max_sigdigits(spec)
+    own = Dict{String,String}()
+    units == _COMPACT_WORDS[:en] || (own[_ESTIMATE_UNIT] = _estimate_unit_expr(units))
+    words["to"] == _LOCALE_WORDS[:en]["to"] || (own[_ESTIMATE_TO] = _estimate_to_expr(words))
+    isnothing(limit) || (own[_ESTIMATE_LIMIT] = string(limit))
+    isempty(own) && return spec
+    walk(n::AbstractDict) = if haskey(n, "calculate") && haskey(own, get(n, "as", nothing))
+        n["calculate"] = own[n["as"]]
     else
         for (k, v) in n
             k == "_aov" || walk(v)

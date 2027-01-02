@@ -119,14 +119,16 @@ end
             # and its width would write the estimate and the lower bound as 0 (snag
             # `interval-cell-lo-76c209cc`). `tenfold`: as wide, but no number reads
             # 0. `zero` has a true zero and `signed` a negative bound: as before.
+            # `noise`: a ratio whose width is a solver's tolerance, four digits
+            # (snag `writing-an-inter-15b276a5`).
             summ = (; site=["wide", "neg", "flat", "small", "count", "decade", "half", "lone",
-                    "k22", "k224", "carry", "bn", "tn", "under", "decades", "tenfold", "zero", "signed"],
+                    "k22", "k224", "carry", "bn", "tn", "under", "decades", "tenfold", "zero", "signed", "noise"],
                 q50=[139.2, -0.2, 2.0, 0.0512, 2237982.0, 1234.0, -2250.0, 1437000.0,
-                    22300.0, 22430.0, 999_800.0, 2.3e9, 1.2e13, 9870.0, 0.2, 43.0, 3.0, 3.0],
+                    22300.0, 22430.0, 999_800.0, 2.3e9, 1.2e13, 9870.0, 0.2, 43.0, 3.0, 3.0, 1.0],
                 q025=[134.8, -0.9, 2.0, 0.0301, 1961148.0, 1000.0, -2500.0, NaN,
-                    13100.0, 21510.0, 990_000.0, 2.1e9, 1.1e13, 9800.0, 0.02, 12.0, 0.0, -0.02],
+                    13100.0, 21510.0, 990_000.0, 2.1e9, 1.1e13, 9800.0, 0.02, 12.0, 0.0, -0.02, 1.0],
                 q975=[144.4, 0.4, 2.0, 0.0789, 2547167.0, 2000.0, -1500.0, NaN,
-                    34200.0, 23320.0, 999_960.0, 2.5e9, 1.3e13, 9940.0, 40.0, 120.0, 40.0, 40.0])
+                    34200.0, 23320.0, 999_960.0, 2.5e9, 1.3e13, 9940.0, 40.0, 120.0, 40.0, 40.0, 1.0000001])
             spec = data(summ) * mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) *
                 config(width=300, height=160)
             dose = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5],
@@ -139,7 +141,8 @@ end
             # A d3 number definition composed by hand names no unit words: in full.
             handmade = config(config=(; locale=(; number=AlgebraOfVega._VEGA_LOCALES[:de]["number"])))
             page = [vdraw(spec; id="te-en"), vdraw(spec * locale_config(:de); id="te-de"), vdraw(ribbon; id="te-rib"),
-                vdraw(spec * handmade; id="te-hand"), vdraw(stated; id="te-stated")]
+                vdraw(spec * handmade; id="te-hand"), vdraw(stated; id="te-stated"),
+                vdraw(spec * config(max_sigdigits=2); id="te-two")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = """
             (async function () {
@@ -154,7 +157,7 @@ end
                     })(AoV.views[id].scenegraph().root);
                     return got;
                 };
-                for (const id of ['te-en', 'te-de', 'te-rib', 'te-hand']) {
+                for (const id of ['te-en', 'te-de', 'te-rib', 'te-hand', 'te-two']) {
                     for (let i = 0; i < 500 && !(AoV.views[id] && !AoV._inFlight[id]); i++) await new Promise(r => setTimeout(r, 10));
                     out[id] = estimates(id);
                 }
@@ -189,7 +192,7 @@ end
                 @info "estimate texts" r
                 @test r["te-stated"]["Zu- oder Abschlag (€/m²): Mittelwert (95%-Intervall)"] == "1,0 (0,5–2,0)"
                 @test r["te-en"]["wide"] == "139.2 (134.8–144.4)"
-                @test r["te-en"]["neg"] == "−0.2 (−0.9 – 0.4)"
+                @test r["te-en"]["neg"] == "−0.2 (−0.9 to 0.4)"
                 @test r["te-en"]["flat"] == "2 (2–2)"
                 @test r["te-en"]["small"] == "0.051 (0.030–0.079)"
                 @test r["te-de"]["wide"] == "139,2 (134,8–144,4)"
@@ -198,7 +201,7 @@ end
                 @test r["te-hand"]["count"] == "2.240.000 (1.960.000–2.550.000)"
                 @test r["te-hand"]["wide"] == "139,2 (134,8–144,4)"
                 @test r["te-en"]["decade"] == "1,200 (1,000–2,000)"
-                @test r["te-en"]["half"] == "−2,300 (−2,500 – −1,500)"
+                @test r["te-en"]["half"] == "−2,300 (−2,500 to −1,500)"
                 @test r["te-en"]["lone"] == "1.4M"
                 @test r["te-de"]["lone"] == "1,4\u00a0Mio."
                 @test r["te-en"]["k22"] == "22k (13–34k)"
@@ -215,7 +218,15 @@ end
                 @test r["te-de"]["decades"] == r["te-hand"]["decades"] == "0,2 (0,02–40)"
                 @test r["te-en"]["tenfold"] == "40 (10–120)"
                 @test r["te-en"]["zero"] == "3 (0–40)"
-                @test r["te-en"]["signed"] == "3 (0 – 40)"
+                @test r["te-en"]["signed"] == "3 (0 to 40)"
+                @test r["te-de"]["neg"] == "−0,2 (−0,9 bis 0,4)"
+                # A locale without words of its own says it in English, as its titles.
+                @test r["te-hand"]["neg"] == "−0,2 (−0,9 to 0,4)"
+                @test r["te-en"]["noise"] == "1.000 (1.000–1.000)"
+                @test r["te-de"]["noise"] == "1,000 (1,000–1,000)"
+                # The figure's own limit, on every row.
+                @test [r["te-two"][k] for k in ("noise", "wide", "count", "flat", "neg", "decades", "lone")] ==
+                    ["1.0 (1.0–1.0)", "140 (130–140)", "2.2M (2.0–2.5M)", "2 (2–2)", "−0.2 (−0.9 to 0.4)", "0.2 (0.02–40)", "1.4M"]
                 @test r["te-de-later"] == Dict("wide" => "10 (0,1–500)", "decades" => "420,0 (417,1–422,6)")
                 @test r["te-rib"]["A@1"] == "1.0 (0.5–1.5)" || r["te-rib"]["A@1.0"] == "1.0 (0.5–1.5)"
                 @test any(==("2.5 (2.0–3.0)"), values(r["te-rib-other"]))
@@ -263,8 +274,8 @@ end
         @test !isempty(units(vl)) && all(==(want), units(vl))
         @test !isempty(units(alt)) && all(==(want), units(alt))
         # The calculates, in the order each reads the ones before.
-        @test all(==(["__aov_estimate_place", "__aov_estimate_digits", "__aov_estimate_powers", "__aov_estimate_size",
-                "__aov_estimate_unit", "__aov_estimate"]),
+        @test all(==(["__aov_estimate_limit", "__aov_estimate_place", "__aov_estimate_digits", "__aov_estimate_powers",
+                "__aov_estimate_size", "__aov_estimate_unit", "__aov_estimate_to", "__aov_estimate"]),
             filter(!isempty, order(vl)))
     end
     # An app may name its own words through the locale: the threshold too.
@@ -276,6 +287,47 @@ end
     @test_throws ArgumentError to_vegalite(ribbon * bad)
     @test_throws ArgumentError to_vegalite(ribbon * config(config=(; locale=(; compact=(;
         thousand="{number}k", million="{number}M", billion="{number}B", trillion="{number}T")))))
+end
+
+# `config(max_sigdigits=N)` reaches every layer that writes an estimate, in both
+# drawings of a coloured ribbon, and the runtime's readout and summary through
+# `_aov.maxSigdigits`; without it the spec says nothing (decision `0gdrk47`).
+@testitem "config(max_sigdigits=…) limits the digits of a figure's intervals" tags=[:tooltips, :translation] begin
+    using AlgebraOfVega
+    calcs(vl, as) = begin
+        out = String[]
+        walk(n) = n isa AbstractDict ? (get(n, "as", nothing) == as ? push!(out, n["calculate"]) :
+            foreach(((k, v),) -> k == "_aov" || walk(v), n)) : n isa AbstractVector ? foreach(walk, n) : nothing
+        walk(vl)
+        unique(out)
+    end
+    limits(vl) = calcs(vl, "__aov_estimate_limit")
+    rows = (; d=repeat([1.0, 2, 4], 2), g=repeat(["A", "B"], inner=3), q50=[1.0, 2, 3, 1.5, 2.5, 3.5],
+        lo=[0.5, 1.5, 2.5, 1.0, 2.0, 3.0], hi=[1.5, 2.5, 3.5, 2.0, 3.0, 4.0])
+    interval = data(rows) * mapping(:q50 => "Change"; y=:d) * pointinterval(bands=[:lo => :hi])
+    ribbon = data(rows) * mapping(:d, :q50; color=:g) * lineribbon(bands=[:lo => :hi])
+    faceted = data(rows) * mapping(:d, :q50; col=:g) * lineribbon(bands=[:lo => :hi])
+    for fig in (interval, ribbon, faceted, ribbon + data((; y=[2.0])) * mapping(:y) * visual(HLines))
+        plain, limited = to_vegalite(fig), to_vegalite(fig * config(max_sigdigits=4))
+        @test !haskey(plain["_aov"], "maxSigdigits") && !isempty(limits(plain)) && !("4" in limits(plain))
+        @test limited["_aov"]["maxSigdigits"] === 4 && limits(limited) == ["4"]
+        # The later setting wins, as for every other.
+        @test limits(to_vegalite(fig * config(max_sigdigits=4) * config(max_sigdigits=9))) == ["9"]
+    end
+    alt = to_vegalite(ribbon * config(max_sigdigits=4))["_aov"]["ribbonView"]["alt"]
+    @test alt["_aov"]["maxSigdigits"] === 4 && limits(alt) == ["4"]
+    stack = to_vegalite(vconcat(interval * config(max_sigdigits=4), interval * config(max_sigdigits=4)))
+    @test stack["_aov"]["maxSigdigits"] === 4 && limits(stack) == ["4"]
+    for bad in (0, 16, -1, true, 2.5, "4", :four, nothing)
+        err = try config(max_sigdigits=bad); nothing catch e; e end
+        @test err isa ArgumentError && occursin("1 to 15", err.msg) && occursin(repr(bad), err.msg)
+    end
+    # The word between signed bounds is the locale's, and a plot may set its own.
+    own = config(config=(; locale=(; words=(; to="through"))))
+    for (fig, word) in ((ribbon, "\" to \""), (ribbon * locale_config(:de), "\" bis \""), (ribbon * own, "\" through \""))
+        vl = to_vegalite(fig)
+        @test calcs(vl, "__aov_estimate_to") == calcs(vl["_aov"]["ribbonView"]["alt"], "__aov_estimate_to") == [word]
+    end
 end
 
 # The estimate row's title follows the figure's locale too: it read `mean (95%

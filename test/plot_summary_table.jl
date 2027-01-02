@@ -411,7 +411,7 @@ a German figure's table read `wert`, `q50`, `1943.4406779661017`, `-0.079 [-0.12
     t = only(plot_summary_table(figures["german-labelled"]))
     @test t.columns == [:wert => "Baujahr", :q50 => "Effekt auf die Miete (log)"]
     @test t.table.wert == [1918.0, 1943.4406779661017, 1997.0]
-    @test t.table.q50 == ["−0,048 (−0,086 – −0,008)", "−0,079 (−0,120 – −0,038)", "0,33 (0,25–0,40)"]
+    @test t.table.q50 == ["−0,048 (−0,086 bis −0,008)", "−0,079 (−0,120 bis −0,038)", "0,33 (0,25–0,40)"]
     @test plot_summary_table(roundtrip(to_vegalite(figures["german-labelled"]))) == plot_summary_table(figures["german-labelled"])
     # From 10,000 on in the locale's compact unit.
     @test only(plot_summary_table(figures["german-millions"])).table.m == ["2,24\u00a0Mio. (1,96–2,55\u00a0Mio.)", "810\u00a0Tsd. (640–990\u00a0Tsd.)"]
@@ -528,10 +528,11 @@ without a false zero, counts, a true zero, a negative bound and a page's own
     # English numbers in full: a number locale that names no units.
     full = config(config=(; locale=(; number=(; decimal=".", thousands=",", grouping=[3], currency=["\$", ""]))))
     cells(fig; kw...) = only(plot_summary_table(fig; kw...)).table.m
-    same = ["420.0 (417.1–422.6)", "40 (10–120)", "3.1·10⁻¹² (3·10⁻¹²–3.8·10⁻¹²)", "3 (0–40)", "3 (0 – 40)"]
+    same = ["420.0 (417.1–422.6)", "40 (10–120)", "3.1·10⁻¹² (3·10⁻¹²–3.8·10⁻¹²)", "3 (0–40)", "3 (0 to 40)"]
     @test cells(spec * full) == ["10 (0.1–500)", "2,000 (80–70,000)", "0.2 (0.02–40)", same...]
     @test cells(spec) == ["10 (0.1–500)", "2k (0.08–70k)", "0.2 (0.02–40)", same...]
     @test cells(spec * locale_config(:de))[1:3] == ["10 (0,1–500)", "2\u00a0Tsd. (0,08–70\u00a0Tsd.)", "0,2 (0,02–40)"]
+    @test last(cells(spec * locale_config(:de))) == "3 (0 bis 40)"
     @test cells(spec * full; sigfigs=3)[1:5] ==
         ["12.4 (0.0988–536)", "1,720 (77.6–71,900)", "0.2 (0.02–40)", "420 (417–423)", "43 (12–120)"]
     # A count's zero is a count.
@@ -542,6 +543,41 @@ without a false zero, counts, a true zero, a negative bound and a page's own
     @test cell(1.0e-5, 5.0e-7, 2.0e-5) == "1·10⁻⁵ (5·10⁻⁷–2·10⁻⁵)"
     # Half of the last place reads 1, no zero.
     @test cell(20.0, 0.5, 40.0) == "20 (1–40)"
+end
+
+"""
+An interval narrower than 1/100,000 of its largest number keeps four significant
+digits, and `config(max_sigdigits=N)` limits every interval (snag
+`writing-an-inter-15b276a5`, decision `0gdrk47`): a ratio of 1 with a solver's
+tolerance around it read `1.00000000 (1.00000000–1.00000010)`.
+"""
+@testitem "plot_summary_table limits an interval's digits" tags=[:summary, :locale] begin
+    using AlgebraOfVega
+    rows = (; g=["a", "b", "c", "d", "e", "f", "h", "i", "j"],
+        m=[1.0, 1.0e-12, -3.0, 9.9996, 22430.0, 1.0, 420.03, -3.2, 12.3456],
+        lo=[1.0, 1.0e-12, -3.0000002, 9.99959, 22430.0, 1.0, 417.1, -9.9, 12.3456],
+        hi=[1.0000001, 1.0000001e-12, -3.0, 9.99961, 22430.001, 1.0001, 422.6, 2.1, 12.3456])
+    spec = data(rows) * mapping(:m; y=:g) * pointinterval(bands=[:lo => :hi])
+    cells(fig; kw...) = only(plot_summary_table(fig; kw...)).table.m
+    cell(m, lo, hi; kw...) = AlgebraOfVega._summary_cell(AlgebraOfVega._spec_number_locale(Dict()), nothing, m, lo, hi; kw...)
+    @test cells(spec) == ["1.000 (1.000–1.000)", "1·10⁻¹² (1·10⁻¹²–1·10⁻¹²)", "−3.000 (−3.000 to −3.000)", "10.00 (10.00–10.00)",
+        "22.43k (22.43–22.43k)",
+        # As wide as 1/10,000, no width to ignore; an ordinary, a signed and a zero one.
+        "1.00000 (1.00000–1.00010)", "420.0 (417.1–422.6)", "−3 (−10 to 2)", "12.3 (12.3–12.3)"]
+    @test cells(spec * config(max_sigdigits=3)) == ["1.00 (1.00–1.00)", "1·10⁻¹² (1·10⁻¹²–1·10⁻¹²)", "−3.00 (−3.00 to −3.00)",
+        "10.0 (10.0–10.0)", "22.4k (22.4–22.4k)", "1.00 (1.00–1.00)", "420 (417–423)", "−3 (−10 to 2)", "12.3 (12.3–12.3)"]
+    # A higher number lifts the default.
+    @test cells(spec * config(max_sigdigits=9))[[1, 7, 9]] ==
+        ["1.00000000 (1.00000000–1.00000010)", "420.0 (417.1–422.6)", "12.3456 (12.3456–12.3456)"]
+    @test cells(spec * config(max_sigdigits=3) * locale_config(:de))[[1, 8]] == ["1,00 (1,00–1,00)", "−3 (−10 bis 2)"]
+    # Fifteen digits show no rounding error.
+    @test cell(7.0, 7.0, 7.0; limit=15) == "7 (7–7)"
+    # A page's own `sigfigs` wins over both, and a count has no limit.
+    @test cells(spec * config(max_sigdigits=3); sigfigs=8)[1] == cells(spec; sigfigs=8)[1] == "1 (1–1.0000001)"
+    @test cell(12345.0, 12340.0, 12350.0; counts=true, limit=2) == "12,345 (12,340–12,350)"
+    # Just below 1/100,000 and at it.
+    @test cell(1.0, 1.0, 1.0000099) == "1.000 (1.000–1.000)"
+    @test cell(2.0, 2.0, 2.00003) == "2.000000 (2.000000–2.000030)"
 end
 
 """
@@ -579,6 +615,7 @@ rows read as estimates for a combination without data).
     push!(cases, (; id="near-prob", spec=two, kw=(; ci=0.6), cap=(; summary_ci=0.6), lower=(;)))
     push!(cases, (; id="german", spec=vlspec(interval(pointinterval())), kw=(; texts=de), cap=(; texts=de), lower=(;)))
     push!(cases, (; id="english-compact", spec=interval(pointinterval()) * locale_config(:en), kw=(;), cap=(;), lower=(;)))
+    push!(cases, (; id="two-digits", spec=interval(pointinterval()) * config(max_sigdigits=2), kw=(;), cap=(;), lower=(;)))
     # Through the channel picker, as a consumer lowers it (`to_vegalite(spec; auto_remap)`).
     picker = (; dims=["chain" => "Chain", "parameter" => "Parameter"], pinned=:row)
     push!(cases, (; id="picker", spec=vlspec(data(draws) * mapping(:value; y=:parameter, color=:chain) * pointinterval()),
@@ -606,11 +643,15 @@ rows read as estimates for a combination without data).
     append!(triples, Any[(0.35m, 0.015m, 8.5m) for m in magnitudes[1:3:end]])
     append!(triples, Any[(12.4, 0.0988, 536.0), (1720.0, 0.05, 71900.0), (0.2, 9.6e-5, 40.0), (3.1e-12, 3.0e-12, 3.8e-12),
         (1.0e-5, 5.0e-7, 2.0e-5), (0.01, 20.0, 900.0), (20.0, 0.5, 40.0), (5.0e-324, 5.0e-324, 1.0e-322)])
+    # Intervals far narrower than their numbers, on both sides of zero.
+    append!(triples, Any[(s * m, s * m - 2.0e-7m, s * m + 1.0e-7m) for m in magnitudes[2:6:end] for s in (1, -1)])
+    append!(triples, Any[(1.0, 1.0, 1.0000001), (9.9996, 9.99959, 9.99961), (1.0e-12, 1.0e-12, 1.0000001e-12), (1.0, 1.0, 1.0001)])
     append!(triples, Any[(m, nothing, nothing) for (m, _, _) in triples])
-    estimate_cases = Dict(map(("pointinterval", "german-labelled", "english-compact")) do id
+    estimate_cases = Dict(map(("pointinterval", "german-labelled", "english-compact", "two-digits")) do id
         vl = to_vegalite(only(filter(c -> c.id == id, cases)).spec)
         locale, words = AlgebraOfVega._spec_number_locale(vl), AlgebraOfVega._spec_compact_words(vl)
-        id => [(m, lo, hi, counts, sigfigs, AlgebraOfVega._summary_cell(locale, words, m, lo, hi; sigfigs, counts))
+        limit, to = AlgebraOfVega._spec_max_sigdigits(vl), AlgebraOfVega._spec_locale_words(vl)["to"]
+        id => [(m, lo, hi, counts, sigfigs, AlgebraOfVega._summary_cell(locale, words, m, lo, hi; sigfigs, counts, limit, to))
                for (m, lo, hi) in triples for (counts, sigfigs) in ((false, nothing), (true, nothing), (false, 1), (false, 3), (false, 17))]
     end)
 

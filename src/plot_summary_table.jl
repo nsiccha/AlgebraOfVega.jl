@@ -57,10 +57,12 @@ by number or text.
 
 An estimate and its interval are one cell, written as the figure's tooltip
 writes them: `22 (13–34)`, and in the figure's own language (`locale_config`),
-`−0,079 (−0,120 – −0,038)`. The interval's width sets the digits. Where that
+`−0,079 (−0,120 bis −0,038)`. The interval's width sets the digits. Where that
 would write a positive number of a positive interval as 0, each number keeps the
-digits its own size needs: `0.2 (0.02–40)`. `sigfigs` gives every number that many
-significant digits instead. Numeric row keys retain their values.
+digits its own size needs: `0.2 (0.02–40)`. An interval narrower than 1/100,000 of
+its largest number has at most four significant digits, `1.000 (1.000–1.000)`, and
+the figure's `config(max_sigdigits=N)` limits every interval. `sigfigs` gives every
+number that many significant digits instead. Numeric row keys retain their values.
 
 `ci` selects the outer, inner, or nearest requested probability interval.
 `texts` supplies caption words (left out, in the page's language); `labels` maps source names to headings, the
@@ -78,7 +80,7 @@ function plot_summary_table(vl::AbstractDict; ci=:outer, sigfigs::Union{Nothing,
     meta isa AbstractDict || return nothing
     facts = Dict{Vector{String},Any}()
     figure = (; facts=plots -> get!(() -> _column_facts(vl, plots), facts, plots), locale=_spec_number_locale(vl),
-        words=_spec_compact_words(vl), sigfigs, texts)
+        words=_spec_compact_words(vl), limit=_spec_max_sigdigits(vl), to=_spec_locale_words(vl)["to"], sigfigs, texts)
     for tables in _figure_tables(vl)
         summaries = _summary_tables(tables, meta, ci, figure, labels)
         isempty(summaries) || return summaries
@@ -306,7 +308,7 @@ function _summary_rows(rows, meta, ci, figure)
     columns = ([_summary_key_cell(cell(r, c)) for r in sorted] for c in keycols)
     counts = get(meta, "counts", false) === true
     values = String[_summary_cell(figure.locale, figure.words, cell(r, point_col), cell(r, pick.lo), cell(r, pick.hi);
-                                  figure.sigfigs, counts) for r in sorted]
+                                  figure.sigfigs, counts, figure.limit, figure.to) for r in sorted]
     said(name, source, value=nothing) = (; name, title=something(get(facts.titles, source, nothing), Some(value)),
         tip=get(facts.tips, source, nothing), axis=get(facts.axes, source, nothing))
     headings = _distinct_headings([(said(c, c) for c in keycols)..., said(label, point_col, facts.value)])

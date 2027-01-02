@@ -4064,6 +4064,11 @@ function _lower_vegaspec(v::VegaSpec; interactive::Bool=true)
                 # Runtime metadata only: legend selections zoom the axes
                 # (src/link.jl). `false` is the default and writes nothing.
                 val && (get!(spec, "_aov", Dict{String,Any}())["legendZoom"] = true)
+            elseif sk == "max_sigdigits"
+                # The most digits of an interval's numbers, for the tooltip's
+                # calculates (`_apply_estimate_units!`) and the runtime, in both
+                # drawings of a ribbon.
+                _each_ribbon_view!(s -> (get!(s, "_aov", Dict{String,Any}())["maxSigdigits"] = val), spec)
             elseif sk == "data_export"
                 # On the whole figure, every layer is context (`_apply_layer_options!`
                 # for one summand's layers). `true` is the default and writes nothing.
