@@ -36,3 +36,34 @@ using TestItemRunner
     own = figure(2.1, 4.9; nice=false) * config(encoding=(; x=(; axis=(; values=[3, 4]))))
     @test listed(to_vegalite(own)) == [3, 4]
 end
+
+@testitem "log ticks follow the drawn decades beyond the usual range" tags=[:axis, :log, :regression] begin
+    using AlgebraOfVega
+    function ticks(domain; nice=false, clamp=true)
+        rows = (; dose=[5.0, 45.0], y=domain)
+        plot = data(rows) * mapping(:dose, :y) * visual(Lines) *
+            config(scales=scales(Y=(; scale=log10, nice, clamp, domain)))
+        to_vegalite(plot)["encoding"]["y"]["axis"]["values"]
+    end
+
+    # A missing decade in the standard list used to trigger even steps over
+    # the top decade alone, or cut off a list partway through the axis.
+    @test ticks([3e46, 2e52]; nice=true) == [1e46, 1e47, 1e48, 1e49, 1e50, 1e51, 1e52, 1e53]
+    @test ticks([3e-52, 2e-46]; nice=true) == [1e-52, 1e-51, 1e-50, 1e-49, 1e-48, 1e-47, 1e-46, 1e-45]
+    @test ticks([1e14, 1e18]) == [1e14, 1e15, 1e16, 1e17, 1e18]
+    @test ticks([1e-17, 1e-15]) == [1e-17, 2e-17, 5e-17, 1e-16, 2e-16, 5e-16, 1e-15]
+    @test ticks([1e50, 1e52]) == [1e50, 2e50, 5e50, 1e51, 2e51, 5e51, 1e52]
+    @test ticks([2.1e-310, 4.9e-310]) == [2.5e-310, 3e-310, 3.5e-310, 4e-310, 4.5e-310]
+
+    # An unclamped, data-driven x axis keeps the usual ticks for zooming.
+    plot = data((; x=[3e46, 2e52], y=[1, 2])) * mapping(:x, :y) * visual(Lines) *
+        config(scales=scales(X=(; scale=log10)))
+    xs = to_vegalite(plot)["encoding"]["x"]["axis"]["values"]
+    @test filter(>=(1e46), xs) == ticks([3e46, 2e52]; nice=true)
+    @test issubset(AlgebraOfVega._LOG_TICKS_10, xs)
+    # Rounding outwards at the Float64 limits must not put zero or infinity
+    # in the list, even when a power of ten itself is out of range.
+    limits = ticks([nextfloat(0.0), floatmax(Float64)]; nice=true, clamp=false)
+    @test issorted(limits) && allunique(limits) && all(v -> 0 < v < Inf, limits)
+    @test extrema(limits) == (1e-323, 1e308)
+end
