@@ -2,8 +2,10 @@
 // Each figure's pane is opened and read off the page: a heading, a caption and a
 // table make one section. A table without a caption is a source without a summary,
 // which the pane lists raw and `plot_summary_table` leaves out; beside one, a
-// summary shows its source's own name (`_s1`), which `plot_summary_table` does not
-// give. A key is compared by the exact value its cell sorts by.
+// summary shows its source's own name (`_s1`, or the one a page gave its table,
+// `named`), which `plot_summary_table` does not give. Where `plot_summary_table` gives a table with an empty caption (`bare`: rows
+// that hold no interval), every table is a section, under its name. A key is compared
+// by the exact value its cell sorts by.
 (async function () {
     const failures = [];
     let figures = 0, numbers = 0, estimates = 0, checks = 0;
@@ -16,7 +18,8 @@
         }
         throw new Error(id + ': embed did not complete');
     }
-    function paneSections(body) {
+    function paneSections(body, bare, named) {
+        const own = label => /^_s[0-9]+$/.test(label) || named.includes(label);
         const sections = [];
         const alone = body.querySelectorAll('table').length === 1;
         let label = null, caption = null;
@@ -27,9 +30,9 @@
                 caption = el.textContent;
             } else if (el.classList.contains('aov-table-frame')) {
                 const table = el.querySelector('table');
-                if (caption !== null) {
+                if (caption !== null || bare) {
                     sections.push({
-                        label: !alone && /^_s[0-9]+$/.test(label) ? null : label, caption,
+                        label: !alone && !bare && own(label) ? null : label, caption: caption ?? '',
                         columns: Array.from(table.querySelectorAll('thead th'), th => th.textContent),
                         rows: Array.from(table.querySelectorAll('tbody tr'),
                             tr => Array.from(tr.children, (td, i) => i < tr.children.length - 1
@@ -49,10 +52,13 @@
             await ready(id);
             const figure = document.getElementById(id).closest('figure');
             const details = figure.querySelector('details.aov-data-preview');
-            const source = AoV.views[id].data('source_0');
+            // The first table's dataset: `source_0`, or the name a page gave it.
+            const datasets = AoV._figureTables(id).map(t => t.dataset);
+            const source = AoV.views[id].data(datasets[0]);
             const before = JSON.stringify(source);
             AoV._lazyRenderDataView(details, 'pretty');
-            const got = paneSections(details.querySelector('.aov-data-pretty-body'));
+            const got = paneSections(details.querySelector('.aov-data-pretty-body'),
+                fixture.expected[id].some(s => s.caption === ''), datasets);
             checks++;
             if (JSON.stringify(source) !== before) failures.push(id + ': summary changed source rows');
             figures++;

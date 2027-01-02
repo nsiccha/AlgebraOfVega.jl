@@ -15,6 +15,15 @@ AlgebraOfVega commit is then refused when it resolves, with
 `Unsatisfiable requirements detected for package AlgebraOfVega`, instead of
 failing at run time with a `MethodError`.
 
+## 0.2.236
+
+- **A table without intervals is no longer captioned as one.** In a figure of a
+  `bands=` ribbon or interval and another layer that shares its estimate's
+  column, such as lines or observations, "Show data" and "Show summary" wrote
+  "Median (95% credible interval)" above the other layer's table too, where each
+  cell is one number. That table now has no caption, and its `caption` from
+  `plot_summary_table` is `""`.
+
 ## 0.2.235
 
 - **Values that differ only by rounding get the axis of one value.** A change

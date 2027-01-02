@@ -45,9 +45,11 @@ The result is a vector of named tuples with `table`, `caption`, `label` and
 `columns` fields, or `nothing` when the figure has no supported summary. Each
 `table` is a Tables.jl column table under the data's column names, ready for a
 separate table renderer; `columns` pairs each name with its heading in the
-figure, as `HTMXObjects.render_table(t.table; t.columns)` takes them. The key
-columns are those the figure draws or names in a tooltip, and any other that
-rows would otherwise share.
+figure, as `HTMXObjects.render_table(t.table; t.columns)` takes them. The
+`caption` says what a cell holds, `"Median (95% credible interval)"`. It is `""`
+for the rows of another layer that share the estimate's column and have no
+interval, such as lines beside a ribbon. The key columns are those the figure
+draws or names in a tooltip, and any other that rows would otherwise share.
 
 Rows follow the key columns, each in the order the figure states for its values
 (`sorter`, `presorted`, `scales(…=(; categories))` or a Vega-Lite `sort`), else
@@ -308,7 +310,10 @@ function _summary_rows(rows, meta, ci, figure)
         tip=get(facts.tips, source, nothing), axis=get(facts.axes, source, nothing))
     headings = _distinct_headings([(said(c, c) for c in keycols)..., said(label, point_col, facts.value)])
     point = get(meta, "point", "median") == "mean" ? texts.mean : texts.median
-    caption = replace(texts.interval, "{point}" => point, "{width}" => pick.label)
+    # Rows of another layer that hold no such interval (lines or observations that
+    # share the estimate's column) get no caption: it speaks of the interval's.
+    held = any(r -> haskey(r, pick.lo) && haskey(r, pick.hi), rows)
+    caption = held ? replace(texts.interval, "{point}" => point, "{width}" => pick.label) : ""
     (; caption, table=NamedTuple{names}((columns..., values)), columns=Pair{Symbol,String}[names .=> headings;])
 end
 

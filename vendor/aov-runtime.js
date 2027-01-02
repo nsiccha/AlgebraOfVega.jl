@@ -13289,7 +13289,11 @@ window.AoV = window.AoV || {
                 tip: facts.tips[source], axis: facts.axes[source]};
         }));
         var look = this._tableLook(fig, heads, {exact: exact, estimate: label, of: function(r) { return estimates.get(r); }});
-        var caption = shown.indexOf(label) === -1 ? null : text('interval', {point: pointLabel, width: pick.label});
+        // Another layer's rows can share the estimate's column without an interval's
+        // (lines or observations beside a ribbon). What the figure says of its
+        // interval, the statistic included, is not said of them.
+        var held = rows.some(function(r) { return pick.lo in r && pick.hi in r; });
+        var caption = !held || shown.indexOf(label) === -1 ? null : text('interval', {point: pointLabel, width: pick.label});
         return {rows: built, cols: shown, look: look, caption: caption, order: order};
     },
 
