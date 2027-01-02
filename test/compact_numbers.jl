@@ -85,14 +85,20 @@ end
         append!(rows, [(site="m_$i", q50=a, q025=b, q975=b) for (i, (a, b)) in
             enumerate(((0.00312, 0.0), (22430.123, 500.0), (3.14159, 22430.123), (9996.0, 1.0)))])
         # Positive intervals with a false zero: the reported ones, then wide ones of
-        # every size, with decimal halves and with bounds below 10⁻⁴, and narrow
-        # ones too small for ten decimals.
+        # every size, with bounds below 10⁻⁴, and narrow ones too small for ten
+        # decimals.
         wide = [(12.4, 0.0988, 536.0), (1720.0, 77.6, 71900.0), (82.0, 2.72, 1517.0), (341.0, 13.7, 5679.0),
             (0.5, 0.02, 40.0), (0.2, 0.02, 40.0), (0.35, 0.025, 45.0), (1720.0, 0.05, 71900.0), (0.2, 9.4e-5, 40.0),
             (0.2, 9.6e-5, 40.0), (2.0e5, 4.0, 950_000.0), (9600.0, 3.0, 9600.0), (1.0e-5, 5.0e-7, 2.0e-5),
             (3.1e-12, 3.0e-12, 3.8e-12), (3.0e-161, 2.0e-161, 8.0e-161)]
-        append!(wide, [(0.35 * 10.0^k, a * 10.0^k, b * 10.0^k) for k in -9:10 for (a, b) in ((0.015, 8.5), (0.0042, 37.0))])
+        append!(wide, [(0.36 * 10.0^k, a * 10.0^k, b * 10.0^k) for k in -9:10 for (a, b) in ((0.016, 8.6), (0.0042, 37.0))])
         append!(rows, [(site="w_$i", q50=a, q025=b, q975=c) for (i, (a, b, c)) in enumerate(wide)])
+        # Decimal halves round up at every size. HTMXObjects 0.1.363 rounds a few
+        # down (3.5e-5 to 3·10⁻⁵: its scaling falls just below the half), so each
+        # is compared with the text of the numbers rounded up.
+        decimals(ms, k) = Tuple(parse(Float64, "$(m)e$k") for m in ms)
+        halves = Dict("h_$k" => decimals((4, 0.2, 90), k) for k in -9:10)
+        append!(rows, [(; site="h_$k", zip((:q50, :q025, :q975), decimals((3.5, 0.15, 85), k))...) for k in -9:10])
         grid = data((; site=getindex.(rows, :site), q50=getindex.(rows, :q50), q025=getindex.(rows, :q025),
                 q975=getindex.(rows, :q975))) *
             mapping(:q50 => "Value"; y=:site) * pointinterval(bands=[:q025 => :q975]) * config(width=300, height=2600)
@@ -132,10 +138,11 @@ end
                 r = JSON.parse(replace(result[1], "&quot;" => "\"", "&nbsp;" => "\u00a0", "&amp;" => "&"))
                 for (id, lang, compact) in (("cn-en", :en, true), ("cn-de", :de, true), ("cn-full", :en, false))
                     @test length(r[id]) == length(rows)
+                    by_size(row) = startswith(row.site, "w_") || haskey(halves, row.site)
                     misses = [(row.site, get(r[id], row.site, nothing), want) for row in rows
-                        if compact || startswith(row.site, "w_")
-                        for want in (format_interval(row.q50, row.q025, row.q975; texts=table_texts(lang), compact,
-                            log=startswith(row.site, "w_")),)
+                        if compact || by_size(row)
+                        for want in (format_interval(get(halves, row.site, (row.q50, row.q025, row.q975))...;
+                            texts=table_texts(lang), compact, log=by_size(row)),)
                         if get(r[id], row.site, nothing) != [want, want]]
                     isempty(misses) || @info "hover texts unlike format_interval" id misses
                     @test isempty(misses)
