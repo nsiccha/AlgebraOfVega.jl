@@ -250,9 +250,9 @@ end
 # (`_rows!`) and from then on works on them, so a pass that reads, pads, tags or
 # appends rows sees and changes the same `_Row`s it always did, and the wire
 # writes the rows as they then are. Passes on the path of every drawn figure
-# read the columns instead (`_row_width`, `_field_values`,
-# `_mark_single_x_groups!`, `_find_bound_data!`), so drawing a figure builds
-# no rows unless a pass needs them.
+# read the columns instead (`_row_width`, `_field_values`, `_row_values`,
+# `_find_bound_data!`), so drawing a figure builds no rows unless a pass
+# needs them.
 #
 # Only `to_node`, `vdraw` and `update_spec` lower with these (`_keep_columns`),
 # and they serialize the spec before they return, so the table's columns are
@@ -316,24 +316,6 @@ function _column_values(t::_TableRows, key)
     isnothing(i) ? nothing : t.columns[i]
 end
 
-# Sets `key` to `values` in every row, at the end of the rows' keys or in its
-# place when they have it, as `row[key] = v` does. (Unbuilt, the values become
-# a column, read through `_vl_safe` like the table's own: for the `Bool`s this
-# writes, the same values.)
-function _set_row_values!(t::_TableRows, key::String, values::AbstractVector)
-    isnothing(_columns_if_unbuilt(t)) && return _set_row_values!(_rows!(t), key, values)
-    length(values) == t.n || throw(DimensionMismatch("$(length(values)) values for $(t.n) rows"))
-    i = findfirst(==(key), t.names)
-    isnothing(i) ? (push!(t.names, key); push!(t.columns, values)) : (t.columns[i] = values)
-    t
-end
-function _set_row_values!(rows::AbstractVector, key::String, values::AbstractVector)
-    for (row, v) in zip(rows, values)
-        row[key] = v
-    end
-    rows
-end
-
 # How many keys the first row holds (`plot_summary_md`'s column count).
 _row_width(vals) = isempty(vals) ? 0 : (row = _as_row(first(vals)); isnothing(row) ? 0 : length(row))
 _row_width(t::_TableRows) = isnothing(_columns_if_unbuilt(t)) ? _row_width(_rows!(t)) : (t.n == 0 ? 0 : length(t.names))
@@ -344,6 +326,14 @@ function _field_values(t::_TableRows, key)
     isnothing(_columns_if_unbuilt(t)) && return _field_values(_rows!(t), key)
     col = _column_values(t, key)
     isnothing(col) ? () : (_vl_safe(v) for v in col)
+end
+
+# The value of `key` in every row, `nothing` in one without it.
+_row_values(rows, key) = (_vl_safe(get(row, key, nothing)) for row in rows)
+function _row_values(t::_TableRows, key)
+    isnothing(_columns_if_unbuilt(t)) && return _row_values(_rows!(t), key)
+    col = _column_values(t, key)
+    isnothing(col) ? Iterators.repeated(nothing, t.n) : (_vl_safe(v) for v in col)
 end
 
 # Whether any row has `key`.

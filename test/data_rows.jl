@@ -110,13 +110,17 @@ end
     @test [r["x"] for r in back] == [1.0, 20.0, 3.0, 4.0] && length(rows) == 4
     @test copy(rows) isa Vector{AoV._Row} && t.x == [1.0, 2.0, 3.0]
 
-    # The ribbon's single-x marks, made on the columns, are the marks the rows get.
-    for (t, groups) in (((; x=[1, 1, 2, 3, NaN, NaN], g=["a", "a", "b", "b", "c", "c"]), ["g"]),
-                        ((; x=[1.0, 2.0, 3.0], g=["a", "b", "c"]), ["g", "absent"]),
-                        ((; x=[1.0, 2.0, 3.0], g=["a", "a", "a"]), ["g"]))
+    # Whether a ribbon has a group at a single x is read from the columns, as from
+    # the rows. An x that is missing or not finite does not count.
+    for (t, groups, single) in (((; x=[1, 1, 2, 3, NaN, NaN], g=["a", "a", "b", "b", "c", "c"]), ["g"], true),
+                                ((; x=[1.0, 2.0, 3.0], g=["a", "b", "c"]), ["g", "absent"], true),
+                                ((; x=[1.0, NaN, 2.0, 3.0], g=["a", "a", "b", "b"]), ["g"], true),
+                                ((; x=[1.0, missing], g=["a", "a"]), String[], true),
+                                ((; x=[NaN, missing], g=["a", "a"]), ["g"], false),
+                                ((; x=[1.0, 2.0, 3.0], g=["a", "a", "a"]), ["g"], false))
         lazy = AoV._keep_columns(() -> AoV.data_to_vl(t))["values"]
         built = AoV.data_to_vl(t)["values"]
-        @test AoV._mark_single_x_groups!(lazy, "x", groups) == AoV._mark_single_x_groups!(built, "x", groups)
+        @test AoV._has_single_x_group(lazy, "x", groups) == AoV._has_single_x_group(built, "x", groups) == single
         @test unbuilt(lazy)
         @test wire(lazy) == wire(built)
         @test same_rows(lazy, built)

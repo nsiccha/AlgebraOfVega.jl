@@ -4971,7 +4971,8 @@ window.AoV = window.AoV || {
     },
 
     // Vega 6.4 materializes the rows after a Filter in a Collect. Read the
-    // one immediately after the layer partition, before Vega-Lite's validity
+    // one immediately after the layer partition, or after a ribbon's glyph
+    // layer took its groups (_GLYPH_COUNT), before Vega-Lite's validity
     // filter can turn all-missing positions into an empty mark dataset.
     // Walk only the emitting operator's input chain, never other cells or
     // their rows. An unrecognized chain gives no evidence of emptiness.
@@ -4981,7 +4982,7 @@ window.AoV = window.AoV || {
         for (var op = input; op; op = op.source) {
             if (!(op instanceof t.collect && op.source instanceof t.filter)) continue;
             var params = op.source._argval, fields = params && params.expr && params.expr.fields;
-            if (fields && fields.length === 1 && fields[0] === '__src') {
+            if (fields && fields.length === 1 && (fields[0] === '__src' || fields[0] === this._GLYPH_COUNT)) {
                 return Array.isArray(op.value) && op.value.length === 0;
             }
         }
@@ -5042,6 +5043,9 @@ window.AoV = window.AoV || {
     },
     // The per-layer filter emitted by layers_to_vl (src/layer_to_vl.jl).
     _LAYER_FILTER: /^datum\.__src === '([^']*)'$/,
+    // The x values of a ribbon's group: its glyph layers draw the groups with
+    // one. LOCKSTEP: `_single_x_transform` (src/analysis_to_vl.jl).
+    _GLYPH_COUNT: '__aov_x_count',
     // Field -> its domain references in a compiled Vega spec, each
     // {data, field, roots}, or {field: 'data', values} for a literal domain.
     // Each root records its dataset and whether the path to the extent is
@@ -5050,6 +5054,7 @@ window.AoV = window.AoV || {
     _extentRefs: function(vg, onPartition) {
         var refs = [], byField = Object.create(null), seenRefs = new Map();
         var intervalSignal = this._INTERVALS, layerFilter = this._LAYER_FILTER;
+        var glyphFilter = 'datum.' + this._GLYPH_COUNT + ' === 1';
         var domainRefs = function(d, union) {
             // A standalone array is already a domain, with no Extent.
             // An array inside a union is ingested as an anonymous dataset.
@@ -5073,7 +5078,7 @@ window.AoV = window.AoV || {
                 (d.transform || []).forEach(function(t) {
                     if (t.type !== 'filter') return;
                     if (t.expr === intervalSignal) intervals = true;
-                    if (onPartition && layerFilter.test(t.expr)) onPartition();
+                    if (onPartition && (layerFilter.test(t.expr) || t.expr === glyphFilter)) onPartition();
                 });
                 sources[d.name] = {data: d.name, scope: sources, scoped: parent !== null,
                     source: d.source === undefined ? null : [].concat(d.source), intervals: intervals};
@@ -6131,6 +6136,23 @@ window.AoV = window.AoV || {
             });
         });
         return out;
+    },
+
+    // The glyph layers of a ribbon's groups at one x (`_ribbon_glyph_layers`)
+    // count the x values of each group. Before the ribbon's colour changes to
+    // the field `to`, or to none: count those of the groups it then has.
+    // Vega-Lite adds a facet's fields to the count itself.
+    _regroupGlyph: function(layers, to) {
+        var self = this, glyph = layers.filter(function(l) { return l && l._lr_glyph; }), from = null;
+        glyph.forEach(function(l) { if (l.encoding.color) from = self._fieldName(l.encoding.color.field); });
+        glyph.forEach(function(l) {
+            (l.transform || []).forEach(function(t) {
+                if (!t.joinaggregate) return;
+                var at = t.groupby.map(function(f) { return self._fieldName(f); }).indexOf(from);
+                if (at !== -1) t.groupby.splice(at, 1);
+                if (to) t.groupby.push(to);
+            });
+        });
     },
 
     // Raw rows can only replace raw rows. A dataset AoV lowered server-side
@@ -14054,6 +14076,7 @@ window.AoV = window.AoV || {
         // Color remapping
         if ('color' in mapping) {
             var cf = mapping.color;
+            self._regroupGlyph(layers, cf);
             var lrMeta = orig._aov && orig._aov.lineribbon;
             if (lrMeta && lrMeta.templateLayers) {
                 // Lineribbon per-group layering: rebuild layers from template
@@ -14109,6 +14132,13 @@ window.AoV = window.AoV || {
                 // Preserve non-lineribbon layers (e.g. cross-source dose VLines)
                 // and replace only the tagged lineribbon layers.
                 var preserved = layers.filter(function(l) { return !(l && l._lr_layer); });
+                // The rules of a group at one x take the ribbon's new colour.
+                preserved.forEach(function(l) {
+                    if (!l || !l._lr_glyph || !l.encoding.color) return;
+                    if (cf) l.encoding.color = self._swatchColor(l._aovSwatch,
+                        {field: cf, type: 'nominal', title: _fieldTitle(cf)});
+                    else delete l.encoding.color;
+                });
                 var allLayers = preserved.concat(newLayers);
                 if (isFaceted) {
                     spec.spec.layer = allLayers;

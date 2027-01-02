@@ -75,11 +75,14 @@ data change that brings a new group re-embeds once with that group's layers.
         [("area", "A"), ("area", "B"), ("line", "A"), ("line", "B")]
     @test all(l -> l["transform"][end]["filter"] == "datum[\"scenario\"] === \"$(l["_lr_group"])\"", groups)
     ev = to_vegalite(ribbon(typed_empty))
-    @test length(ev["layer"]) == 2 && all(l -> get(l, "_lr_proto", false), ev["layer"])
+    templates = [l for l in ev["layer"] if get(l, "_lr_layer", false)]
+    @test length(templates) == 2 && all(l -> get(l, "_lr_proto", false), templates)
+    # The others wait for a group at one x (test/single_x_glyph.jl).
+    @test all(l -> get(l, "_lr_layer", false) || get(l, "_aovStandby", false), ev["layer"])
     # Unfiltered: their only transforms are the tooltip's estimate text and the
     # calculates it reads (test/tooltip_estimates.jl).
     @test all(l -> l["encoding"]["color"]["field"] == "scenario" &&
-        all(t -> startswith(string(get(t, "as", "")), "__aov_estimate"), get(l, "transform", Any[])), ev["layer"])
+        all(t -> startswith(string(get(t, "as", "")), "__aov_estimate"), get(l, "transform", Any[])), templates)
     @test !any(l -> haskey(l, "_lr_group") || haskey(l, "_lr_proto"),
         to_vegalite(data(rows("A")) * mapping(:x, :y) * lineribbon(bands=[:lower => :upper]))["layer"])
 

@@ -64,30 +64,11 @@ using TestItemRunner
     @test all(r -> keys_of(r) == given, back)
 end
 
-# The rows a `bands=` ribbon writes are the table's own (`data_to_vl`), and its
-# single-x glyph marks those very rows in Julia: the mark must reach the spec.
-@testitem "a bands= ribbon's single-x mark reaches its ordered rows" tags=[:unit, :translation, :regression] begin
-    using AlgebraOfVega
-    import AlgebraOfGraphics
-    # Group "b" sits at a single x.
-    t = (; x=[1.0, 2.0, 1.0], m=[1.0, 2.0, 3.0], lo=[0.5, 1.5, 2.5], hi=[1.5, 2.5, 3.5], g=["a", "a", "b"])
-    vl = to_vegalite(data(t) * mapping(:x, :m; color=:g) * lineribbon(bands=[:lo => :hi]))
-    datas = Any[]
-    walk(x) = x isa AbstractDict ? (haskey(x, "values") && x["values"] isa AbstractVector && push!(datas, x["values"]);
-        foreach(walk, values(x))) : x isa AbstractVector ? foreach(walk, x) : nothing
-    walk(vl)
-    marked = [r for vals in datas for r in vals if r isa AbstractDict && get(r, "__single_x__", false) === true]
-    @test !isempty(marked)
-    @test all(r -> r["g"] == "b", marked)
-    @test all(r -> collect(keys(r))[1:5] == ["x", "m", "lo", "hi", "g"], marked)
-end
-
 # Rows AoV computes itself have no given order to keep, so each builder writes
 # them in a reader's: the keys as mapped (position, colour, facets), the
-# estimate, then each interval's lower and upper bound, and a helper such as
-# `__single_x__` after them. They were `Dict`s, so ⬇ CSV and "Show data" listed
-# them in hash order, which differs between Julia 1.10 and 1.13 (todo `076s2fg`,
-# after snag export-column-or-b0b632be).
+# estimate, then each interval's lower and upper bound. They were `Dict`s, so
+# ⬇ CSV and "Show data" listed them in hash order, which differs between Julia
+# 1.10 and 1.13 (todo `076s2fg`, after snag export-column-or-b0b632be).
 @testitem "computed summaries write a reader's column order" tags=[:unit, :translation, :regression] begin
     using AlgebraOfVega
     import AlgebraOfGraphics
@@ -115,15 +96,14 @@ end
     @test has(dots, ["parameter", "method", "__point__", "lo_0_95_", "hi_0_95_", "lo_0_5_", "hi_0_5_"])
     @test has(data(draws) * mapping(:value; col=:parameter) * density(), ["parameter", "val", "dens"])
 
-    # A ribbon over draws; with a colour group at a single x, its mark comes last.
+    # A ribbon over draws; a colour group at a single x adds no column.
     ts = (; t=repeat(1.0:4.0; outer=20), y=collect(range(0.0, 3.0; length=80)), draw=repeat(1:20; inner=4),
         g=repeat(["a", "b"]; inner=40))
     ribbon = ["t", "g", "__median__", "lo_0_9_", "hi_0_9_", "lo_0_5_", "hi_0_5_"]
     @test has(data(ts) * mapping(:t, :y; group=:draw, color=:g) * lineribbon(probs=[0.9, 0.5]), ribbon)
     single = (; t=vcat(ts.t, fill(2.0, 4)), y=vcat(ts.y, [1.0, 1.1, 1.2, 1.3]), draw=vcat(ts.draw, 1:4),
         g=vcat(ts.g, fill("c", 4)))
-    @test has(data(single) * mapping(:t, :y; group=:draw, color=:g) * lineribbon(probs=[0.9, 0.5]),
-        [ribbon..., "__single_x__"])
+    @test has(data(single) * mapping(:t, :y; group=:draw, color=:g) * lineribbon(probs=[0.9, 0.5]), ribbon)
 
     # `linear()` and `smooth()` bands: the colour, then the band.
     xy = (; x=collect(1.0:10.0), y=collect(1.0:10.0) .+ repeat([0.1, -0.2], 5), g=repeat(["p", "q"]; inner=5))

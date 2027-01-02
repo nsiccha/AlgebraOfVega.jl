@@ -135,13 +135,10 @@ end
 
 @testitem "data(table; name): figures whose drawn rows are not the table's are refused" setup=[AoVNamedTablesFixtures] tags=[:unit, :named_tables] begin
     draws = (; g=["a", "a", "b", "b"], v=[1.0, 2.0, 3.0, 4.0], x=[1.0, 2.0, 1.0, 2.0])
-    # Two groups, each at a single x: the ribbon's glyph marks their rows.
-    bands = (; x=[1.0, 2.0], m=[1.0, 2.0], lo=[0.5, 1.5], hi=[1.5, 2.5], g=["a", "b"])
     # Each: the figure, and the words that say what computes its rows.
     for (spec, what) in (
             (data(draws; name="draws") * mapping(:v; y=:g) * pointinterval(), "pointinterval"),
             (data(draws; name="draws") * mapping(:x, :v) * lineribbon(), "lineribbon"),
-            (data(bands; name="draws") * mapping(:x, :m; color=:g) * lineribbon(bands=[:lo => :hi]), "`__single_x__`"),
             (data(draws; name="draws") * mapping(:v; y=:g) * AlgebraOfVega.density(), "density()"),
             (data(draws; name="draws") * mapping(:v; col=:g) * AlgebraOfVega.density(), "faceted density()"))
         msg = thrown(() -> to_vegalite(spec))
@@ -161,9 +158,6 @@ end
     @test to_vegalite(data(draws) * mapping(:v; y=:g) * pointinterval()) isa Dict
     @test to_vegalite(data(draws) * mapping(:x, :v; col=:g) * visual(Scatter) +
         data((; x=[1.5], v=[2.5], g=["a"])) * mapping(:x, :v; col=:g) * visual(Lines)) isa Dict
-    # Without the glyph the ribbon draws the rows as given, so it takes the name.
-    @test names_of(to_vegalite(data(bands; name="draws") * mapping(:x, :m; color=:g) *
-        lineribbon(bands=[:lo => :hi], single_x_glyph=false)))["data"] == "draws"
 end
 
 @testitem "data(table; name): a bands= summary draws the table's own rows, which a page fills by name" setup=[AoVNamedTablesFixtures] tags=[:unit, :named_tables] begin
@@ -186,11 +180,13 @@ end
         # the same: the rows a page sends reach whichever drawing is shown.
         alt = get(get(get(named, "_aov", Dict()), "ribbonView", Dict()), "alt", nothing)
         @test isnothing(alt) == (figure === posterior)
-        # The name changes nothing else.
+        # The name changes nothing else, but that a ribbon is ready for rows
+        # with one x (test/single_x_glyph.jl).
         for spec in filter(!isnothing, [named, alt])
             @test spec["data"]["name"] == "summary"
             delete!(spec["data"], "name")
         end
+        isempty(first(t)) || filter!(l -> !get(l, "_aovStandby", false), named["layer"])
         @test vl_json(named) == vl_json(to_vegalite(figure(data(t))))
     end
     # Beside another typed-empty table, each keeps its own name.
