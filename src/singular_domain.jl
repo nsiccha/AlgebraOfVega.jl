@@ -1,7 +1,8 @@
 # --- A single-value continuous domain in files and bare pages ---
 #
-# The browser runtime widens a continuous scale whose rows all hold one value
-# (`_singularDomainPatch`, vendor/aov-runtime.js, which explains the rule).
+# The browser runtime widens a continuous scale whose rows all hold one value,
+# up to rounding (`_singularDomainPatch`, vendor/aov-runtime.js, which explains
+# the rule).
 # Bare pages embed that function with the figure's y air. `vsave` patches
 # the Vega spec vl-convert compiles in Julia before drawing it. Keep this
 # port in sync with the runtime (test/singular_domain.jl and test/y_range.jl).
@@ -47,15 +48,14 @@ function _singular_domain_patch!(vg::AbstractDict, air=nothing)
                     isnothing(get(s, "domainMid", nothing)) || (natural["domainMid"] = s["domainMid"])
                     push!(out, natural)
                     D = "domain(" * JSON.json(natural["name"]) * ")"
-                    v = D * "[0]"
-                    one = "isFinite($v) && $v === peek($D) ? "
+                    v, w = D * "[0]", "peek($D)"
+                    one = "isFinite($v) && isFinite($w) && abs($w - $v) <= 2.2e-13 * max(abs($v), abs($w)) ? "
                     centred = role == "position" || !isnothing(get(s, "domainMid", nothing))
                     lo = centred ? "($v === 0 ? -1 : $v - abs($v))" : "min($v, 0)"
-                    hi = centred ? "($v === 0 ? 1 : $v + abs($v))" : "($v === 0 ? 1 : max($v, 0))"
+                    hi = centred ? "($w === 0 ? 1 : $w + abs($w))" : "($w === 0 ? 1 : max($w, 0))"
                     otherwise_lo = otherwise_hi = "null"
                     if !isnothing(air) && role == "position" && s["name"] in ys && get(s, "nice", nothing) === true &&
                             !_tick_rule_truthy(get(s, "bins", nothing)) && isnothing(get(s, "domainMid", nothing))
-                        w = "peek($D)"
                         span = "($w - $v)"
                         spread = "isFinite($v) && isFinite($w) && $v < $w ? "
                         otherwise_lo = spread * "($v === 0 ? 0 : $v - $_Y_AIR[0] * $span) : null"

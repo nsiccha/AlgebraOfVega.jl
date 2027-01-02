@@ -8,6 +8,9 @@ using TestItemRunner
 # 1 had one y tick, `1.000000` (snag `single-value-dom-27693810`). A colour now
 # takes AlgebraOfGraphics' `nonsingular_limits` ([0, v], or [0, 1] at 0), a
 # position Makie's centred limits ([v - |v|, v + |v|], or [-1, 1] at 0).
+# Values that differ only by rounding count as one: -100.00000000000001 and
+# -99.99999999999999 labelled the y axis in steps of 1e-14 (snag
+# `y-axis-labels-wh-f402fb15`).
 @testsnippet AoVSingularDomainFixtures begin
     using AlgebraOfVega
 
@@ -22,6 +25,10 @@ using TestItemRunner
     choropleth(tbl; name=nothing, sc=scales(Color=(; colormap=:yelloworangered))) =
         (isnothing(name) ? data(tbl) : data(tbl; name)) * mapping(:zone; color=:cases => "Cases (21 days)") * geoshape(geojson) *
         config(width=300, height=80, scales=sc)
+    # A change from baseline of -100% computed in two ways.
+    noisy = [-100.00000000000001, -99.99999999999999]
+    line(x, y; name=nothing) = (isnothing(name) ? data((; x, y)) : data((; x, y); name)) * mapping(:x, :y) * visual(Lines) *
+        config(width=300, height=200, scales=scales(Y=(; zero=false)))
 end
 
 @testitem "a single-value domain draws like any other value in the browser" setup=[AoVChrome, AoVSingularDomainFixtures] tags=[:regression, :browser, :geoshape] begin
@@ -43,7 +50,8 @@ end
                 vdraw(choropleth(counts([0, 1, 2, 2]); sc=mid); id="mid-ref"),
                 vdraw(rt * config(width=300, height=160); id="single-ribbon"),
                 vdraw(data((; x=[3.0], y=[0.0])) * mapping(:x, :y) * visual(Scatter) *
-                    config(width=300, height=160); id="single-point")]
+                    config(width=300, height=160); id="single-point"),
+                vdraw(line([1.0, 2.0], noisy; name="change"); id="noisy-line")]
             head = join(html(n) for n in vega_head(; source=:inline))
             driver = read(joinpath(@__DIR__, "singular_domain.js"), String)
             write(joinpath(dir, "page.html"), "<!doctype html><meta charset='utf-8'>" * head *
@@ -57,7 +65,7 @@ end
             if !isnothing(result)
                 report = JSON.parse(replace(result[1], "&quot;" => "\"", "&lt;" => "<",
                     "&gt;" => ">", "&amp;" => "&"))
-                @test report["checks"] >= 29
+                @test report["checks"] >= 32
                 @test isempty(report["failures"])
                 @info "single-value domain browser checks" checks=report["checks"]
                 isempty(report["failures"]) || println(JSON.json(report["failures"]))
@@ -78,7 +86,11 @@ end
     point(x, y) = data((; x=[x], y=[y])) * mapping(:x, :y) * visual(Scatter)
     figures = ["zero-map" => choropleth(counts([0, 0, 0, 0])), "multi-map" => choropleth(counts([0, 0, 5, 5])),
         "single-mid" => choropleth(counts([1, 1, 1, 1]); sc=mid), "single-ribbon" => rt,
-        "single-point" => point(3.0, 0.0), "two-points" => data((; x=[1.0, 2.0], y=[1.0, 3.0])) * mapping(:x, :y) * visual(Scatter)]
+        "single-point" => point(3.0, 0.0), "noisy-line" => line([1.0, 2.0], noisy),
+        "noisy-map" => choropleth(counts([5, 5, 4.999999999999999, 5.000000000000001])),
+        "noisy-mid" => choropleth(counts([1, 1, 0.9999999999999998, 1.0000000000000002]); sc=mid),
+        # Unix milliseconds, 1 ms apart: a small span, but a real one.
+        "milliseconds" => line([1.7e12, 1.7e12 + 1], [1.0, 2.0]), "two-points" => data((; x=[1.0, 2.0], y=[1.0, 3.0])) * mapping(:x, :y) * visual(Scatter)]
     lower(f) = AlgebraOfVega._with_rows_inline(() -> to_vegalite(f; interactive=false))
 
     # Each figure's bare page carries the patch; a figure without a quantitative
@@ -125,6 +137,11 @@ end
             @test d("single-ribbon", "y") == [0, 2]
             @test d("single-point", "x") == [0, 6] && d("single-point", "y") == [-1, 1]
             @test d("two-points", "x")[1] <= 1 && d("two-points", "x")[2] >= 2
+            # Values that differ only by rounding, each inside the widened domain.
+            @test d("noisy-line", "y") ≈ [-200, 0] && d("noisy-line", "y")[1] <= -200
+            @test d("noisy-map", "color") ≈ [0, 5] && d("noisy-map", "color")[2] >= 5.000000000000001
+            @test d("noisy-mid", "color") ≈ [0, 1, 2]
+            @test d("milliseconds", "x")[2] - d("milliseconds", "x")[1] <= 2
 
             # The files: an all-zero map fills every region with the colour of 0,
             # which is where a map with other values puts its zeros, and its
@@ -141,6 +158,8 @@ end
             ribbon = texts(read(vsave(rt * config(width=300, height=160), joinpath(dir, "ribbon.svg")), String))
             @test label(ribbon, 0.0) && label(ribbon, 2.0)
             @test !any(t -> occursin("1.000000", t), ribbon)
+            change = texts(read(vsave(line([1.0, 2.0], noisy), joinpath(dir, "noisy.svg")), String))
+            @test all(t -> t in change, ("−200", "−150", "−100", "−50", "0"))
             for ext in ("png", "pdf")
                 @test isfile(vsave(choropleth(counts([0, 0, 0, 0])), joinpath(dir, "zero.$ext")))
             end

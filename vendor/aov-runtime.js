@@ -7029,6 +7029,14 @@ window.AoV = window.AoV || {
     // - A position (x, y and their companions), and a diverging colour whose
     //   rows all hold its `mid`, are centred on v as Makie's axis centres a
     //   singular limit: [v - |v|, v + |v|], and [-1, 1] when v is 0.
+    // Rows that differ only by rounding hold one value too: a change from
+    // baseline of -100% computed in two ways gave -100.00000000000001 and
+    // -99.99999999999999, and the axis labelled steps of 1e-14 (snag
+    // `y-axis-labels-wh-f402fb15`). A span counts as rounding up to 2.2e-13
+    // of the larger end, 1000 times the spacing of a Float64 at 1, as in
+    // ggplot2 (`scales::zero_range`). Unix times 1 ms apart (6e-13) stay a
+    // span. The lower limit is then taken from the lower end and the upper
+    // from the upper end, so every row stays inside.
     // A wider domain needs no special labels: its ticks are formatted at
     // their step. Only a linear scale whose domain comes from the rows is
     // widened; a domain the figure states (a list, `domainMin`, `domainMax`)
@@ -7086,14 +7094,14 @@ window.AoV = window.AoV || {
                     if ('zero' in s) natural.zero = s.zero;
                     if (s.domainMid != null) natural.domainMid = s.domainMid;
                     out.push(natural);
-                    var D = 'domain(' + JSON.stringify(natural.name) + ')', v = D + '[0]';
-                    var one = 'isFinite(' + v + ') && ' + v + ' === peek(' + D + ') ? ';
+                    var D = 'domain(' + JSON.stringify(natural.name) + ')', v = D + '[0]', w = 'peek(' + D + ')';
+                    var one = 'isFinite(' + v + ') && isFinite(' + w + ') && abs(' + w + ' - ' + v + ') <= 2.2e-13 * max(abs(' + v + '), abs(' + w + ')) ? ';
                     var centred = role === 'position' || s.domainMid != null;
                     var lo = centred ? '(' + v + ' === 0 ? -1 : ' + v + ' - abs(' + v + '))' : 'min(' + v + ', 0)';
-                    var hi = centred ? '(' + v + ' === 0 ? 1 : ' + v + ' + abs(' + v + '))' : '(' + v + ' === 0 ? 1 : max(' + v + ', 0))';
+                    var hi = centred ? '(' + w + ' === 0 ? 1 : ' + w + ' + abs(' + w + '))' : '(' + w + ' === 0 ? 1 : max(' + w + ', 0))';
                     var otherwise = {lo: 'null', hi: 'null'};
                     if (air && role === 'position' && ys[s.name] && s.nice === true && !s.bins && s.domainMid == null) {
-                        var w = 'peek(' + D + ')', span = '(' + w + ' - ' + v + ')';
+                        var span = '(' + w + ' - ' + v + ')';
                         var spread = 'isFinite(' + v + ') && isFinite(' + w + ') && ' + v + ' < ' + w + ' ? ';
                         otherwise.lo = spread + '(' + v + ' === 0 ? 0 : ' + v + ' - ' + airSignal + '[0] * ' + span + ') : null';
                         otherwise.hi = spread + '(' + w + ' === 0 ? 0 : ' + w + ' + ' + airSignal + '[1] * ' + span + ') : null';
